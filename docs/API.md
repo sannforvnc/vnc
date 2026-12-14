@@ -8,10 +8,18 @@ Semua rute HTTP menggunakan awalan `/api`. Format JSON kecuali upload multipart.
 - Pelanggan: POST `/games` (jar, jad opsional), `/favorite` (game, on), `/start` (game, profile), `/session` (id, action stop/restart/logs), `/automation` (id, minutes, recover), `/access` (id), `/save` (id, restore), `/control` (game, config), `/support` (question), `/read`, `/profile` (name, theme, old dan password opsional). WebSocket `/vnc/:id` menggunakan cookie serta subprotokol binary.
 - Admin: POST `/packages`, `/users`, `/games/upload`, `/games/edit`, `/games/remove`, `/games/category`, `/roles`, `/admins`, `/presets`, `/notifications`, `/support`, `/stop`, `/check` dan `/backups`. Lihat validasi di backend/src/app.js dan formulir di frontend/src/App.jsx. Daftar pengelolaan terbaru dibatasi untuk invoice, audit dan sesi.
 
-## Zeetasi Pay
+<!-- coderabbit-ai-generated:v1 -->
 
-Rujukan https://zeetasi.qzz.io/docs. Atur GATEWAY_API_KEY dan CALLBACK_SECRET di server. Konfigurasi CALLBACK_URL gateway ke https://zetavnc.zeetasi.my.id/api/callback dengan secret yang sama. Sinkronkan jam. Jangan menaruh kunci di Vite. Tanpa API key checkout tidak tersedia. Konfigurasikan pemantauan transaksi yang diharuskan penyedia.
+<!-- coderabbit-ai-generated-section:v1:71195a1d2fa5d7e28b8d601915746bbfdfeab9378ea197a83688cc478216a55e -->
 
-POST `/purchase` menerima id paket. Server membuat order UUID dan snapshot paket, mengirim amount dan order_id ke `/create-qris` dengan X-API-Key. QR PNG menggunakan `/qr/{invoice_id}`. POST `/check` memanggil `/check-payment`. Rekonsiliasi berkala mengambil hingga 20 invoice belum pasti dalam 24 jam terakhir tiap menit. Ketidakpastian pembuatan disimpan UNKNOWN; periksa di dashboard merchant sebelum mencoba lagi.
+## Zeetasi Pay (ZetaPay)
 
-POST `/callback`: verifikasi `X-Gateway-Signature` t dan v1 atas timestamp, titik dan body mentah (HMAC-SHA256, toleransi kurang dari 300 detik). Server mengecek kembali provider, status paid, ID, mata uang, nominal dasar serta payable_amount terhadap transaksi. Aktivasi memakai lock invoice, transaksi dan unique constraint. Pembayaran berhasil memperpanjang sewa dasar dari waktu terbesar antara kedaluwarsa lama dan waktu lunas. Paket tambahan memberi slot terpisah sejak pembayaran, hanya berguna ketika sewa dasar aktif. Perubahan paket dasar menerapkan kuota baru segera. Kontrak transaksi dengan kode unik masih harus dikonfirmasi pada akun merchant.
+Rujukan: https://zeetasi.qzz.io/docs. Isi `GATEWAY_API_KEY` di `.env` pada server ZetaVNC. API key dikirim ke gateway melalui header `X-API-Key`; jangan menyimpannya di frontend. Tidak ada callback URL atau callback secret yang wajib untuk pemeriksaan otomatis. Pengaturan dan pemantauan transaksi di sisi gateway sendiri harus siap, termasuk QRIS dan sesi penyedia yang masih aktif sesuai dokumentasinya.
+
+POST `/purchase` membuat order UUID dan snapshot paket, lalu memanggil `/create-qris`. Backend memeriksa invoice melalui `/check-payment` saat layanan mulai dan sekitar setiap menit setelah putaran sebelumnya selesai, hingga 20 invoice per putaran. Invoice tertunda atau tidak pasti tetap diperiksa setelah layanan hidup kembali. Invoice `EXPIRED` mendapat pemeriksaan terakhir setelah masa tenggang gateway 10 menit. Gangguan gateway akan dicoba ulang; antrean besar dapat menambah waktu tunggu. Pelanggan juga dapat memakai tombol Cek status.
+
+Aktivasi hanya terjadi setelah gateway menyatakan `paid: true`, status `PAID`, dan identitas invoice, mata uang, nominal serta transaksi cocok. Lock database dan unique constraint mencegah aktivasi ganda. Perpanjangan dihitung dari tanggal kedaluwarsa atau waktu pembayaran, mana yang lebih baru. Paket tambahan memerlukan sewa dasar aktif. Ketidakpastian pembuatan invoice ditandai UNKNOWN; jangan membuat pembayaran ulang sebelum memeriksa gateway.
+
+Webhook adalah opsi tambahan: jika dipakai, isi `CALLBACK_SECRET` pada kedua sisi dan atur URL gateway ke `https://zetavnc.zeetasi.my.id/api/callback`. Handler memverifikasi HMAC dan tetap memeriksa status ke gateway. Pembayaran merchant nyata dan kontrak nominal dengan kode unik masih harus diuji.
+
+<!-- /coderabbit-ai-generated:v1 -->

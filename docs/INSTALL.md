@@ -29,7 +29,33 @@ Target server baru Ubuntu 22.04, systemd. Pastikan kedua nama domain mengarah ke
 
 `start.sh`, `stop.sh`, `restart.sh` mengontrol unit API. Hentikan sesi dari portal sebelum perawatan karena kontainer Docker bisa terus berjalan saat API berhenti. `update.sh` digunakan setelah sumber baru disalin, melakukan backup, npm ci, build, migrasi, restart dan health check. Bangun ulang image terpisah jika runtime berubah. `uninstall.sh` menonaktifkan layanan serta tautan Nginx dan mempertahankan data. `health-check.sh` memeriksa database melalui API dan mencoba kontainer dengan batas sumber daya.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:33dbb2dd585f9d9bfd641342e3101d52f4ed2ae90ddeaf24b00e883d3ed3c0ec -->
+
+## Pengaturan `.env` dan ZetaPay
+
+Installer membuat `/opt/zetavnc/.env` jika belum ada dan meminta kata sandi pertama admin secara interaktif. Setelah instalasi, edit dengan `sudo nano /opt/zetavnc/.env`:
+
+```dotenv
+NODE_ENV=production
+ADMIN_HOST=admin.zeetasi.my.id
+ADMIN_EMAIL=admin@zeetasi.my.id
+MAX_INSTANCES=5
+PORT=3000
+BIND=127.0.0.1
+GATEWAY_API_KEY=ISI_API_KEY_GATEWAY
+```
+
+Ganti `ISI_API_KEY_GATEWAY` dengan API key yang diperoleh dari pengelola gateway. `ADMIN_HOST` harus cocok dengan domain admin pada Nginx; `ADMIN_EMAIL` digunakan saat pembuatan admin pertama. Password admin dimasukkan saat installer meminta, bukan ditaruh di `.env`. `MAX_INSTANCES` membatasi jumlah instance, `PORT` dan `BIND` adalah alamat internal API. PostgreSQL lokal memakai socket dan akun Linux `zetavnc`; `DATABASE_URL` hanya diperlukan bila memakai konfigurasi database lain. Jangan mengirim isi `.env` kepada pihak lain. Pastikan pemilik `root:zetavnc` dan izin `0640`, lalu jalankan `sudo systemctl restart zetavnc`.
+
+ZetaVNC memeriksa pembayaran otomatis menggunakan API key. `CALLBACK_SECRET` tidak diperlukan. Jika gateway Anda menyediakan dan ingin menggunakan webhook tambahan, lihat [API](API.md). Gateway juga harus dikonfigurasi agar dapat memantau mutasi QRIS. Status dan error gateway harus diperiksa pada layanan gateway; jangan menganggap API key saja mengaktifkan QRIS yang belum disiapkan di sana.
+
+Untuk update dari branch tugas yang sudah di-clone ke `/opt/zetavnc`, lakukan backup terlebih dahulu, lalu `sudo git -C /opt/zetavnc pull --ff-only` dan `cd /opt/zetavnc && sudo bash deployment/scripts/update.sh`. Skrip update menjalankan backup lagi, membangun ulang aplikasi, menerapkan migrasi dan me-restart layanan. Setelah update, periksa `sudo systemctl status zetavnc` serta log melalui `sudo journalctl -u zetavnc -n 100 --no-pager`.
+
 ## Cadangan
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Jalankan `sudo -u zetavnc deployment/scripts/backup.sh` untuk dump PostgreSQL lokal. Unit timer menjalankan dump tiap pukul 02:00 waktu server. Pengaturan opsional `BACKUP_DIR` untuk volume eksternal terpasang dan `RETENTION_DAYS` untuk menghapus dump yang melewati retensi. Tanpa nilai ini dump lama dipertahankan. Atur variabel pada unit pencadangan. Tombol admin memerlukan database lokal standar dan direktori `storage/backups` dapat ditulis. Riwayat portal menampilkan pekerjaan yang dimulai dari portal.
 

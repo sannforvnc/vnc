@@ -1035,6 +1035,12 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
                   />
                 )}
                 <Countdown end={i.expires} />
+                {!admin && (
+                  <p>
+                    Pembayaran diperiksa otomatis. Halaman ini akan memperbarui
+                    status setelah gateway mengonfirmasi pembayaran.
+                  </p>
+                )}
               </>
             )}
             {i.status !== "PAID" && (

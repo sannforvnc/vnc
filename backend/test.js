@@ -13,6 +13,8 @@ delete process.env.GATEWAY_API_KEY;
 const { pool, query } = await import("./src/db.js");
 const { app } = await import("./src/app.js");
 const { purchase, reconcile } = await import("./src/pay.js");
+const { pollPayments, startPaymentPolling } =
+  await import("./src/payment-poller.js");
 const { quota } = await import("./src/runtime.js");
 const { inspect } = await import("./src/archive.js");
 const pass = randomUUID(),
@@ -219,6 +221,190 @@ test("isolated rental workflow", async (t) => {
       assert.equal((await query(quota, [1])).length, 0);
       await reconcile(await create(), 1, send);
       assert.ok((await query(quota, [1]))[0].expires > Date.now() + 172790000);
+    },
+  );
+  await t.test(
+    "API key only: background polling activates once and retries late payments",
+    async () => {
+      const oldFetch = global.fetch;
+      const oldKey = process.env.GATEWAY_API_KEY;
+      const oldSecret = process.env.CALLBACK_SECRET;
+      process.env.GATEWAY_API_KEY = "test-api-key";
+      delete process.env.CALLBACK_SECRET;
+      const remote = new Map();
+      let unavailable = false;
+      global.fetch = async (url, options) => {
+        assert.equal(options.headers["X-API-Key"], "test-api-key");
+        const payload = JSON.parse(options.body);
+        if (url.endsWith("/create-qris")) {
+          const invoice = {
+            order_id: payload.order_id,
+            amount: payload.amount,
+            invoice_id: randomUUID(),
+            currency: "IDR",
+            payable_amount: payload.amount,
+            status: "PENDING",
+            expires_at: new Date(Date.now() + 900000).toISOString(),
+          };
+          remote.set(payload.order_id, invoice);
+          return Response.json({ success: true, data: invoice });
+        }
+        assert.ok(url.endsWith("/check-payment"));
+        if (unavailable) throw new Error("offline");
+        const invoice = remote.get(payload.order_id);
+        if (!invoice) return Response.json({ success: false }, { status: 404 });
+        return Response.json({
+          success: true,
+          order_id: invoice.order_id,
+          status: invoice.status,
+          paid: invoice.status === "PAID",
+          data: invoice,
+          transaction: {
+            transaction_id: invoice.invoice_id,
+            amount: invoice.payable_amount,
+            paid_at: new Date().toISOString(),
+          },
+        });
+      };
+      let stop;
+      try {
+        const created = await other("purchase", { id: 1 }).expect(200);
+        const key = created.body.id;
+        await query(
+          "update invoices set created=now()-interval '10 seconds' where id=$1",
+          [key],
+        );
+        remote.get(key).status = "PAID";
+        stop = startPaymentPolling({ intervalMs: 25 });
+        let subscription;
+        for (let i = 0; i < 50; i++) {
+          [subscription] = await query(
+            "select * from subscriptions where uid=2",
+          );
+          if (subscription) break;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        assert.ok(
+          subscription,
+          "background scheduler must activate the subscription without callback or browser check",
+        );
+        stop();
+        stop = null;
+        await Promise.all([pollPayments(), reconcile(key, 2)]);
+        assert.equal(
+          (
+            await query(
+              "select count(*)::int as count from payments where invoice=$1",
+              [key],
+            )
+          )[0].count,
+          1,
+        );
+        assert.equal(
+          (
+            await query("select expires from subscriptions where uid=2")
+          )[0].expires.getTime(),
+          subscription.expires.getTime(),
+        );
+
+        const late = (await other("purchase", { id: 1 }).expect(200)).body.id;
+        const data = remote.get(late);
+        data.status = "EXPIRED";
+        data.expires_at = new Date(Date.now() - 60_000).toISOString();
+        await query(
+          "update invoices set created=now()-interval '16 minutes', expires=$2 where id=$1",
+          [late, data.expires_at],
+        );
+        await pollPayments();
+        let [row] = await query("select * from invoices where id=$1", [late]);
+        assert.equal(row.status, "EXPIRED");
+        assert.ok(row.payment_poll_verified_at);
+        // A failed attempt after the grace window must not suppress the next retry.
+        await query(
+          "update invoices set expires=now()-interval '20 minutes', payment_poll_attempt_at=now()-interval '1 minute', payment_poll_verified_at=now()-interval '11 minutes' where id=$1",
+          [late],
+        );
+        unavailable = true;
+        await pollPayments();
+        [row] = await query("select * from invoices where id=$1", [late]);
+        assert.equal(row.status, "EXPIRED");
+        unavailable = false;
+        data.status = "PAID";
+        await query(
+          "update invoices set payment_poll_attempt_at=now()-interval '1 minute' where id=$1",
+          [late],
+        );
+        await pollPayments();
+        [row] = await query("select * from invoices where id=$1", [late]);
+        assert.equal(row.status, "PAID");
+        assert.equal(
+          (
+            await query(
+              "select count(*)::int as count from payments where invoice=$1",
+              [late],
+            )
+          )[0].count,
+          1,
+        );
+        // More than one batch, including orders older than the former 24-hour limit.
+        const keys = [];
+        const plan = (await query("select * from packages where id=1"))[0];
+        for (let i = 0; i < 22; i++) {
+          const order = randomUUID(),
+            provider = randomUUID();
+          const entry = {
+            order_id: order,
+            amount: plan.price,
+            invoice_id: provider,
+            currency: "IDR",
+            payable_amount: plan.price,
+            status: i < 20 ? "PENDING" : "PAID",
+            expires_at: new Date(Date.now() + 900000).toISOString(),
+          };
+          remote.set(order, entry);
+          keys.push(order);
+          await query(
+            "insert into invoices(id,uid,pid,plan,provider,total,status,created) values($1,2,1,$2,$3,$4,'PENDING',now()-interval '2 days'+$5*interval '1 second')",
+            [order, plan, provider, plan.price, i],
+          );
+        }
+        await pollPayments();
+        assert.equal(
+          (
+            await query(
+              "select count(*)::int n from invoices where id=any($1::uuid[]) and payment_poll_attempt_at is not null",
+              [keys],
+            )
+          )[0].n,
+          20,
+        );
+        await pollPayments();
+        assert.equal(
+          (
+            await query(
+              "select count(*)::int n from invoices where id=any($1::uuid[]) and payment_poll_attempt_at is not null",
+              [keys],
+            )
+          )[0].n,
+          22,
+        );
+        assert.equal(
+          (
+            await query(
+              "select count(*)::int n from payments where invoice=any($1::uuid[])",
+              [keys],
+            )
+          )[0].n,
+          2,
+        );
+      } finally {
+        stop?.();
+        global.fetch = oldFetch;
+        if (oldKey === undefined) delete process.env.GATEWAY_API_KEY;
+        else process.env.GATEWAY_API_KEY = oldKey;
+        if (oldSecret === undefined) delete process.env.CALLBACK_SECRET;
+        else process.env.CALLBACK_SECRET = oldSecret;
+      }
     },
   );
 });
