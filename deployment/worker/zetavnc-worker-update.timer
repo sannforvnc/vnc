@@ -1,0 +1,11 @@
+[Unit]
+Description=Check for the ZetaVNC worker release
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=30
+Unit=zetavnc-worker-update.service
+
+[Install]
+WantedBy=timers.target

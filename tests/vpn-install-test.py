@@ -56,6 +56,21 @@ class VpnInstallTest(unittest.TestCase):
             self.assertIn("route prepend deny in on wg-zeta", (root / "firewall").read_text())
             self.assertIn("deny in to 10.77.240.1 port 5900:5999", (root / "firewall").read_text())
             self.assertIn("allow in on wg-zeta from 10.77.240.0/24", (root / "firewall").read_text())
+            before = (root / "firewall").read_text()
+            request = subprocess.run(command + ["--profile-request"], input="42\n",
+                                     env=env, text=True, capture_output=True)
+            self.assertEqual(request.returncode, 0, request.stderr)
+            self.assertEqual(request.stdout, profile.read_text())
+            denied = subprocess.run(command + ["--profile-request"], input="42; id\n",
+                                    env=env, text=True, capture_output=True)
+            self.assertNotEqual(denied.returncode, 0)
+            self.assertNotIn("fake-private", denied.stdout)
+            (root / "ip").write_text("none")
+            revoked = subprocess.run(command + ["--profile-request"], input="42\n",
+                                     env=env, text=True, capture_output=True)
+            self.assertNotEqual(revoked.returncode, 0)
+            self.assertNotIn("fake-private", revoked.stdout)
+            self.assertEqual((root / "firewall").read_text(), before)
             (root / ".env").write_text("VNC_VPN_INTERFACE=wg0\n")
             result = subprocess.run(command, env=env, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)

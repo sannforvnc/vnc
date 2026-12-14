@@ -62,9 +62,10 @@ if [[ -n $invite ]]; then
   mv -f "$work" "$config"
 fi
 unset invite key
-install -m 644 deployment/worker/zetavnc-worker.service /etc/systemd/system/zetavnc-worker.service
+install -m 644 deployment/worker/zetavnc-worker{,-update}.service deployment/worker/zetavnc-worker-update.timer /etc/systemd/system/zetavnc-worker.service
 systemctl daemon-reload
 systemctl enable zetavnc-worker
 systemctl restart zetavnc-worker
 systemctl is-active --quiet zetavnc-worker
+systemctl enable --now zetavnc-worker-update.timer
 echo 'Worker berjalan. Periksa status Online di panel admin ZetaVNC.'

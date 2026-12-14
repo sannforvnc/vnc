@@ -21,6 +21,7 @@ class UpdateTest(unittest.TestCase):
             (scripts / "update.sh").write_text(script)
             (scripts / "health-check.sh").write_text('#!/bin/bash\necho health >> "$LOG"\n')
             (scripts / "health-check.sh").chmod(0o700)
+            (scripts / "publish-worker-release.sh").write_text('echo release >> "$LOG"\n')
             stubs = root / "bin"
             stubs.mkdir()
             for name in ["runuser", "npm", "systemctl"]:
@@ -35,13 +36,14 @@ class UpdateTest(unittest.TestCase):
             self.assertLess(steps.index("backup.sh"), steps.index("npm run db"))
             self.assertLess(steps.index("npm run db"), steps.index("npm run seed:starter"))
             self.assertLess(steps.index("npm run seed:starter"), steps.index("restart zetavnc"))
-            self.assertIn("health", steps)
+            self.assertLess(steps.index("health"), steps.index("release"))
             self.assertEqual(envfile.read_text(), initial_env)
             log.write_text("")
             bad = subprocess.run(command, env=dict(env, FAIL_MIGRATION="1"), capture_output=True)
             self.assertNotEqual(bad.returncode, 0)
             self.assertNotIn("npm run seed:starter", log.read_text())
             self.assertNotIn("restart zetavnc", log.read_text())
+            self.assertNotIn("release", log.read_text())
             (scripts / "vpn.sh").write_text('#!/bin/bash\necho vpn >> "$LOG"\nexit "${FAIL_VPN:-0}"\n')
             log.write_text("")
             subprocess.run(command + ["--update-vpn"], env=env, check=True, capture_output=True)

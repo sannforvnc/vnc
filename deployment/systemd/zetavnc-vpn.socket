@@ -1,0 +1,14 @@
+[Unit]
+Description=ZetaVNC private WireGuard provisioning socket
+
+[Socket]
+ListenStream=/run/zetavnc-vpn.sock
+SocketUser=root
+SocketGroup=zetavnc
+SocketMode=0660
+Accept=yes
+MaxConnections=8
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

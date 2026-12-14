@@ -17,12 +17,13 @@ runuser -u zetavnc -- env -u DATABASE_URL npm run db
 runuser -u zetavnc -- env -u DATABASE_URL npm run seed:starter
 vpn_ok=1
 if [[ ${1:-} == --update-vpn ]]; then
-  if ! bash deployment/scripts/vpn.sh; then
+  if ! bash deployment/scripts/vpn.sh --non-interactive; then
     vpn_ok=0
     echo 'VPN belum siap; melanjutkan pembaruan portal web.' >&2
   fi
 fi
 systemctl restart zetavnc
 deployment/scripts/health-check.sh
+bash deployment/scripts/publish-worker-release.sh
 echo "Update ZetaVNC selesai. Muat ulang portal untuk melihat perubahan."
 [[ $vpn_ok -eq 1 ]] || exit 1

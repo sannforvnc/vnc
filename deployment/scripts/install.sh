@@ -63,5 +63,6 @@ ufw allow "${SSH_PORT:-22}/tcp"
 ufw --force enable
 certbot --nginx --redirect --keep-until-expiring -m admin@zeetasi.my.id --agree-tos -n -d zetavnc.zeetasi.my.id -d admin.zeetasi.my.id
 deployment/scripts/health-check.sh
+bash deployment/scripts/publish-worker-release.sh
 echo 'Instalasi selesai. Pelanggan: https://zetavnc.zeetasi.my.id'
 echo 'Admin: https://admin.zeetasi.my.id/login (admin@zeetasi.my.id)'

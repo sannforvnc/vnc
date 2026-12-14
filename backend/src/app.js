@@ -1,4 +1,6 @@
 import { createRegion, listRegions, renewInvite } from "./regions.js";
+import { readFile } from "node:fs/promises";
+import { provisionVpn } from "./vpn-profile.js";
 import { backup } from "./backup.js";
 import { save } from "./saves.js";
 import express from "express";
@@ -110,6 +112,13 @@ const api = express.Router();
 app.use("/api", api);
 api.use(rateLimit({ limit: 180, windowMs: 60000 }));
 api.get("/health", async (req, res) => res.json(await query("select 1 as ok")));
+// Read only the release published after the main deployment passes its checks.
+api.get("/worker-release", async (_req, res) => {
+  const version = await readFile(".git/zetavnc-worker-release", "utf8").catch(() => "");
+  res.set("Cache-Control", "no-store");
+  check(/^[0-9a-f]{40}$/.test(version.trim()), "Rilis worker belum tersedia", 503);
+  res.type("text/plain").send(version.trim());
+});
 api.post("/callback", express.raw({ type: "application/json" }), callback);
 api.use(express.json({ limit: "48kb" }), (req, res, next) => {
   res.set("Cache-Control", "no-store");
@@ -334,6 +343,7 @@ customer.post("/start/template", async ({ uid, body }, res) =>
   res.json(
     await launch(uid, id.parse(body.game), null, null, {
       template: true,
+      templateProfile: body.profile == null ? null : text.parse(body.profile),
       region: body.region ? uuid.parse(body.region) : null,
     }),
   ),
@@ -368,6 +378,15 @@ customer.post("/save", async ({ uid, body }, res) =>
 customer.post("/access", async ({ uid, body }, res) =>
   res.json(await access(uid, uuid.parse(body.id))),
 );
+customer.post("/vpn/profile", rateLimit({ limit: 8, windowMs: 60000 }), async ({ uid, body }, res) => {
+  const key = uuid.parse(body.id);
+  const connection = await access(uid, key);
+  check(connection.vpnReady, "VPN belum siap untuk sesi ini. Gunakan Main di Web atau mulai ulang sesi setelah VPN aktif.", 503);
+  const profile = await provisionVpn(uid);
+  // Recheck account and session after the privileged operation, before returning the profile.
+  check((await access(uid, key)).external, "Profil VPN belum tersedia.", 409);
+  res.attachment("ZetaVNC.conf").type("text/plain").send(profile);
+});
 customer.post("/session", async ({ uid, body }, res) => {
   z.enum(["logs", "restart", "stop"]).parse(body.action);
   const key = uuid.parse(body.id);
@@ -377,10 +396,15 @@ customer.post("/session", async ({ uid, body }, res) => {
   );
   check(r && r.state !== "Starting");
   if (body.action === "logs") return res.json({ logs: await logs(key) });
+  const profile = body.action === "restart" && body.profile != null ? text.parse(body.profile) : null;
+  if (profile) {
+    check(r.ended, "Hentikan sesi sebelum mengganti profil.", 409);
+    check((await query("select name from emulator_profiles where name=$1", [profile])).length, "Profil perangkat tidak tersedia", 409);
+  }
   if (!r.ended) await stop(key);
   res.json(
     body.action === "restart"
-      ? await launch(uid, null, null, key)
+      ? await launch(uid, null, profile, key)
       : { ok: true },
   );
 });

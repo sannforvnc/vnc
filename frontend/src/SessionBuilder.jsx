@@ -46,7 +46,7 @@ export default function SessionBuilder({ data, request, reload }) {
       );
       if (mode === "template") {
         if (!selected) return;
-        await request("start/template", { game: selected.id, region });
+        await request("start/template", { game: selected.id, region, profile: fields.get("profile") || null });
       } else {
         let game = Number(privateGame);
         if (mode === "upload") {
@@ -154,7 +154,7 @@ export default function SessionBuilder({ data, request, reload }) {
                         onChange={(event) => setTemplate(event.target.value)}
                       >
                         <option value="">
-                          Pilih game dan profil perangkat
+                          Pilih game
                         </option>
                         {templates.map((game) => (
                           <option key={game.id} value={game.id}>
@@ -170,9 +170,7 @@ export default function SessionBuilder({ data, request, reload }) {
                         : "Belum ada template publik. Unggah JAR sendiri untuk mulai."}
                     </p>
                   )}
-                  {selected && (
-                    <p>Profil perangkat: {selected.template_profile}</p>
-                  )}
+                  {selected && <ProfileField key={selected.id} profiles={profiles} recommended={selected.template_profile} />}
                 </>
               )}
               {mode === "upload" && (
@@ -215,20 +213,7 @@ export default function SessionBuilder({ data, request, reload }) {
                 ))}
               {mode !== "template" &&
                 (mode === "upload" || privateGames.length > 0) && (
-                  <label>
-                    Profil perangkat
-                    <select
-                      name="profile"
-                      defaultValue="Generic MIDP 2.0"
-                      required
-                    >
-                      {profiles.map((profile) => (
-                        <option key={profile.name} value={profile.name}>
-                          {profile.name} ({profile.width}×{profile.height})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <ProfileField profiles={profiles} />
                 )}
               <button
                 className="primary"
@@ -272,6 +257,20 @@ export function RegionField({ regions = [] }) {
                 : r.name}
             </option>
           ))}
+      </select>
+    </label>
+  );
+}
+
+export function ProfileField({ profiles = [], recommended, initial = recommended || "Generic MIDP 2.0" }) {
+  return (
+    <label>
+      Profil perangkat
+      <select name="profile" defaultValue={initial}>
+        {recommended && <option value={recommended}>Rekomendasi · {recommended}</option>}
+        {profiles.filter((p) => p.name !== recommended).map((p) => (
+          <option key={p.name} value={p.name}>{p.name} ({p.width}×{p.height})</option>
+        ))}
       </select>
     </label>
   );

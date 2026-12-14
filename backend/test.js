@@ -648,6 +648,21 @@ with zipfile.ZipFile(sys.stdout.buffer, 'w', zipfile.ZIP_DEFLATED) as z:
         [session.id],
       );
 
+      await other("start/template", { game: game.id, profile: "Tidak ada" }).expect(409);
+      await other("start/template", { game: privateUpload.game, profile: "Nokia 176x208" }).expect(409);
+      const override = await reserveSession(2, game.id, null, null, {
+        template: true, templateProfile: "Landscape 320x240",
+      });
+      assert.deepEqual([override.profile, override.width, override.height], ["Landscape 320x240", 320, 240]);
+      await query("update emulator_instances set ended=now(),state='Error' where id=$1", [override.id]);
+      const retried = await reserveSession(2, null, "Nokia 176x208", override.id);
+      assert.equal(retried.id, override.id);
+      assert.equal(retried.version, override.version);
+      assert.deepEqual([retried.profile, retried.width, retried.height], ["Nokia 176x208", 176, 208]);
+      await query("update emulator_instances set ended=now(),state='Stopped' where id=$1", [override.id]);
+      await other("vpn/profile", {id: override.id}).expect(403);
+      await user("vpn/profile", {id: override.id}).expect(403);
+
       const uploadedSession = await reserveSession(
         2,
         privateUpload.game,

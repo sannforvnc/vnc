@@ -154,7 +154,7 @@ export async function reserveSession(
   game,
   profile,
   previous,
-  { creator = null, adminOwner = null, template = false, region = null } = {},
+  { creator = null, adminOwner = null, template = false, templateProfile = null, region = null } = {},
 ) {
   const id = previous || randomUUID();
   return tx(async (q) => {
@@ -229,8 +229,10 @@ export async function reserveSession(
       );
       return (
         await q(
-          "update emulator_instances set ended=null,started=now(),state='Starting' where id=$1 returning *",
-          [id],
+          `update emulator_instances i set ended=null,started=now(),state='Starting',
+           profile=p.name,width=p.width,height=p.height from emulator_profiles p
+           where i.id=$1 and p.name=coalesce($2,i.profile) returning i.*`,
+          [id, profile],
         )
       )[0];
     }
@@ -240,9 +242,9 @@ export async function reserveSession(
        from games g
        join game_versions v on v.id=g.current_id and v.game=g.id
        join game_files f on f.version=v.id
-       join emulator_profiles p on p.name=case when $7 then g.template_profile else $3 end
+       join emulator_profiles p on p.name=coalesce($3,case when $7 then g.template_profile end)
        where g.id=$4 and g.active and (g.owner is null or (not $7 and g.owner=$2)) returning *`,
-      [id, uid, profile, game, creator, adminOwner, template, target],
+      [id, uid, template ? templateProfile : profile, game, creator, adminOwner, template, target],
     );
     check(
       row,
@@ -254,6 +256,7 @@ export async function reserveSession(
 }
 export async function launch(uid, game, profile, previous, options) {
   const row = await reserveSession(uid, game, profile, previous, options);
+  check(row, "Profil perangkat tidak tersedia", 409);
   const { id } = row;
   const item = {
     uid,
@@ -410,6 +413,7 @@ export async function access(owner, id, admin = false) {
   return {
     password: item.key,
     port: item.server.address().port,
+    vpnReady: !!item.externalServer?.listening,
     external:
       validVpnPeer(item.externalConfig, r.vpn_ip) &&
       item.externalServer?.listening

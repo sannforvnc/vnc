@@ -1,0 +1,9 @@
+[Unit]
+Description=Update the ZetaVNC worker to the deployed main server release
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/zetavnc-worker/deployment/scripts/worker-update.sh
+TimeoutStartSec=20min

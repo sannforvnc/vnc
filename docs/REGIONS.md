@@ -10,4 +10,10 @@ Panel menampilkan IP yang terlihat oleh server utama. Jika metadata AWS EC2 (IMD
 
 Pelanggan dapat memilih region online di **Emulator → Buat sesi**. Kuota pelanggan berlaku di semua region, sementara kapasitas server dan RAM diperiksa per worker. Sesi yang dimulai ulang tetap memakai region yang sama agar volume penyimpanannya ditemukan. Game tetap offline di dalam kontainer. Browser dan VNC lewat VPN yang sudah aktif menggunakan portal utama sebagai relay, sehingga koneksi video tetap melewati server utama.
 
-Cek `sudo systemctl status zetavnc-worker` dan `sudo journalctl -u zetavnc-worker -n 50 --no-pager` jika panel belum menampilkan Online. Untuk memperbarui worker, jalankan kembali perintah pemasang untuk ID region yang sama dan tekan Enter di prompt token. Konfigurasi lokal dilindungi oleh izin root. Cadangan RMS dari portal masuk ke database utama; volume aktif di worker tetap perlu strategi backup VPS tersendiri.
+Cek `sudo systemctl status zetavnc-worker` dan `sudo journalctl -u zetavnc-worker -n 50 --no-pager` jika panel belum menampilkan Online. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b3b6972879ef77025e77c3b455797c558c35ff7fd8c05a0d1a0b713f46f17323 -->
+
+Worker baru memasang timer update otomatis. Untuk VPS lama, buka **Admin → Server → Region VPS → Aktifkan update otomatis di VPS yang sudah terpasang**, jalankan perintah sekali dengan ID region yang sama, dan tekan Enter pada prompt token. Selanjutnya worker memeriksa rilis server utama sekitar setiap lima menit. Server utama menerbitkan versi sesudah health check; worker memvalidasi commit dari cabang Git yang sama dan menunggu Docker tidak mendeteksi sesi ZetaVNC aktif sebelum memperbarui.
+
+<!-- /coderabbit-ai-generated:v1 --> Konfigurasi lokal dilindungi oleh izin root. Cadangan RMS dari portal masuk ke database utama; volume aktif di worker tetap perlu strategi backup VPS tersendiri.

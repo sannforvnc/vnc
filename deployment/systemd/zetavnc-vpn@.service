@@ -1,0 +1,14 @@
+[Unit]
+Description=ZetaVNC provision a WireGuard customer profile
+
+[Service]
+ExecStart=/bin/bash /opt/zetavnc/deployment/scripts/vpn.sh --profile-request
+StandardInput=socket
+StandardOutput=inherit
+StandardError=journal
+RuntimeMaxSec=10
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/wireguard /run/lock
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6

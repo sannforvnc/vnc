@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { connect, createServer } from "node:net";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { once } from "node:events";
+import { provisionVpn } from "./src/vpn-profile.js";
 import {
   vpnConfig,
   validVpnPeer,
@@ -112,4 +117,22 @@ test("occupied VNC ports are skipped without weakening the interface binding", a
     await new Promise((resolve) => server.close(resolve));
     await new Promise((resolve) => occupied.close(resolve));
   }
+});
+
+
+test("VPN profile relay sends only the account ID and fails closed on invalid replies", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "zeta-profile-"));
+  const path = join(dir, "vpn.sock");
+  const fakeProfile = "[Interface]\nAddress = 10.77.240.2/32\n\n[Peer]\nAllowedIPs = 10.77.240.1/32\n";
+  const server = createServer(socket => {
+    socket.once("data", (data) => socket.end(data.toString() === "42\n" ? fakeProfile : "Error"));
+  }).listen(path);
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    rmSync(dir, { recursive: true, force: true });
+  });
+  await once(server, "listening");
+  assert.equal(await provisionVpn(42, path), fakeProfile);
+  await assert.rejects(provisionVpn(43, path), {status: 503});
+  await assert.rejects(provisionVpn(42, path + ".missing"), {status: 503});
 });

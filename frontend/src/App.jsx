@@ -36,7 +36,7 @@ import {
 import "@fontsource-variable/plus-jakarta-sans";
 import "./style.css";
 import ViewerHelp from "./ViewerHelp";
-import SessionBuilder, { RegionField } from "./SessionBuilder";
+import SessionBuilder, { ProfileField, RegionField } from "./SessionBuilder";
 const Player = lazy(() => import("./Player"));
 const path = location.pathname.slice(1),
   go = (p) => location.assign("/" + p),
@@ -630,6 +630,23 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                   <RotateCcw />
                   Mulai ulang
                 </button>
+              )}
+              {!admin && r.state === "Error" && r.ended && (
+                <form onSubmit={(event) => {
+                  event.preventDefault();
+                  const profile = new FormData(event.currentTarget).get("profile");
+                  run(async () => {
+                    try {
+                      await api("session", { id: r.id, action: "restart", profile });
+                      tell("Sesi siap.");
+                    } finally {
+                      await load();
+                    }
+                  });
+                }}>
+                  <ProfileField profiles={d.profiles} initial={r.profile} />
+                  <button disabled={busy}>Coba profil ini</button>
+                </form>
               )}
               {!admin && r.ended && (
                 <>

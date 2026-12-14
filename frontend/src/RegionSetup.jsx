@@ -19,9 +19,8 @@ export default function RegionSetup({ regions = [], request, reload }) {
       setBusy(false);
     }
   }
-  const command =
-    invite &&
-    `bash -o pipefail -c 'curl -fsSL --retry 2 "${workerScript}" | sudo bash -s -- "${location.origin}" "${invite.id}"'`;
+  const command = (id) =>
+    `bash -o pipefail -c 'curl -fsSL --retry 2 "${workerScript}" | sudo bash -s -- "${location.origin}" "${id}"'`;
   return (
     <article>
       <h3>Region VPS</h3>
@@ -64,7 +63,7 @@ export default function RegionSetup({ regions = [], request, reload }) {
             Jalankan perintah ini di terminal VPS baru. Saat diminta, tempel
             token sekali pakai di bawah (berlaku dua jam).
           </p>
-          <pre>{command}</pre>
+          <pre>{command(invite.id)}</pre>
           <label>
             Token worker
             <input readOnly value={invite.token} />
@@ -85,6 +84,13 @@ export default function RegionSetup({ regions = [], request, reload }) {
             · Maks. {r.max_instances} sesi
             {r.detected_location && " · " + r.detected_location}
             {r.detected_ip && " · " + r.detected_ip}
+            {r.enrolled && (
+              <details>
+                <summary>Aktifkan update otomatis di VPS yang sudah terpasang</summary>
+                <p>Jalankan sekali di VPS worker dan tekan Enter saat diminta token agar memakai kredensial lama. Update berikutnya dijalankan saat tidak ada sesi aktif.</p>
+                <pre>{command(r.id)}</pre>
+              </details>
+            )}
             {!r.enrolled && (
               <button
                 disabled={busy}
