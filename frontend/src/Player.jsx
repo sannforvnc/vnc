@@ -461,22 +461,10 @@ export default function Player({
               onChange={(e) => (rfb.current.qualityLevel = +e.target.value)}
             />
           </label>
-          <details>
-            <summary>VNC eksternal</summary>
-            {p.external ? (
-              <p>
-                Aktifkan VPN WireGuard. Alamat Viewer: {p.external.host}::
-                {p.external.port}. Password VNC: {p.password}. Akun ZetaVNC:{" "}
-                {p.external.account}. Username tidak diperlukan untuk
-                autentikasi VNC standar.
-              </p>
-            ) : (
-              <p>
-                VNC aplikasi belum tersedia. Hubungi admin untuk menyiapkan VPN
-                WireGuard.
-              </p>
-            )}
-          </details>
+          <p>
+            Untuk pindah ke RealVNC Viewer, tutup tampilan web dan pilih RealVNC
+            Viewer pada sesi ini.
+          </p>
           <button
             onClick={() => {
               change(config);

@@ -685,3 +685,15 @@ pre {
     padding: 12px 9px;
   }
 }
+
+.play-options {
+  margin-block: 1rem;
+  padding-block: .75rem;
+  border-block: 1px solid var(--border);
+}
+.play-options h4 { margin: 0 0 .75rem; }
+.viewer-help { margin-top: .75rem; }
+.viewer-help summary { cursor: pointer; font-weight: 700; }
+.viewer-help ol { list-style: decimal; padding-inline-start: 1.5rem; }
+.viewer-help li { margin-block: .4rem; }
+.viewer-details code { overflow-wrap: anywhere; }

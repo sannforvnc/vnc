@@ -46,7 +46,20 @@ sudo ufw status numbered
 sudo systemctl restart zetavnc
 ```
 
-Superadmin mengisi IP WireGuard pelanggan di menu Pelanggan. IP harus unik dan cocok dengan peer WireGuard. Setelah perubahan konfigurasi restart sesi emulator. Pada Emulator → VNC Viewer, pelanggan melihat domain, port, dan password VNC sesi; masukkan alamat `domain::port` di RealVNC Viewer. VNC standar pada server ini menggunakan password saja; username untuk login portal adalah email akun ZetaVNC dan tidak diminta oleh VNC Viewer. Port dan password dapat berubah saat sesi restart. Menonaktifkan akun, mencabut IP atau mengakhiri sesi memutus akses.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2312f9f3e97a8f8284b5227882d01bda059adbf9a2ad44a585d3d1042751fa61 -->
+
+Superadmin mengisi IP WireGuard pelanggan di menu Pelanggan. IP harus unik dan cocok dengan peer WireGuard. Setelah perubahan konfigurasi restart sesi emulator.
+
+Di halaman Emulator, buka sesi Online dan pilih cara bermain:
+
+- **Main di Web** langsung membuka game dan gamepad di browser.
+- **RealVNC Viewer · butuh VPN** menampilkan panduan aplikasi. Setelah mengaktifkan profil WireGuard dari admin, pilih **Tampilkan detail VNC**. Salin alamat `domain::port` ke Viewer dan gunakan password VNC sesi. Kosongkan username jika field itu muncul. Jika detail belum tersedia, gunakan browser dan minta admin memeriksa VPN.
+
+Muat ulang detail setelah sesi restart karena port dan password dapat berubah. Menonaktifkan akun, mencabut IP, atau mengakhiri sesi memutus akses.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Server mengikat listener pada alamat interface `wg0`, mencocokkan alamat peer dan akun aktif, serta membatasi percobaan koneksi. Perlindungan juga bergantung pada konfigurasi peer WireGuard dan firewall yang benar. Uji RealVNC Viewer Android dan jalur WireGuard nyata masih diperlukan sebelum pemakaian pelanggan.
 

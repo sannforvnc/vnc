@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/plus-jakarta-sans";
 import "./style.css";
+import ViewerHelp from "./ViewerHelp";
 const Player = lazy(() => import("./Player"));
 const path = location.pathname.slice(1),
   go = (p) => location.assign("/" + p),
@@ -508,7 +509,6 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
     [category, choose] = useState(""),
     [fav, star] = useState(false),
     [player, play] = useState(),
-    [external, setExternal] = useState(),
     [log, write] = useState(""),
     [progress, percent] = useState(0);
   const {
@@ -572,8 +572,9 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
                 ` · CPU ${r.usage.cpu} · RAM ${r.usage.ram}`}{" "}
               {admin && " · #" + r.uid}
             </p>
-            <div className="row">
-              {!admin && r.state === "Online" && (
+            {!admin && r.state === "Online" && (
+              <section className="play-options" aria-label="Pilih cara bermain">
+                <h4>Pilih cara bermain</h4>
                 <button
                   className="primary"
                   onClick={() =>
@@ -582,21 +583,21 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
                     )
                   }
                 >
-                  <Play />
-                  Sambungkan
+                  <Play /> Main di Web
                 </button>
-              )}
-              {!admin && r.state === "Online" && (
-                <button
-                  onClick={() =>
-                    act("access", { id: r.id }, (info) =>
-                      setExternal({ id: r.id, ...info }),
-                    )
-                  }
-                >
-                  VNC Viewer
-                </button>
-              )}
+                <p>
+                  Langsung di browser dengan gamepad virtual. Tanpa VPN atau
+                  aplikasi tambahan.
+                </p>
+                <ViewerHelp
+                  key={r.started}
+                  sessionId={r.id}
+                  notify={tell}
+                  requestAccess={(id) => api("access", { id })}
+                />
+              </section>
+            )}
+            <div className="row">
               {!admin && r.state !== "Starting" && (
                 <button
                   onClick={() =>
@@ -654,40 +655,6 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
                 </>
               )}
             </div>
-            {!admin && external?.id === r.id && (
-              <section>
-                {external.external ? (
-                  <>
-                    <p>
-                      Aktifkan VPN WireGuard terlebih dahulu. Di RealVNC Viewer
-                      gunakan:
-                    </p>
-                    <p>
-                      Alamat:{" "}
-                      <strong>
-                        {external.external.host}::{external.external.port}
-                      </strong>
-                    </p>
-                    <p>
-                      Password VNC: <strong>{external.password}</strong>
-                    </p>
-                    <p>
-                      Akun ZetaVNC: {external.external.account}. VNC standar
-                      menggunakan password, tanpa username.
-                    </p>
-                    <p>
-                      IP VPN perangkat: {external.external.vpnIp}. Password dan
-                      port dapat berubah setelah sesi di-restart.
-                    </p>
-                  </>
-                ) : (
-                  <p>
-                    VNC aplikasi belum tersedia. Hubungi admin untuk menyiapkan
-                    VPN WireGuard dan IP perangkat.
-                  </p>
-                )}
-              </section>
-            )}
             {!admin && (
               <details>
                 <summary>Restart otomatis</summary>
