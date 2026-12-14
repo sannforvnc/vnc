@@ -14,6 +14,14 @@ runuser -u zetavnc -- env PGDATABASE=zetavnc PGHOST=/var/run/postgresql PGUSER=z
 npm ci
 npm run build
 runuser -u zetavnc -- env -u DATABASE_URL npm run db
+vpn_ok=1
+if [[ ${1:-} == --update-vpn ]]; then
+  if ! bash deployment/scripts/vpn.sh; then
+    vpn_ok=0
+    echo 'VPN belum siap; melanjutkan pembaruan portal web.' >&2
+  fi
+fi
 systemctl restart zetavnc
 deployment/scripts/health-check.sh
 echo "Update ZetaVNC selesai. Muat ulang portal untuk melihat perubahan."
+[[ $vpn_ok -eq 1 ]] || exit 1

@@ -14,6 +14,10 @@ const interfaces = {
 test("VNC external requires a private WireGuard interface and rejects invalid peers", () => {
   const cfg = vpnConfig(env, interfaces);
   assert.equal(vpnConfig({}, interfaces), null);
+  assert.equal(
+    vpnConfig({ ...env, VNC_VPN_HOST: "10.77.0.1" }, interfaces).host,
+    "10.77.0.1",
+  );
   for (const invalid of [
     { ...env, VNC_VPN_ADDRESS: "0.0.0.0" },
     { ...env, VNC_VPN_ADDRESS: "8.8.8.8" },

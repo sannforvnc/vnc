@@ -720,7 +720,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
         onSubmit={submit((_, el) =>
           run(async () => {
             const files = [...el.fileset.files],
-              jars = files.filter((f) => /\.jar$/i.test(f.name)),
+              jars = files.filter((f) => /\.(jar|zip)$/i.test(f.name)),
               jads = files.filter((f) => /\.jad$/i.test(f.name));
             if (
               !jars.length ||
@@ -731,7 +731,9 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                   ),
               )
             )
-              throw Error("Pilih JAR dan JAD dengan nama yang sama");
+              throw Error(
+                "Pilih ZIP atau JAR dengan JAD opsional yang namanya sama",
+              );
             for (const jar of jars) {
               const fd = new FormData();
               fd.append("jar", jar);
@@ -743,12 +745,17 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
               await new Promise((resolve, reject) => {
                 const x = new XMLHttpRequest();
                 x.open("POST", "/api/games" + (admin ? "/upload" : ""));
+                x.responseType = "json";
                 x.upload.onprogress = (e) =>
                   percent(Math.round((e.loaded / e.total) * 100));
                 x.onload = () =>
                   x.status === 200
                     ? resolve()
-                    : reject(Error("Gagal memvalidasi " + jar.name));
+                    : reject(
+                        Error(
+                          x.response?.error || "Gagal memvalidasi " + jar.name,
+                        ),
+                      );
                 x.onerror = () => reject(Error("Gagal mengunggah"));
                 x.send(fd);
               });
@@ -758,11 +765,11 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
         )}
       >
         <label>
-          {game ? "Versi baru" : "Unggah JAR dan JAD (opsional)"}
+          {game ? "Versi baru" : "Unggah JAR/JAD atau ZIP"}
           <input
             type="file"
             name="fileset"
-            accept=".jar,.jad"
+            accept=".jar,.jad,.zip"
             multiple
             required
           />

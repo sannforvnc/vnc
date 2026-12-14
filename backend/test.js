@@ -145,6 +145,53 @@ test("isolated rental workflow", async (t) => {
       await other("start", { game: 1, profile: "Nokia 240x320" }).expect(409);
     },
   );
+  await t.test(
+    "ZIP uploads unwrap one private MIDlet and reject converted bundles",
+    async () => {
+      const bundle = (kind) =>
+        execFileSync("python3", [
+          "-c",
+          `
+import sys, zipfile
+with zipfile.ZipFile(sys.stdout.buffer, 'w', zipfile.ZIP_DEFLATED) as z:
+    z.write('game/Orbit.jar', 'folder/Orbit.jar')
+    z.write('game/Orbit.jad', 'folder/Orbit.jad')
+    if sys.argv[1] == 'dex':
+        z.writestr('folder/converted.dex', b'synthetic fixture')
+    if sys.argv[1] == 'multi':
+        z.write('game/Orbit.jar', 'Other.jar')
+    if sys.argv[1] == 'path':
+        z.writestr('../bad.txt', b'unsafe path')
+`,
+          kind,
+        ]);
+      const { body: saved } = await user("games")
+        .attach("jar", bundle("valid"), "Orbit.zip")
+        .expect(200);
+      const [file] = await query(
+        "select jar, jad from game_files where version=$1",
+        [saved.id],
+      );
+      assert.deepEqual(file.jar, readFileSync("game/Orbit.jar"));
+      assert.equal(file.jad, readFileSync("game/Orbit.jad", "utf8"));
+      assert.equal(
+        (await other("me")).body.games.some((g) => g.id === saved.game),
+        false,
+      );
+      const bad = await user("games")
+        .attach("jar", bundle("dex"), "Converted.zip")
+        .expect(400);
+      assert.match(bad.body.error, /DEX\/APK/);
+      await user("games").attach("jar", bundle("multi"), "Two.zip").expect(400);
+      await user("games")
+        .attach("jar", bundle("path"), "Traversal.zip")
+        .expect(400);
+      await user("games")
+        .attach("jar", bundle("valid"), "Orbit.zip")
+        .attach("jad", readFileSync("game/Orbit.jad"), "Orbit.jad")
+        .expect(400);
+    },
+  );
   await t.test("version rollback and concurrent permissions", async () => {
     const jar = readFileSync("game/Orbit.jar");
     const { body: v1 } = await admin("games/upload")

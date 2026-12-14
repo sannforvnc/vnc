@@ -73,7 +73,7 @@ export default function ViewerHelp({ sessionId, requestAccess, notify }) {
       {address && (
         <div className="viewer-details">
           <p>
-            Domain: <strong>{connection.external.host}</strong> · Port:{" "}
+            Host VPN: <strong>{connection.external.host}</strong> · Port:{" "}
             <strong>{connection.external.port}</strong>
           </p>
           <p>

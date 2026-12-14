@@ -17,8 +17,13 @@ Runtime per sesi: Docker non-root, Xvfb, FreeJ2ME AWT, x11vnc dan Websockify. JA
 Buka **Emulator → Buat sesi**. Pelanggan dengan paket aktif dan slot kosong dapat memilih:
 
 - **Template siap pakai:** cari game publik dan mulai dengan profil yang ditetapkan admin. Untuk mengubah profil template, buka **Koleksi Game** di panel admin dan pilih **Profil template publik**. Judul yang sudah dipublikasikan memakai Generic MIDP 2.0 sampai admin mengganti profilnya.
-- **Unggah JAR sendiri:** pilih JAR J2ME yang Anda berhak gunakan (maksimum 8 MiB), JAD opsional (maksimum 64 KiB), dan profil perangkat. File diperiksa sebelum disimpan ke koleksi pribadi. Jika emulator gagal diluncurkan setelah file tersimpan, pilih file itu kembali dari **File saya**.
-- **File saya:** mulai sesi lain dengan JAR yang sudah disimpan, tanpa mengunggah lagi.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:82583ed59ad4dcfc0559e560ba40b7289b88e66b1a9fecdd638e686e5de6d064 -->
+
+- **Unggah JAR sendiri:** unggah JAR MIDlet J2ME asli, atau ZIP maksimal 8 MiB yang berisi tepat satu JAR dan paling banyak satu JAD pasangannya (64 KiB). APK dan DEX seperti `converted.dex` ditolak. File valid disimpan di koleksi pribadi. Jika FreeJ2ME gagal menjalankan game, coba JAR asli atau profil lain, atau buat sesi baru setelah mengganti versi.
+
+<!-- /coderabbit-ai-generated:v1 -->- **File saya:** mulai sesi lain dengan JAR yang sudah disimpan, tanpa mengunggah lagi.
 
 Setelah emulator siap, pilih **Main di Web** atau **RealVNC Viewer** pada daftar sesi. Template menetapkan profil layar saja; kompatibilitas bergantung pada game. Emulator terisolasi dari jaringan; game yang membutuhkan akses ke server internet tidak bisa memakai mode online dari sesi ini.
 
@@ -33,7 +38,23 @@ Di browser, + menampilkan/menyembunyikan keypad, seret + untuk memindahkannya. G
 
 ## VNC Viewer melalui VPN WireGuard
 
-Fitur ini opsional dan tidak aktif otomatis. Browser tetap dapat digunakan. Admin harus menyiapkan WireGuard secara terpisah pada VPS dan ponsel setiap pelanggan; installer utama **belum membuat VPN maupun profil pelanggan**. Setiap peer harus memiliki kunci sendiri dan satu IP unik `/32`. Jangan membagikan private key antarpelanggan.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ba3a74477b59907535314f0bd345d0d41983586b40009057259893933879dee3 -->
+
+### Setup otomatis untuk instalasi standar
+
+Jalankan installer dengan opsi `--update-vpn` dari terminal SSH VPS Ubuntu 22.04. Installer tetap membuat backup, memperbarui aplikasi dan mempertahankan konfigurasi VPN lama. Setup baru membuat interface `wg-zeta`, membuka UDP 51821 di UFW dan mengikat VNC pada alamat privat `10.77.240.1`. Port TCP VNC tetap khusus jaringan WireGuard. Jika ada firewall tambahan pada panel VPS, izinkan UDP 51821 di sana juga. Domain endpoint bawaan adalah `zetavnc.zeetasi.my.id`; gunakan alamat DNS langsung ke VPS (jangan melalui proxy HTTP). Jika berbeda, atur `ZETA_VPN_ENDPOINT` pada proses sudo.
+
+Masukkan ID pelanggan yang terlihat di panel admin ketika diminta, atau tekan Enter untuk menyiapkan server saja. Untuk menambah pelanggan lagi, jalankan `sudo env ZETA_VPN_USER_ID=42 bash /opt/zetavnc/deployment/scripts/vpn.sh` dengan ID yang sesuai. Skrip mengaitkan alamat VPN dengan akun. Ambil file `/etc/wireguard/zetavnc-clients/pelanggan-42.conf` melalui SFTP yang terautentikasi, lalu kirim secara privat ke pemilik akun untuk diimpor ke WireGuard. File ini berisi kunci privat; simpan dengan izin 0600 jika disalin, hapus salinan transit, dan jangan bagikan antar pelanggan.
+
+Di ponsel, aktifkan profil WireGuard, mulai ulang sesi emulator bila sudah berjalan, buka **RealVNC Viewer → Tampilkan detail VNC**, lalu gunakan alamat privat dan password sesi yang ditampilkan.
+
+### Setup manual untuk server dengan VPN yang sudah ada
+
+Browser tetap dapat digunakan tanpa VPN. Jika sudah memakai konfigurasi lain, pertahankan setup yang ada. Setiap peer harus memiliki kunci sendiri dan satu IP unik `/32`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Contoh rancangan: interface server `wg0` dengan `10.77.0.1/24`, port WireGuard UDP 51820, dan setiap perangkat pelanggan `10.77.0.2/32`, `10.77.0.3/32`, dan seterusnya. Pada konfigurasi server WireGuard, daftarkan hanya public key dan `AllowedIPs = 10.77.0.X/32` masing-masing peer, jangan memberi rentang milik pelanggan lain. Pelanggan mengimpor profil WireGuard yang cocok melalui jalur aman dan mengaktifkannya sebelum Viewer. `AllowedIPs` pada profil klien perlu mencakup `10.77.0.0/24` dan `Endpoint` menunjuk domain publik VPS serta port UDP WireGuard. Simpan private key secara rahasia.
 

@@ -188,12 +188,21 @@ export async function launch(uid, game, profile, previous, options) {
     ]);
     proc.stdin.on("error", () => {});
     proc.stdin.end(Buffer.concat([Buffer.from(item.key + "\n"), jar]));
-    proc.stdout.resume();
+    // FreeJ2ME can leave its AWT window open after reporting a load error.
+    // Keep only a bounded tail of the startup output; never return raw logs here.
+    let startup = "";
+    const gameError =
+      /(?:Couldn't load jar|Error Running Jar|Problem Constructing .* class:|Can't Find startApp Method)/;
+    const watchStartup = (chunk) => {
+      startup = (startup + chunk.toString()).slice(-4096);
+      if (gameError.test(startup)) item.gameFailed = true;
+    };
+    proc.stdout.on("data", watchStartup);
     proc.stderr.resume();
     proc.on("error", () => (item.failed = true));
     proc.on("close", () => (item.failed = true));
     for (let n = 0; n < 20; n++) {
-      if (item.failed) throw Error("Runtime");
+      if (item.failed || item.gameFailed) throw Error("Runtime");
       await new Promise((r) => setTimeout(r, 500));
       try {
         await docker(
@@ -208,6 +217,10 @@ export async function launch(uid, game, profile, previous, options) {
         if (n === 19) throw Error("VNC");
       }
     }
+    // x11vnc becomes ready before Java loads the MIDlet.
+    await new Promise((resolve) => setTimeout(resolve, 1250));
+    if (item.failed || item.gameFailed) throw Error("Runtime");
+    proc.stdout.removeListener("data", watchStartup);
     check(live.get(id) === item);
     item.server = createServer((socket) => socket.pipe(pipe(id, socket, 5900)));
     await new Promise((resolve, reject) =>
@@ -259,8 +272,10 @@ export async function launch(uid, game, profile, previous, options) {
     await stop(id, "Error");
     check(
       false,
-      "Emulator tidak dapat dimulai. Periksa kapasitas dan layanan Docker.",
-      503,
+      item.gameFailed
+        ? "FreeJ2ME tidak dapat menjalankan game ini. Coba JAR MIDlet asli atau profil perangkat lain."
+        : "Emulator tidak dapat dimulai. Periksa file game dan layanan Docker.",
+      item.gameFailed ? 422 : 503,
     );
   }
 }

@@ -27,9 +27,10 @@ export function vpnConfig(env = process.env, interfaces = networkInterfaces()) {
     !/^wg[a-zA-Z0-9_-]{0,12}$/.test(name) ||
     !host ||
     host.length > 253 ||
-    !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(
-      host,
-    ) ||
+    (host !== address &&
+      !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(
+        host,
+      )) ||
     !Number.isInteger(first) ||
     !Number.isInteger(last) ||
     first < 1024 ||

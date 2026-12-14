@@ -53,15 +53,19 @@ export default function SessionBuilder({ data, request, reload }) {
           const jad = fields.get("jad");
           if (
             !jar?.size ||
-            !/\.jar$/i.test(jar.name) ||
+            !/\.(jar|zip)$/i.test(jar.name) ||
             jar.size > 8 * 1024 ** 2
           )
-            throw Error("Pilih file JAR J2ME berukuran maksimal 8 MiB.");
+            throw Error("Pilih JAR J2ME atau ZIP berukuran maksimal 8 MiB.");
           if (jad?.size && (!/\.jad$/i.test(jad.name) || jad.size > 65536))
             throw Error("Gunakan file JAD berukuran maksimal 64 KiB.");
           const upload = new FormData();
           upload.set("jar", jar);
-          if (jad?.size) upload.set("jad", jad);
+          if (jad?.size) {
+            if (/\.zip$/i.test(jar.name))
+              throw Error("Untuk ZIP, letakkan JAD di dalam arsip.");
+            upload.set("jad", jad);
+          }
           ({ game } = await request("games", upload));
           setPrivateGame(String(game));
           setMode("library");
@@ -172,11 +176,11 @@ export default function SessionBuilder({ data, request, reload }) {
                     hanya muncul di koleksi Anda.
                   </p>
                   <label>
-                    File JAR (maks. 8 MiB)
-                    <input type="file" name="jar" accept=".jar" required />
+                    File JAR atau ZIP (maks. 8 MiB)
+                    <input type="file" name="jar" accept=".jar,.zip" required />
                   </label>
                   <label>
-                    File JAD (opsional)
+                    File JAD (opsional, untuk unggahan JAR)
                     <input type="file" name="jad" accept=".jad" />
                   </label>
                 </>

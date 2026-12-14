@@ -5,8 +5,8 @@ set -euo pipefail
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 22.04 ]] || { echo 'Installer memerlukan Ubuntu 22.04.' >&2; exit 1; }
 mode=${1:-install}
-if [[ $# -gt 1 || ( "$mode" != install && "$mode" != --update ) ]]; then
-  echo 'Gunakan install.sh atau install.sh --update.' >&2
+if [[ $# -gt 1 || ( "$mode" != install && "$mode" != --update && "$mode" != --update-vpn ) ]]; then
+  echo 'Gunakan install.sh atau install.sh --update[-vpn].' >&2
   exit 1
 fi
 if [[ "$mode" == install ]] && ! { true </dev/tty; } 2>/dev/null; then
@@ -17,7 +17,7 @@ fi
 repo='https://github.com/sannforvnc/vnc.git'
 branch='coderabbit/zetavnc-j2me-rental-platform/b3a08e2c'
 target='/opt/zetavnc'
-if [[ "$mode" == --update && ( ! -d "$target/.git" || ! -f "$target/.env" ) ]]; then
+if [[ "$mode" != install && ( ! -d "$target/.git" || ! -f "$target/.env" ) ]]; then
   echo 'Instalasi ZetaVNC tidak ditemukan di /opt/zetavnc; gunakan installer biasa.' >&2
   exit 1
 fi
@@ -44,7 +44,7 @@ else
     git -C "$target" merge --ff-only FETCH_HEAD
   fi
 fi
-if [[ "$mode" == --update ]]; then
-  exec bash "$target/deployment/scripts/update.sh"
+if [[ "$mode" != install ]]; then
+  exec bash "$target/deployment/scripts/update.sh" "$mode"
 fi
 exec bash "$target/deployment/scripts/install.sh"
