@@ -1,0 +1,10 @@
+MIDlet-1: Gem Swap, /icon.png, gemswap.GemSwapMIDlet
+MIDlet-Description: Swap neighbouring gems to line up three or more, setting off cascading chain reactions.
+MIDlet-Icon: /icon.png
+MIDlet-Jar-Size: 18402
+MIDlet-Jar-URL: GemSwap.jar
+MIDlet-Name: Gem Swap
+MIDlet-Vendor: J2ME Game Archive
+MIDlet-Version: 1.0.0
+MicroEdition-Configuration: CLDC-1.0
+MicroEdition-Profile: MIDP-2.0

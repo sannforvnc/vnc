@@ -1,0 +1,10 @@
+MIDlet-1: Monster Duel, /icon.png, monsterduel.MonsterDuelMIDlet
+MIDlet-Description: Raise a monster partner and battle through eight trainers with turn-based, element-driven combat.
+MIDlet-Icon: /icon.png
+MIDlet-Jar-Size: 21144
+MIDlet-Jar-URL: MonsterDuel.jar
+MIDlet-Name: Monster Duel
+MIDlet-Vendor: J2ME Game Archive
+MIDlet-Version: 1.0.0
+MicroEdition-Configuration: CLDC-1.0
+MicroEdition-Profile: MIDP-2.0

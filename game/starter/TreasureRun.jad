@@ -1,0 +1,10 @@
+MIDlet-1: Treasure Run, /icon.png, treasurerun.TreasureRunMIDlet
+MIDlet-Description: An endless temple runner: jump pits and crates, slide under beams and scoop up gems as the pace builds.
+MIDlet-Icon: /icon.png
+MIDlet-Jar-Size: 18264
+MIDlet-Jar-URL: TreasureRun.jar
+MIDlet-Name: Treasure Run
+MIDlet-Vendor: J2ME Game Archive
+MIDlet-Version: 1.0.0
+MicroEdition-Configuration: CLDC-1.0
+MicroEdition-Profile: MIDP-2.0

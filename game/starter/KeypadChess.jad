@@ -1,0 +1,10 @@
+MIDlet-1: Keypad Chess, /icon.png, keypadchess.KeypadChessMIDlet
+MIDlet-Description: Full-rules chess against an alpha-beta AI with three strengths, played entirely on the keypad.
+MIDlet-Icon: /icon.png
+MIDlet-Jar-Size: 22154
+MIDlet-Jar-URL: KeypadChess.jar
+MIDlet-Name: Keypad Chess
+MIDlet-Vendor: J2ME Game Archive
+MIDlet-Version: 1.0.0
+MicroEdition-Configuration: CLDC-1.0
+MicroEdition-Profile: MIDP-2.0

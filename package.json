@@ -6,6 +6,7 @@
     "build": "vite build frontend && vite build admin",
     "start": "node --env-file-if-exists=.env backend/src/server.js",
     "db": "node --env-file-if-exists=.env backend/src/setup.js",
+    "seed:starter": "node --env-file-if-exists=.env backend/src/seed-starter.js",
     "test": "node --test backend/test.js backend/external-vnc.test.js"
   },
   "dependencies": {

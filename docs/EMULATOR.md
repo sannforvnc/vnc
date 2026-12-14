@@ -2,7 +2,20 @@
 
 # FreeJ2ME dan kontrol
 
-`deployment/scripts/emulator.sh` mengambil sumber FreeJ2ME dari https://github.com/hex007/freej2me pada revisi eb4ac87e9a0b212ba701691eb67ee4892b2b1173, memeriksa SHA256 dan membangun JAR dengan Ant. Lihat LICENSE upstream (GPLv3 dan ketentuan ObjectWeb ASM). Image dibuat lokal; jangan mendistribusikan biner pihak ketiga tanpa memenuhi persyaratan lisensi. KVM tidak diperlukan. Tidak ada game dari agneay/j2me-100-games disalin: izin redistribusi per judul tidak terkonfirmasi.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e6ec3a199354edd40f307fadddfa74fe1337c46ac3b5b9df6bec6c57899ccad2 -->
+
+`deployment/scripts/emulator.sh` mengambil sumber FreeJ2ME dari https://github.com/hex007/freej2me pada revisi eb4ac87e9a0b212ba701691eb67ee4892b2b1173, memeriksa SHA256 dan membangun JAR dengan Ant. Lihat LICENSE upstream (GPLv3 dan ketentuan ObjectWeb ASM). Image dibuat lokal; jangan mendistribusikan biner pihak ketiga tanpa memenuhi persyaratan lisensi. KVM tidak diperlukan.
+
+## Katalog starter
+
+Installer dan update ZetaVNC mengimpor 30 judul JAR/JAD resmi dari [J2ME Game Archive](https://github.com/agneay/j2me-100-games), dengan [lisensi MIT](../game/starter/LICENSE). Pengguna dengan slot tersedia bisa langsung masuk ke **Emulator → Buat sesi → Template siap pakai**. Semua game mulai dengan **Generic MIDP 2.0 (240×320)**. Gunakan D-Pad, OK, softkey, atau angka sesuai petunjuk game. Mode jaringan di dalam emulator tetap nonaktif.
+
+Aset rilis dipaketkan bersama repositori dan diverifikasi dengan SHA256 sebelum diimpor; server tidak mengunduh game satu per satu. Importer melewati judul publik dengan nama sama atau checksum JAR yang sudah ada. Nama, versi, profil, deskripsi dan status aktif yang diubah admin dipertahankan pada update berikutnya. Game pribadi tidak diubah. Untuk instalasi lokal, jalankan `npm run db` lalu `npm run seed:starter`.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 `game/Orbit.java` adalah MIDlet uji orisinal. Setelah image dibuat, jalankan `bash game/build.sh` lalu unggah pasangan Orbit.jar dan Orbit.jad lewat admin atau jalankan `node --env-file-if-exists=.env backend/src/orbit.js` dari root. Pilih paket dasar, lalu Koleksi Game → Orbit → Nokia 240x320 → Mulai sesi → Sambungkan. Gerakkan kotak ke bola, tekan OK, hentikan sesi dan gunakan Mulai ulang pada baris yang sama untuk memeriksa skor. Sesi baru memakai volume baru. Backup dan restore manual tersedia saat sesi berhenti. Restore menimpa berkas arsip yang cocok; berkas tambahan tetap ada.
 

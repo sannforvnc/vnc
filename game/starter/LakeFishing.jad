@@ -1,0 +1,10 @@
+MIDlet-1: Lake Fishing, /icon.png, lakefishing.LakeFishingMIDlet
+MIDlet-Description: Cast from the dock, strike at the bite and play the fish on a tension meter. Six species, one golden rarity.
+MIDlet-Icon: /icon.png
+MIDlet-Jar-Size: 19120
+MIDlet-Jar-URL: LakeFishing.jar
+MIDlet-Name: Lake Fishing
+MIDlet-Vendor: J2ME Game Archive
+MIDlet-Version: 1.0.0
+MicroEdition-Configuration: CLDC-1.0
+MicroEdition-Profile: MIDP-2.0

@@ -1,0 +1,10 @@
+MIDlet-1: Tile Merge, /icon.png, tilemerge.TileMergeMIDlet
+MIDlet-Description: Slide numbered tiles around the board and merge equal pairs until you build the target tile.
+MIDlet-Icon: /icon.png
+MIDlet-Jar-Size: 17950
+MIDlet-Jar-URL: TileMerge.jar
+MIDlet-Name: Tile Merge
+MIDlet-Vendor: J2ME Game Archive
+MIDlet-Version: 1.0.0
+MicroEdition-Configuration: CLDC-1.0
+MicroEdition-Profile: MIDP-2.0

@@ -14,6 +14,7 @@ runuser -u zetavnc -- env PGDATABASE=zetavnc PGHOST=/var/run/postgresql PGUSER=z
 npm ci
 npm run build
 runuser -u zetavnc -- env -u DATABASE_URL npm run db
+runuser -u zetavnc -- env -u DATABASE_URL npm run seed:starter
 vpn_ok=1
 if [[ ${1:-} == --update-vpn ]]; then
   if ! bash deployment/scripts/vpn.sh; then

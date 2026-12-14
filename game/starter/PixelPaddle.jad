@@ -1,0 +1,10 @@
+MIDlet-1: Pixel Paddle, /icon.png, pixelpaddle.PixelPaddleMIDlet
+MIDlet-Description: Vertical table tennis against a CPU opponent that predicts your shots. First to 7 wins.
+MIDlet-Icon: /icon.png
+MIDlet-Jar-Size: 17500
+MIDlet-Jar-URL: PixelPaddle.jar
+MIDlet-Name: Pixel Paddle
+MIDlet-Vendor: J2ME Game Archive
+MIDlet-Version: 1.0.0
+MicroEdition-Configuration: CLDC-1.0
+MicroEdition-Profile: MIDP-2.0

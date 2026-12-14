@@ -1,0 +1,10 @@
+MIDlet-1: Pixel Jumper, /icon.png, pixeljumper.PixelJumperMIDlet
+MIDlet-Description: Run, jump and stomp through eight scrolling levels of pits, spikes, springs and walking blobs.
+MIDlet-Icon: /icon.png
+MIDlet-Jar-Size: 22746
+MIDlet-Jar-URL: PixelJumper.jar
+MIDlet-Name: Pixel Jumper
+MIDlet-Vendor: J2ME Game Archive
+MIDlet-Version: 1.0.0
+MicroEdition-Configuration: CLDC-1.0
+MicroEdition-Profile: MIDP-2.0

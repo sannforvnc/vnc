@@ -1,0 +1,10 @@
+MIDlet-1: Number Place, /icon.png, numberplace.NumberPlaceMIDlet
+MIDlet-Description: Fill the 9x9 grid so every row, column and box holds 1-9. Fresh puzzles generated on the phone, always with exactly one solution.
+MIDlet-Icon: /icon.png
+MIDlet-Jar-Size: 18964
+MIDlet-Jar-URL: NumberPlace.jar
+MIDlet-Name: Number Place
+MIDlet-Vendor: J2ME Game Archive
+MIDlet-Version: 1.0.0
+MicroEdition-Configuration: CLDC-1.0
+MicroEdition-Profile: MIDP-2.0

@@ -150,38 +150,40 @@ export async function upload(owner, files, body) {
     [jar, jad] = await unpack(jar);
   }
   const meta = await inspect(jar, jad);
-  return tx(async (q) => {
-    const game = body.game
-      ? Number(body.game)
-      : (
-          await q(
-            "insert into games(owner,name,category) values($1,$2,$3) returning id",
-            [owner, meta["MIDlet-Name"], body.category || "Arcade"],
-          )
-        )[0].id;
-    check(
-      (
+  return tx((q) => storeGame(q, { owner, jar, jad, meta, body }));
+}
+
+export async function storeGame(q, { owner, jar, jad, meta, body }) {
+  const game = body.game
+    ? Number(body.game)
+    : (
         await q(
-          "select id from games where id=$1 and owner is not distinct from $2 for update",
-          [game, owner],
+          "insert into games(owner,name,category) values($1,$2,$3) returning id",
+          [owner, meta["MIDlet-Name"], body.category || "Arcade"],
         )
-      ).length,
-    );
-    const [{ id }] = await q(
-      "insert into game_versions(game,sha,meta,bytes) values($1,$2,$3,$4) returning id",
-      [
-        game,
-        createHash("sha256").update(jar.buffer).digest("hex"),
-        meta,
-        jar.size,
-      ],
-    );
-    await q("insert into game_files values($1,$2,$3)", [
-      id,
-      jar.buffer,
-      jad?.buffer.toString(),
-    ]);
-    await q("update games set current_id=$2 where id=$1", [game, id]);
-    return { game, id };
-  });
+      )[0].id;
+  check(
+    (
+      await q(
+        "select id from games where id=$1 and owner is not distinct from $2 for update",
+        [game, owner],
+      )
+    ).length,
+  );
+  const [{ id }] = await q(
+    "insert into game_versions(game,sha,meta,bytes) values($1,$2,$3,$4) returning id",
+    [
+      game,
+      createHash("sha256").update(jar.buffer).digest("hex"),
+      meta,
+      jar.size,
+    ],
+  );
+  await q("insert into game_files values($1,$2,$3)", [
+    id,
+    jar.buffer,
+    jad?.buffer.toString(),
+  ]);
+  await q("update games set current_id=$2 where id=$1", [game, id]);
+  return { game, id };
 }

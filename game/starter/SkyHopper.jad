@@ -1,0 +1,10 @@
+MIDlet-1: Sky Hopper, /icon.png, skyhopper.SkyHopperMIDlet
+MIDlet-Description: An endless vertical jumper: bounce from platform to platform, steering left and right, and climb as high as you can.
+MIDlet-Icon: /icon.png
+MIDlet-Jar-Size: 18369
+MIDlet-Jar-URL: SkyHopper.jar
+MIDlet-Name: Sky Hopper
+MIDlet-Vendor: J2ME Game Archive
+MIDlet-Version: 1.0.0
+MicroEdition-Configuration: CLDC-1.0
+MicroEdition-Profile: MIDP-2.0

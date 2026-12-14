@@ -821,6 +821,79 @@ exit 1
       }
     },
   );
+  await t.test(
+    "starter games are seeded once without replacing existing games",
+    async () => {
+      const { seedStarterCatalog } = await import("./src/starter-catalog.js");
+      const catalog = JSON.parse(
+        readFileSync("game/starter/catalog.json", "utf8"),
+      );
+      const [first, second, third] = catalog;
+      const { body: prior } = await admin("games/upload")
+        .attach("jar", "game/starter/" + first.jar.file)
+        .expect(200);
+      const { body: custom } = await admin("games/upload")
+        .attach("jar", "game/Orbit.jar")
+        .expect(200);
+      const { body: personal } = await user("games")
+        .attach("jar", "game/starter/" + third.jar.file)
+        .expect(200);
+      await query(
+        "update games set name='Admin original',active=false where id=$1",
+        [prior.game],
+      );
+      await query("update games set name=$2,active=false where id=$1", [
+        custom.game,
+        second.title.toUpperCase(),
+      ]);
+      const results = await Promise.all([
+        seedStarterCatalog(),
+        seedStarterCatalog(),
+      ]);
+      assert.deepEqual(
+        results.map((r) => r.added).sort((a, b) => a - b),
+        [0, catalog.length - 2],
+      );
+      const customerCatalog = (await user("me").expect(200)).body.games;
+      assert.ok(
+        customerCatalog.some((g) => g.id === personal.game && g.owner !== null),
+      );
+      for (const entry of catalog.slice(2)) {
+        const publicGame = customerCatalog.find(
+          (g) => g.owner === null && g.name === entry.title,
+        );
+        assert.equal(publicGame.sha, entry.jar.sha256);
+        assert.equal(publicGame.template_profile, "Generic MIDP 2.0");
+        assert.equal(publicGame.jad, true);
+      }
+      const imported = customerCatalog.find(
+        (g) => g.owner === null && g.name === third.title,
+      );
+      await query(
+        "update games set name='Pilihan admin',active=false where id=$1",
+        [imported.id],
+      );
+      assert.equal((await seedStarterCatalog()).added, 0);
+      const [unchanged] = await query(
+        "select name,active,current_id from games where id=$1",
+        [imported.id],
+      );
+      assert.deepEqual(unchanged, {
+        name: "Pilihan admin",
+        active: false,
+        current_id: imported.current_id,
+      });
+      const [legacy] = await query(
+        "select name,active,current_id from games where id=$1",
+        [prior.game],
+      );
+      assert.deepEqual(legacy, {
+        name: "Admin original",
+        active: false,
+        current_id: prior.id,
+      });
+    },
+  );
 });
 import { inputState } from "../frontend/src/controls.js";
 test("two fingers, diagonal, overlapping fire and focus loss", () => {
