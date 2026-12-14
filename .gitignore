@@ -4,3 +4,5 @@ dist/
 storage/
 *.jar
 game/Orbit.jad
+
+__pycache__/

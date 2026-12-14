@@ -8,6 +8,20 @@ nproc
 free -h
 df -h .
 for host in zetavnc.zeetasi.my.id admin.zeetasi.my.id; do getent ahosts "$host"; done
+if ! { exec 3</dev/tty; } 2>/dev/null; then echo 'Gunakan terminal interaktif.' >&2; exit 1; fi
+source deployment/scripts/gateway-env.sh
+zeta_prompt_gateway .env
+# Prompt before dependency installation so a new installation needs no later input.
+if ! { command -v psql >/dev/null && id zetavnc >/dev/null 2>&1 && runuser -u zetavnc -- psql -d zetavnc -Atqc 'select 1 from admins limit 1' 2>/dev/null | grep -q 1; }; then
+  echo 'Kata sandi ini hanya dipakai jika admin pertama belum ada.' >&2
+  while :; do
+    IFS= read -r -s -u 3 -p 'Kata sandi admin pertama (minimal 12 karakter): ' ZETA_ADMIN_PASSWORD || { echo >&2; exit 1; }
+    echo >&2
+    [[ ${#ZETA_ADMIN_PASSWORD} -ge 12 ]] && break
+    echo 'Kata sandi terlalu pendek.' >&2
+  done
+fi
+exec 3<&-
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y ca-certificates curl gnupg postgresql nginx certbot python3-certbot-nginx openjdk-17-jdk ant unzip ufw
@@ -19,21 +33,22 @@ if ! node -e 'process.exit(+process.versions.node.split(".")[0]>=24?0:1)' 2>/dev
  apt-get install -y nodejs
 fi
 systemctl enable --now postgresql docker nginx
-id zetavnc >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin zetavnc
+getent group zetavnc >/dev/null || groupadd --system zetavnc
+id zetavnc >/dev/null 2>&1 || useradd --system --gid zetavnc --create-home --shell /usr/sbin/nologin zetavnc
 runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname='zetavnc'" | grep -q 1 || runuser -u postgres -- createuser zetavnc
 runuser -u postgres -- psql -tAc "select 1 from pg_database where datname='zetavnc'" | grep -q 1 || runuser -u postgres -- createdb -O zetavnc zetavnc
 [[ -e .env ]] || install -o root -g zetavnc -m640 .env.example .env
+zeta_save_gateway .env
 install -d -o zetavnc -g zetavnc -m700 storage/backups
 npm ci
 npm run build
 deployment/scripts/emulator.sh
 runuser -u zetavnc -- npm run db
 if ! runuser -u zetavnc -- psql -d zetavnc -Atc 'select 1 from admins limit 1' | grep -q 1; then
- read -rsp 'Kata sandi admin pertama (minimal 12 karakter): ' ADMIN_PASSWORD
- [[ ${#ADMIN_PASSWORD} -ge 12 ]]
- export ADMIN_PASSWORD
+ [[ -n ${ZETA_ADMIN_PASSWORD:-} && ${#ZETA_ADMIN_PASSWORD} -ge 12 ]] || { echo 'Admin belum ada; jalankan ulang installer.' >&2; exit 1; }
+ export ADMIN_PASSWORD="$ZETA_ADMIN_PASSWORD"
  runuser -u zetavnc --preserve-environment -- /usr/bin/node --env-file=.env backend/src/setup.js
- unset ADMIN_PASSWORD
+ unset ADMIN_PASSWORD ZETA_ADMIN_PASSWORD
 fi
 for unit in deployment/systemd/*; do [[ -e /etc/systemd/system/${unit##*/} ]] || install -m644 "$unit" /etc/systemd/system/; done
 systemctl daemon-reload
@@ -44,6 +59,8 @@ nginx -t
 systemctl reload nginx
 ufw allow 'Nginx Full'
 ufw allow "${SSH_PORT:-22}/tcp"
-ufw enable
+ufw --force enable
 certbot --nginx --redirect --keep-until-expiring -m admin@zeetasi.my.id --agree-tos -n -d zetavnc.zeetasi.my.id -d admin.zeetasi.my.id
 deployment/scripts/health-check.sh
+echo 'Instalasi selesai. Pelanggan: https://zetavnc.zeetasi.my.id'
+echo 'Admin: https://admin.zeetasi.my.id/login (admin@zeetasi.my.id)'
