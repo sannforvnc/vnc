@@ -462,8 +462,20 @@ export default function Player({
             />
           </label>
           <details>
-            <summary>VNC eksternal</summary>Gunakan tunnel SSH privat ke
-            127.0.0.1:{p.port}. Kata sandi: {p.password}
+            <summary>VNC eksternal</summary>
+            {p.external ? (
+              <p>
+                Aktifkan VPN WireGuard. Alamat Viewer: {p.external.host}::
+                {p.external.port}. Password VNC: {p.password}. Akun ZetaVNC:{" "}
+                {p.external.account}. Username tidak diperlukan untuk
+                autentikasi VNC standar.
+              </p>
+            ) : (
+              <p>
+                VNC aplikasi belum tersedia. Hubungi admin untuk menyiapkan VPN
+                WireGuard.
+              </p>
+            )}
           </details>
           <button
             onClick={() => {

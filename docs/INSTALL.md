@@ -31,11 +31,35 @@ npm start
 
 Untuk VPS Ubuntu 22.04, arahkan DNS `zetavnc.zeetasi.my.id` dan `admin.zeetasi.my.id` ke IP VPS, pastikan port 80, 443 dan SSH dapat diakses, dan hubungkan terminal SSH interaktif. Tempel satu baris ini:
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:543d44e41e513e07549d09a93ef548e319b0555010b20aca4d42e0902ccc100d -->
+
 ```bash
-sudo apt-get update && sudo apt-get install -y curl && bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/sannforvnc/vnc/coderabbit/zetavnc-j2me-rental-platform/b3a08e2c/install.sh | sudo bash'
+sudo apt-get update && sudo apt-get install -y curl && bash -o pipefail -c 'curl -fsSL --retry 2 https://raw.githubusercontent.com/sannforvnc/vnc/HEAD/install.sh | sudo bash'
 ```
 
-Skrip meminta API key gateway dan kata sandi admin pertama minimal 12 karakter; input tidak ditampilkan. Masukkan kunci hanya di terminal VPS, bukan di chat. Setelah itu skrip mengunduh kode, membuat `.env`, menginstal paket, PostgreSQL, emulator, Nginx, HTTPS dan service, mengatur UFW, dan menjalankan health check. Akun admin awal adalah `admin@zeetasi.my.id`. Pembayaran memerlukan QRIS dan pemantauan transaksi yang siap pada gateway. Callback tidak wajib.
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:77716beba89e69212ba84be64fe41c31fe0a6df19413dca60b62bbf300b3d2ca -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8ef342d658ab1a14ded6ff2768756d9087b1e45f5cf525bb7a886810b2fe3d9b -->
+
+URL di atas menggunakan `HEAD`, yaitu branch default repositori. URL yang memakai `/main/` saat ini akan menghasilkan 404 karena branch `main` belum tersedia. Jika URL raw tidak dapat diakses, jalankan alternatif berbasis Git ini dari terminal interaktif:
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+```bash
+sudo apt-get update && sudo apt-get install -y git && bash -c 'd=$(mktemp -d) && git clone --depth 1 --branch coderabbit/zetavnc-j2me-rental-platform/b3a08e2c https://github.com/sannforvnc/vnc.git "$d/src" && sudo bash "$d/src/install.sh"'
+```
+
+Skrip meminta API key gateway dan kata sandi admin pertama minimal 12 karakter; input tidak ditampilkan.
+
+<!-- /coderabbit-ai-generated:v1 --> Masukkan kunci hanya di terminal VPS, bukan di chat. Setelah itu skrip mengunduh kode, membuat `.env`, menginstal paket, PostgreSQL, emulator, Nginx, HTTPS dan service, mengatur UFW, dan menjalankan health check. Akun admin awal adalah `admin@zeetasi.my.id`. Pembayaran memerlukan QRIS dan pemantauan transaksi yang siap pada gateway. Callback tidak wajib.
 
 Jika SSH menggunakan port selain 22, ganti `sudo bash` pada baris di atas dengan `sudo env SSH_PORT=PORT_SSH_ANDA bash` dan masukkan port yang benar. Skrip mengaktifkan UFW, jadi pastikan aturan SSH sesuai sebelum menjalankannya. Instalasi penuh pada Ubuntu 22.04 dan pembayaran merchant nyata masih perlu diuji pada VPS target.
 

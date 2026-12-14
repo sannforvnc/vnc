@@ -508,6 +508,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
     [category, choose] = useState(""),
     [fav, star] = useState(false),
     [player, play] = useState(),
+    [external, setExternal] = useState(),
     [log, write] = useState(""),
     [progress, percent] = useState(0);
   const {
@@ -585,6 +586,17 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
                   Sambungkan
                 </button>
               )}
+              {!admin && r.state === "Online" && (
+                <button
+                  onClick={() =>
+                    act("access", { id: r.id }, (info) =>
+                      setExternal({ id: r.id, ...info }),
+                    )
+                  }
+                >
+                  VNC Viewer
+                </button>
+              )}
               {!admin && r.state !== "Starting" && (
                 <button
                   onClick={() =>
@@ -642,6 +654,40 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
                 </>
               )}
             </div>
+            {!admin && external?.id === r.id && (
+              <section>
+                {external.external ? (
+                  <>
+                    <p>
+                      Aktifkan VPN WireGuard terlebih dahulu. Di RealVNC Viewer
+                      gunakan:
+                    </p>
+                    <p>
+                      Alamat:{" "}
+                      <strong>
+                        {external.external.host}::{external.external.port}
+                      </strong>
+                    </p>
+                    <p>
+                      Password VNC: <strong>{external.password}</strong>
+                    </p>
+                    <p>
+                      Akun ZetaVNC: {external.external.account}. VNC standar
+                      menggunakan password, tanpa username.
+                    </p>
+                    <p>
+                      IP VPN perangkat: {external.external.vpnIp}. Password dan
+                      port dapat berubah setelah sesi di-restart.
+                    </p>
+                  </>
+                ) : (
+                  <p>
+                    VNC aplikasi belum tersedia. Hubungi admin untuk menyiapkan
+                    VPN WireGuard dan IP perangkat.
+                  </p>
+                )}
+              </section>
+            )}
             {!admin && (
               <details>
                 <summary>Restart otomatis</summary>
@@ -1167,6 +1213,19 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
               >
                 {u.suspended ? "Aktifkan" : "Tangguhkan"}
               </button>
+              <form
+                onSubmit={submit((b) => act("users/vpn", { ...b, id: u.id }))}
+              >
+                <label>
+                  IP WireGuard pelanggan (kosongkan untuk mencabut)
+                  <input
+                    name="ip"
+                    placeholder="10.77.0.2"
+                    defaultValue={u.vpn_ip || ""}
+                  />
+                </label>
+                <button>Simpan IP VPN</button>
+              </form>
               <form onSubmit={submit((b) => act("users", { ...b, id: u.id }))}>
                 <select required name="pid">
                   {d.packages.map((p) => (

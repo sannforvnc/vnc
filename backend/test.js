@@ -88,6 +88,23 @@ test("isolated rental workflow", async (t) => {
     },
   );
   await t.test(
+    "VPN address assignment is admin-only and fails closed without WireGuard",
+    async () => {
+      await user("users/vpn", { id: 1, ip: "10.77.0.2" }).expect(404);
+      await admin("users/vpn", { id: 1, ip: "10.77.0.2" }).expect(400);
+      await query("update users set vpn_ip='10.77.0.2' where id=1");
+      await assert.rejects(
+        query("update users set vpn_ip='10.77.0.2' where id=2"),
+        { code: "23505" },
+      );
+      await admin("users/vpn", { id: 1, ip: "" }).expect(200);
+      assert.equal(
+        (await query("select vpn_ip from users where id=1"))[0].vpn_ip,
+        null,
+      );
+    },
+  );
+  await t.test(
     "upload JAR/JAD, malformed archives, privacy, controls",
     async () => {
       const jar = readFileSync("game/Orbit.jar"),

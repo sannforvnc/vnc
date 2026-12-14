@@ -6,7 +6,7 @@
     "build": "vite build frontend && vite build admin",
     "start": "node --env-file-if-exists=.env backend/src/server.js",
     "db": "node --env-file-if-exists=.env backend/src/setup.js",
-    "test": "node --test backend/test.js"
+    "test": "node --test backend/test.js backend/external-vnc.test.js"
   },
   "dependencies": {
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",

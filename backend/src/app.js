@@ -13,7 +13,15 @@ import { statfs } from "node:fs/promises";
 import { query, check, grant, tx } from "./db.js";
 import { purchase, reconcile, callback } from "./pay.js";
 import { upload } from "./archive.js";
-import { quota, launch, access, logs, stop } from "./runtime.js";
+import {
+  quota,
+  launch,
+  access,
+  logs,
+  stop,
+  disconnectExternal,
+} from "./runtime.js";
+import { vpnConfig, validVpnPeer } from "./external-vnc.js";
 const hash = (s) =>
   createHash("sha256")
     .update(s || "")
@@ -360,7 +368,7 @@ admin.get("/me", async ({ account }, res) => {
       admins: await query("select id,email,role from admins"),
       presets: await query("select * from control_presets order by name"),
       users: await query(
-        "select u.id,u.email,u.name,u.suspended,u.created,s.expires,s.slots from users u left join subscriptions s on s.uid=u.id order by u.id desc",
+        "select u.id,u.email,u.name,u.suspended,u.created,host(u.vpn_ip) as vpn_ip,s.expires,s.slots from users u left join subscriptions s on s.uid=u.id order by u.id desc",
       ),
       packages: await query("select * from packages order by price"),
       runs: await query(runsSql + " order by created desc limit 200"),
@@ -482,6 +490,30 @@ admin.post("/users", async ({ body }, res) => {
       await q("delete from tokens where uid=$1", [uid]);
     }
   });
+  res.json({ ok: true });
+});
+admin.post("/users/vpn", async ({ body }, res) => {
+  const uid = id.parse(body.id);
+  const peer = z.string().max(15).parse(body.ip).trim();
+  if (peer) {
+    let config;
+    try {
+      config = vpnConfig();
+    } catch {
+      /* Fail closed when WireGuard is not ready. */
+    }
+    check(
+      validVpnPeer(config, peer),
+      "Alamat VPN tidak valid atau WireGuard belum siap",
+      400,
+    );
+  }
+  const rows = await query(
+    "update users set vpn_ip=$2::inet where id=$1 returning id",
+    [uid, peer || null],
+  );
+  check(rows.length);
+  disconnectExternal(uid);
   res.json({ ok: true });
 });
 admin.post("/games/upload", files, async (req, res) =>

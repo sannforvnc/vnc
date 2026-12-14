@@ -10,4 +10,44 @@ Runtime per sesi: Docker non-root, Xvfb, FreeJ2ME AWT, x11vnc dan Websockify. JA
 
 Di browser, + menampilkan/menyembunyikan keypad, seret + untuk memindahkannya. Geser D-Pad untuk arah diagonal. Pengaturan membuka editor, pilih tombol dan seret, ubah label, mapping, warna, ukuran dan transparansi. Q/W untuk softkey, Enter untuk Fire, Escape membuka menu FreeJ2ME. Pengaturan disimpan per akun/game. Kontrol keyboard layar mengirim ASCII. Nilai kualitas, zoom dan posisi + berlaku di tampilan saat ini.
 
-Untuk klien eksternal, operator harus menyediakan jalur privat yang membatasi forwarding hanya ke port milik pelanggan. Port loopback dinamis dan kata sandi terlihat di Pengaturan → VNC eksternal. Hubungkan viewer ke ujung lokal tunnel privat, bukan port publik VPS. Jangan memberikan shell VPS umum kepada pelanggan. Penyediaan VPN/tunnel per pelanggan belum otomatis.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:79507452bbbccfc1ebd23f124c3056ec725e01d06d1a78b7866f2206d67a89c1 -->
+
+## VNC Viewer melalui VPN WireGuard
+
+Fitur ini opsional dan tidak aktif otomatis. Browser tetap dapat digunakan. Admin harus menyiapkan WireGuard secara terpisah pada VPS dan ponsel setiap pelanggan; installer utama **belum membuat VPN maupun profil pelanggan**. Setiap peer harus memiliki kunci sendiri dan satu IP unik `/32`. Jangan membagikan private key antarpelanggan.
+
+Contoh rancangan: interface server `wg0` dengan `10.77.0.1/24`, port WireGuard UDP 51820, dan setiap perangkat pelanggan `10.77.0.2/32`, `10.77.0.3/32`, dan seterusnya. Pada konfigurasi server WireGuard, daftarkan hanya public key dan `AllowedIPs = 10.77.0.X/32` masing-masing peer, jangan memberi rentang milik pelanggan lain. Pelanggan mengimpor profil WireGuard yang cocok melalui jalur aman dan mengaktifkannya sebelum Viewer. `AllowedIPs` pada profil klien perlu mencakup `10.77.0.0/24` dan `Endpoint` menunjuk domain publik VPS serta port UDP WireGuard. Simpan private key secara rahasia.
+
+Pastikan DNS `vnc.zeetasi.my.id` pada perangkat pelanggan saat VPN aktif menyelesaikan ke `10.77.0.1`. Tambahkan pada `/opt/zetavnc/.env`:
+
+```dotenv
+VNC_VPN_INTERFACE=wg0
+VNC_VPN_ADDRESS=10.77.0.1
+VNC_VPN_HOST=vnc.zeetasi.my.id
+VNC_VPN_PORT_START=5900
+VNC_VPN_PORT_END=5999
+```
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:1037f0369e924bed155879199d3579eb8035ba660851b9bbf4e3582ebee171dc -->
+
+Aktifkan interface WireGuard terlebih dahulu. Pastikan firewall hanya mengizinkan TCP 5900–5999 menuju `10.77.0.1` dari `wg0` dan memblokir akses port tersebut dari interface lain; buka UDP 51820 untuk WireGuard. Periksa aturan yang sudah ada sebelum mengubah firewall. Contoh UFW berikut mengasumsikan UFW sudah memiliki aturan SSH dan web dari installer; `insert 1` gagal bila daftar aturan kosong. Sesuaikan dengan kebijakan server dan pastikan SSH tetap dapat diakses:
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+```bash
+sudo ufw allow 51820/udp
+sudo ufw insert 1 deny in to 10.77.0.1 port 5900:5999 proto tcp
+sudo ufw insert 1 allow in on wg0 from 10.77.0.0/24 to 10.77.0.1 port 5900:5999 proto tcp
+sudo ufw status numbered
+sudo systemctl restart zetavnc
+```
+
+Superadmin mengisi IP WireGuard pelanggan di menu Pelanggan. IP harus unik dan cocok dengan peer WireGuard. Setelah perubahan konfigurasi restart sesi emulator. Pada Emulator → VNC Viewer, pelanggan melihat domain, port, dan password VNC sesi; masukkan alamat `domain::port` di RealVNC Viewer. VNC standar pada server ini menggunakan password saja; username untuk login portal adalah email akun ZetaVNC dan tidak diminta oleh VNC Viewer. Port dan password dapat berubah saat sesi restart. Menonaktifkan akun, mencabut IP atau mengakhiri sesi memutus akses.
+
+Server mengikat listener pada alamat interface `wg0`, mencocokkan alamat peer dan akun aktif, serta membatasi percobaan koneksi. Perlindungan juga bergantung pada konfigurasi peer WireGuard dan firewall yang benar. Uji RealVNC Viewer Android dan jalur WireGuard nyata masih diperlukan sebelum pemakaian pelanggan.
+
+<!-- /coderabbit-ai-generated:v1 -->

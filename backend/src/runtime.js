@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { freemem } from "node:os";
 import { createServer } from "node:net";
 import { query, check, tx } from "./db.js";
+import { vpnConfig, validVpnPeer, listenExternalVnc } from "./external-vnc.js";
 const docker = async (...args) =>
   (
     await promisify(execFile)("docker", args, {
@@ -55,6 +56,7 @@ function pipe(id, socket, port) {
 export async function stop(id, state = "Stopped") {
   const item = live.get(id);
   item?.server?.close();
+  item?.externalServer?.close();
   for (const s of item?.clients || []) s.destroy();
   try {
     await docker("rm", "-f", name(id));
@@ -110,6 +112,8 @@ export async function launch(uid, game, profile, previous) {
     return r;
   });
   const item = {
+    uid,
+    vpnGeneration: 0,
     key: randomBytes(6).toString("base64url"),
     clients: new Set(),
   };
@@ -162,6 +166,43 @@ export async function launch(uid, game, profile, previous) {
       "update emulator_instances set state='Online' where id=$1 and ended is null",
       [id],
     );
+    try {
+      const config = vpnConfig();
+      if (config) {
+        const externalServer = await listenExternalVnc(
+          config,
+          async (peer) => {
+            const generation = item.vpnGeneration;
+            if (live.get(id) !== item || item.clients.size >= 4) return false;
+            const [owner] = await query(
+              "select u.id from users u join emulator_instances i on i.uid=u.id where i.id=$1 and i.uid=$2 and i.state='Online' and not u.suspended and u.vpn_ip=$3::inet",
+              [id, uid, peer],
+            );
+            const active = !!owner && (await query(quota, [uid])).length > 0;
+            return active &&
+              live.get(id) === item &&
+              item.vpnGeneration === generation
+              ? { generation }
+              : false;
+          },
+          (socket, authorization) => {
+            if (
+              live.get(id) !== item ||
+              item.vpnGeneration !== authorization.generation
+            )
+              return socket.destroy();
+            socket.pipe(pipe(id, socket, 5900));
+          },
+        );
+        if (live.get(id) !== item) externalServer.close();
+        else {
+          item.externalServer = externalServer;
+          item.externalConfig = config;
+        }
+      }
+    } catch (error) {
+      console.error("VNC VPN tidak tersedia:", error.message);
+    }
     return { id };
   } catch {
     await stop(id, "Error");
@@ -174,12 +215,25 @@ export async function launch(uid, game, profile, previous) {
 }
 export async function access(uid, id) {
   const [r] = await query(
-    "select * from emulator_instances where id=$1 and uid=$2 and state='Online'",
+    "select i.*,u.email,host(u.vpn_ip) as vpn_ip from emulator_instances i join users u on u.id=i.uid where i.id=$1 and i.uid=$2 and i.state='Online'",
     [id, uid],
   );
   const item = live.get(id);
   check(r && item?.server?.listening && (await query(quota, [uid])).length);
-  return { password: item.key, port: item.server.address().port };
+  return {
+    password: item.key,
+    port: item.server.address().port,
+    external:
+      validVpnPeer(item.externalConfig, r.vpn_ip) &&
+      item.externalServer?.listening
+        ? {
+            host: item.externalConfig.host,
+            port: item.externalServer.address().port,
+            account: r.email,
+            vpnIp: r.vpn_ip,
+          }
+        : null,
+  };
 }
 export function upgrade(server, authorize) {
   server.on("upgrade", async (req, socket, head) => {
@@ -306,6 +360,18 @@ async function enforce() {
     }
     for (const socket of item.clients) {
       if (
+        socket.vpnPeer &&
+        !(
+          await query(
+            "select id from users where id=$1 and not suspended and vpn_ip=$2::inet",
+            [uid, socket.vpnPeer],
+          )
+        ).length
+      ) {
+        socket.destroy();
+        continue;
+      }
+      if (
         socket.authToken &&
         !(
           await query(
@@ -320,4 +386,12 @@ async function enforce() {
 }
 export async function logs(id) {
   return docker("logs", "--tail", "50", name(id));
+}
+
+export function disconnectExternal(uid) {
+  for (const item of live.values()) {
+    if (item.uid !== uid) continue;
+    item.vpnGeneration++;
+    for (const socket of item.clients) if (socket.vpnPeer) socket.destroy();
+  }
 }
