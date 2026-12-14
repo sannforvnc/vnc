@@ -536,6 +536,82 @@ test("isolated rental workflow", async (t) => {
     },
   );
   await t.test(
+    "public templates enforce catalog ownership, profile and quota",
+    async () => {
+      const [game] = (await admin("me")).body.games;
+      const { body: privateUpload } = await other("games")
+        .attach("jar", readFileSync("game/Orbit.jar"), "Orbit.jar")
+        .attach("jad", readFileSync("game/Orbit.jad"), "Orbit.jad")
+        .expect(200);
+      const configure = { ...game, template_profile: "Sony Ericsson 176x220" };
+      assert.equal(game.template_profile, "Generic MIDP 2.0");
+      await admin("games/edit", configure).expect(200);
+      await admin("games/edit", {
+        ...configure,
+        template_profile: "Bogus",
+      }).expect(409);
+      await admin("games/edit", {
+        ...configure,
+        current_id: privateUpload.id,
+      }).expect(409);
+      const cust = (await other("me")).body;
+      assert.equal(
+        cust.games.find((g) => g.id === game.id).template_profile,
+        configure.template_profile,
+      );
+      assert.equal(
+        (await user("me")).body.games.some((g) => g.id === privateUpload.game),
+        false,
+      );
+
+      await client()("start/template", { game: game.id }).expect(401);
+      await query("delete from subscriptions where uid=2");
+      await other("start/template", { game: game.id }).expect(409);
+      await query(
+        "insert into subscriptions(uid,expires,slots,name) values(2,now()+interval '1 day',1,'Template test')",
+      );
+      await other("start/template", { game: privateUpload.game }).expect(409);
+      await admin("games/edit", { ...configure, active: false }).expect(200);
+      await other("start/template", { game: game.id }).expect(409);
+      await admin("games/edit", configure).expect(200);
+      await assert.rejects(
+        reserveSession(1, privateUpload.game, configure.template_profile),
+        { status: 409 },
+      );
+
+      const session = await reserveSession(2, game.id, "Nokia 240x320", null, {
+        template: true,
+      });
+      assert.equal(session.version, game.current_id);
+      assert.equal(session.profile, configure.template_profile);
+      assert.deepEqual([session.width, session.height], [176, 220]);
+      assert.equal((await other("me")).body.sub.used, 1);
+      await other("start/template", { game: game.id }).expect(409);
+      await other("start", {
+        game: privateUpload.game,
+        profile: configure.template_profile,
+      }).expect(409);
+      await query(
+        "update emulator_instances set ended=now(),state='Stopped' where id=$1",
+        [session.id],
+      );
+
+      const uploadedSession = await reserveSession(
+        2,
+        privateUpload.game,
+        "Nokia 176x208",
+      );
+      assert.equal(uploadedSession.uid, 2);
+      assert.equal(uploadedSession.version, privateUpload.id);
+      assert.equal(uploadedSession.profile, "Nokia 176x208");
+      await query(
+        "update emulator_instances set ended=now(),state='Stopped' where id=$1",
+        [uploadedSession.id],
+      );
+    },
+  );
+
+  await t.test(
     "free session ownership and global capacity are enforced without charging",
     async () => {
       const profile = "Nokia 240x320";

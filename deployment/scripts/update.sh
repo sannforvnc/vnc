@@ -16,4 +16,4 @@ npm run build
 runuser -u zetavnc -- env -u DATABASE_URL npm run db
 systemctl restart zetavnc
 deployment/scripts/health-check.sh
-echo "Update ZetaVNC selesai. Saldo dan sesi gratis tersedia setelah halaman dimuat ulang."
+echo "Update ZetaVNC selesai. Muat ulang portal untuk melihat perubahan."

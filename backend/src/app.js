@@ -181,7 +181,7 @@ const customer = express.Router(),
 api.use((req, res, next) =>
   req.admin ? admin(req, res, next) : customer(req, res, next),
 );
-const gamesSql = `select g.*,v.meta,v.bytes,v.sha,v.created,(f.jad is not null) as jad from games g join game_versions v on v.id=g.current_id join game_files f on f.version=v.id`;
+const gamesSql = `select g.*,v.meta,v.bytes,v.sha,v.created,(f.jad is not null) as jad from games g join game_versions v on v.id=g.current_id and v.game=g.id join game_files f on f.version=v.id`;
 const runsSql = `select i.*,(select json_build_object('cpu',cpu,'ram',ram,'sampled',sampled) from resource_usage where instance=i.id order by sampled desc limit 1) usage,(select created from saves where instance=i.id) as backup,g.name,g.id game from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game`;
 customer.get("/me", async ({ uid, account }, res) => {
   const [
@@ -204,7 +204,11 @@ customer.get("/me", async ({ uid, account }, res) => {
     ),
     query("select * from emulator_profiles"),
     query(runsSql + " where uid=$1 order by created desc limit 100", [uid]),
-    query(quota, [uid]),
+    query(
+      `select q.*, (select count(*)::int from emulator_instances i where i.uid=q.uid
+      and i.ended is null and i.created_by_admin is null) as used from (${quota}) q`,
+      [uid],
+    ),
     query(
       "select * from invoices where uid=$1 order by created desc limit 60",
       [uid],
@@ -319,6 +323,11 @@ customer.post("/check", async ({ uid, body }, res) =>
 customer.post("/start", async ({ uid, body }, res) =>
   res.json(await launch(uid, id.parse(body.game), text.parse(body.profile))),
 );
+customer.post("/start/template", async ({ uid, body }, res) =>
+  res.json(
+    await launch(uid, id.parse(body.game), null, null, { template: true }),
+  ),
+);
 customer.post("/control", async ({ uid, body }, res) => {
   const config = controls.parse(body.config);
   res.json(
@@ -396,7 +405,6 @@ admin.get("/me", async ({ account }, res) => {
         "select u.id,u.email,u.name,u.suspended,u.created,u.balance,host(u.vpn_ip) as vpn_ip,s.expires,s.slots from users u left join subscriptions s on s.uid=u.id order by u.id desc",
       ),
       packages: await query("select * from packages order by price"),
-      profiles: await query("select * from emulator_profiles"),
       runs: await query(runsSql + " order by created desc limit 200"),
       invoices: await query(
         "select * from invoices order by created desc limit 200",
@@ -418,6 +426,7 @@ admin.get("/me", async ({ account }, res) => {
   if (full || account.permissions.includes("games"))
     Object.assign(data, {
       games: await query(gamesSql + " where owner is null"),
+      profiles: await query("select * from emulator_profiles"),
       versions: await query(
         "select v.* from game_versions v join games g on g.id=v.game where owner is null order by v.id desc",
       ),
@@ -552,21 +561,31 @@ admin.post("/games/category", async ({ body }, res) =>
     ]),
   ),
 );
-admin.post("/games/edit", async ({ body: b }, res) =>
-  res.json(
-    await query(
-      "update games set name=$2,description=$3,category=$4,current_id=$5,active=$6 where id=$1 and owner is null",
-      [
-        id.parse(b.id),
-        text.parse(b.name),
-        z.string().max(2000).parse(b.description),
-        text.parse(b.category),
-        id.parse(b.current_id),
-        z.boolean().parse(b.active),
-      ],
-    ),
-  ),
-);
+admin.post("/games/edit", async ({ body: b }, res) => {
+  const updated = await query(
+    `update games g set name=$2,description=$3,category=$4,current_id=$5,active=$6,
+     template_profile=coalesce($7,g.template_profile)
+     where g.id=$1 and g.owner is null
+     and exists(select 1 from game_versions v where v.id=$5 and v.game=g.id)
+     and ($7::text is null or exists(select 1 from emulator_profiles p where p.name=$7))
+     returning g.id`,
+    [
+      id.parse(b.id),
+      text.parse(b.name),
+      z.string().max(2000).parse(b.description),
+      text.parse(b.category),
+      id.parse(b.current_id),
+      z.boolean().parse(b.active),
+      text.optional().parse(b.template_profile) ?? null,
+    ],
+  );
+  check(
+    updated.length,
+    "Game, versi, atau profil template tidak tersedia",
+    409,
+  );
+  res.json(updated);
+});
 admin.post("/support", async ({ body }, res) =>
   res.json(
     await tx(async (q) => {

@@ -6,7 +6,24 @@
 
 `game/Orbit.java` adalah MIDlet uji orisinal. Setelah image dibuat, jalankan `bash game/build.sh` lalu unggah pasangan Orbit.jar dan Orbit.jad lewat admin atau jalankan `node --env-file-if-exists=.env backend/src/orbit.js` dari root. Pilih paket dasar, lalu Koleksi Game → Orbit → Nokia 240x320 → Mulai sesi → Sambungkan. Gerakkan kotak ke bola, tekan OK, hentikan sesi dan gunakan Mulai ulang pada baris yang sama untuk memeriksa skor. Sesi baru memakai volume baru. Backup dan restore manual tersedia saat sesi berhenti. Restore menimpa berkas arsip yang cocok; berkas tambahan tetap ada.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:de9c7f6bca3fceb3d7030cd2f8f1c85758fdfef502adfcecf1ea41c849ccc346 -->
+
 Runtime per sesi: Docker non-root, Xvfb, FreeJ2ME AWT, x11vnc dan Websockify. JAR dimasukkan melalui stdin, data persisten pada volume per UUID. Status Online berarti VNC tersedia; bukan jaminan bahwa MIDlet berjalan sempurna. Profil memilih ukuran layar, bukan simulasi perangkat sebenarnya. Auto-recovery opsional maksimal tiga kali, interval restart 10–10080 menit, pemeriksaan kira-kira 10 detik. Reconnect setelah restart karena kata sandi berganti.
+
+## Buat sesi dari template atau file pribadi
+
+Buka **Emulator → Buat sesi**. Pelanggan dengan paket aktif dan slot kosong dapat memilih:
+
+- **Template siap pakai:** cari game publik dan mulai dengan profil yang ditetapkan admin. Untuk mengubah profil template, buka **Koleksi Game** di panel admin dan pilih **Profil template publik**. Judul yang sudah dipublikasikan memakai Generic MIDP 2.0 sampai admin mengganti profilnya.
+- **Unggah JAR sendiri:** pilih JAR J2ME yang Anda berhak gunakan (maksimum 8 MiB), JAD opsional (maksimum 64 KiB), dan profil perangkat. File diperiksa sebelum disimpan ke koleksi pribadi. Jika emulator gagal diluncurkan setelah file tersimpan, pilih file itu kembali dari **File saya**.
+- **File saya:** mulai sesi lain dengan JAR yang sudah disimpan, tanpa mengunggah lagi.
+
+Setelah emulator siap, pilih **Main di Web** atau **RealVNC Viewer** pada daftar sesi. Template menetapkan profil layar saja; kompatibilitas bergantung pada game. Emulator terisolasi dari jaringan; game yang membutuhkan akses ke server internet tidak bisa memakai mode online dari sesi ini.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Di browser, + menampilkan/menyembunyikan keypad, seret + untuk memindahkannya. Geser D-Pad untuk arah diagonal. Pengaturan membuka editor, pilih tombol dan seret, ubah label, mapping, warna, ukuran dan transparansi. Q/W untuk softkey, Enter untuk Fire, Escape membuka menu FreeJ2ME. Pengaturan disimpan per akun/game. Kontrol keyboard layar mengirim ASCII. Nilai kualitas, zoom dan posisi + berlaku di tampilan saat ini.
 

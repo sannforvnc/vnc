@@ -74,7 +74,7 @@ export async function reserveSession(
   game,
   profile,
   previous,
-  { creator = null, adminOwner = null } = {},
+  { creator = null, adminOwner = null, template = false } = {},
 ) {
   const id = previous || randomUUID();
   return tx(async (q) => {
@@ -144,11 +144,18 @@ export async function reserveSession(
     const [row] = await q(
       `insert into emulator_instances(id,uid,version,profile,width,height,state,created_by_admin,admin_owner)
        select $1,$2,g.current_id,p.name,p.width,p.height,'Starting',$5,$6
-       from games g join game_files f on f.version=g.current_id cross join emulator_profiles p
-       where p.name=$3 and g.id=$4 and g.active and (owner is null or owner=$2) returning *`,
-      [id, uid, profile, game, creator, adminOwner],
+       from games g
+       join game_versions v on v.id=g.current_id and v.game=g.id
+       join game_files f on f.version=v.id
+       join emulator_profiles p on p.name=case when $7 then g.template_profile else $3 end
+       where g.id=$4 and g.active and (g.owner is null or (not $7 and g.owner=$2)) returning *`,
+      [id, uid, profile, game, creator, adminOwner, template],
     );
-    check(row, "Game atau profil tidak tersedia", 409);
+    check(
+      row,
+      template ? "Template tidak tersedia" : "Game atau profil tidak tersedia",
+      409,
+    );
     return row;
   });
 }

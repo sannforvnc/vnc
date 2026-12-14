@@ -34,6 +34,7 @@ import {
 import "@fontsource-variable/plus-jakarta-sans";
 import "./style.css";
 import ViewerHelp from "./ViewerHelp";
+import SessionBuilder from "./SessionBuilder";
 const Player = lazy(() => import("./Player"));
 const path = location.pathname.slice(1),
   go = (p) => location.assign("/" + p),
@@ -495,7 +496,9 @@ export default function App({ admin = false }) {
                 {data.notes?.filter((n) => !n.seen).length || ""}
               </a>
             </div>
-            <Content {...{ data, admin, act, plans, run, current, tell }} />
+            <Content
+              {...{ data, admin, act, plans, run, current, tell, load }}
+            />
           </main>
         </div>
       )}
@@ -511,7 +514,7 @@ function List({ items, children }) {
     <p>Belum ada data.</p>
   );
 }
-function Content({ data: d, admin, act, plans, run, current: k, tell }) {
+function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
   const [search, filter] = useState(""),
     [category, choose] = useState(""),
     [fav, star] = useState(false),
@@ -551,12 +554,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
         ["Saldo", money(balance)],
         ["Paket", s?.name || "Belum aktif"],
         ["Sisa waktu", s ? <Countdown end={s.expires} /> : "—"],
-        [
-          "Sesi aktif",
-          active.filter((r) => !r.created_by_admin).length +
-            " / " +
-            (s?.quota || 0),
-        ],
+        ["Sesi aktif", (s?.used ?? 0) + " / " + (s?.quota || 0)],
       ];
   if (!allowed) return <p>Hak akses tidak tersedia.</p>;
   if (player)
@@ -830,6 +828,9 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
             <a href="/packages" className="btn primary">
               {s ? "Perpanjang" : "Pilih Paket"}
             </a>
+            <a href="/emulators#buat-sesi" className="btn">
+              Buat sesi
+            </a>
             <a href="/games" className="btn">
               Koleksi Game
             </a>
@@ -929,6 +930,17 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
                           <option key={c.name}>{c.name}</option>
                         ))}
                       </select>
+                      <label>
+                        Profil template publik
+                        <select
+                          name="template_profile"
+                          defaultValue={g.template_profile}
+                        >
+                          {d.profiles.map((profile) => (
+                            <option key={profile.name}>{profile.name}</option>
+                          ))}
+                        </select>
+                      </label>
                       <select name="current_id" defaultValue={g.current_id}>
                         {d.versions
                           .filter((v) => v.game === g.id)
@@ -1009,11 +1021,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
   if (k === "emulators" || k === "sessions")
     return (
       <>
-        {!admin && (
-          <a className="btn primary" href="/games">
-            Buat sesi
-          </a>
-        )}
+        {!admin && <SessionBuilder data={d} request={api} reload={load} />}
         {admin && (
           <article>
             <h3>Buat sesi gratis</h3>
@@ -1073,6 +1081,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
           </article>
         )}
         {log && <pre>{log}</pre>}
+        {!admin && <h3 id="daftar-sesi">Daftar sesi</h3>}
         {sessions(runs)}
       </>
     );

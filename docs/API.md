@@ -5,7 +5,15 @@
 Semua rute HTTP menggunakan awalan `/api`. Format JSON kecuali upload multipart. Mutasi memerlukan Origin yang sama dan cookie HttpOnly, kecuali callback HMAC. Respons gagal berisi `error`. Kode 400 data invalid, 401 sesi berakhir, 403 tidak berhak, 409 konflik, 503 layanan tidak tersedia.
 
 - Publik: GET `/health`, `/packages`; POST `/register` (name, email, password, khusus pelanggan), `/login` (email, password). Host admin menentukan ruang autentikasi. GET `/me` mengembalikan data portal sesuai pemilik atau peran. POST `/logout` membatalkan token.
-- Pelanggan: POST `/games` (jar, jad opsional), `/favorite` (game, on), `/start` (game, profile), `/session` (id, action stop/restart/logs), `/automation` (id, minutes, recover), `/access` (id), `/save` (id, restore), `/control` (game, config), `/support` (question), `/read`, `/profile` (name, theme, old dan password opsional). WebSocket `/vnc/:id` menggunakan cookie serta subprotokol binary.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:926784a572bdf2168c99ea798572b69780ee1ec388a7305a5b01c86fb6b5436c -->
+
+- Pelanggan: POST `/games` (jar, jad opsional), `/favorite` (game, on), `/start` (game, profile), `/start/template` (game), `/session` (id, action stop/restart/logs), `/automation` (id, minutes, recover), `/access` (id), `/save` (id, restore), `/control` (game, config), `/support` (question), `/read`, `/profile` (name, theme, old dan password opsional). WebSocket `/vnc/:id` menggunakan cookie serta subprotokol binary.
+
+`POST /start/template` memulai sesi dari versi aktif game publik dengan profil dari katalog, dengan pemeriksaan masa sewa, kuota, dan kapasitas yang sama seperti `POST /start`. Untuk file pribadi, kirim JAR/JAD melalui `POST /games` dan pakai `game` dari respons saat memanggil `POST /start`. `GET /me` mengembalikan `sub.used` untuk jumlah slot paket yang sedang terpakai. Admin dapat mengatur `template_profile` melalui `POST /games/edit`; gunakan nama profil dari `GET /me`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - Admin: POST `/packages`, `/users`, `/games/upload`, `/games/edit`, `/games/remove`, `/games/category`, `/roles`, `/admins`, `/presets`, `/notifications`, `/support`, `/stop`, `/check` dan `/backups`. Lihat validasi di backend/src/app.js dan formulir di frontend/src/App.jsx. Daftar pengelolaan terbaru dibatasi untuk invoice, audit dan sesi.
 
 <!-- coderabbit-ai-generated:v1 -->

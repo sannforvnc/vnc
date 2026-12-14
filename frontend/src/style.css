@@ -697,3 +697,28 @@ pre {
 .viewer-help ol { list-style: decimal; padding-inline-start: 1.5rem; }
 .viewer-help li { margin-block: .4rem; }
 .viewer-details code { overflow-wrap: anywhere; }
+
+.session-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.session-fields {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.session-fields > button {
+  justify-self: start;
+}
+
+.session-builder a:not(.btn) {
+  color: var(--accent);
+  text-decoration: underline;
+}
