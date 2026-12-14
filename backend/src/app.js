@@ -1,0 +1,569 @@
+import { backup } from "./backup.js";
+import { save } from "./saves.js";
+import express from "express";
+import helmet from "helmet";
+import { rateLimit } from "express-rate-limit";
+import cookies from "cookie-parser";
+import argon2 from "argon2";
+import { randomBytes, createHash } from "node:crypto";
+import multer from "multer";
+import { z } from "zod";
+import os from "node:os";
+import { statfs } from "node:fs/promises";
+import { query, check, grant, tx } from "./db.js";
+import { purchase, reconcile, callback } from "./pay.js";
+import { upload } from "./archive.js";
+import { quota, launch, access, logs, stop } from "./runtime.js";
+const hash = (s) =>
+  createHash("sha256")
+    .update(s || "")
+    .digest("hex");
+const text = z.string().trim().min(1).max(150),
+  id = z.coerce.number().int().positive(),
+  uuid = z.uuid(),
+  password = z.string().min(12).max(128),
+  email = z.email().max(254).toLowerCase();
+const auth = z.object({ email, password });
+const plan = z.object({
+  name: text,
+  price: id.max(10000000),
+  days: id.max(3650),
+  slots: id.max(100),
+  addon: z.boolean(),
+  active: z.boolean(),
+});
+const controls = z.object({
+  buttons: z
+    .array(
+      z.object({
+        label: text.max(24),
+        code: z
+          .string()
+          .regex(
+            /^(Arrow(Up|Down|Left|Right)|Digit[0-9]|Key[A-Z]|F[12]|Escape|Enter|Space)$/,
+          ),
+        x: z.number().min(0).max(100),
+        y: z.number().min(0).max(100),
+        size: id.max(140),
+        opacity: z.number().min(0.1).max(1),
+        color: z.string().regex(/^#[a-f0-9]{6}$/i),
+        round: z.boolean(),
+      }),
+    )
+    .min(1)
+    .max(40),
+  sensitivity: id.max(80),
+});
+const files = multer({
+  limits: { files: 2, fileSize: 8388608, fields: 5, fieldSize: 512 },
+}).fields([
+  { name: "jar", maxCount: 1 },
+  { name: "jad", maxCount: 1 },
+]);
+const production = process.env.NODE_ENV === "production";
+export const isAdmin = (req) =>
+  req.headers.host === (process.env.ADMIN_HOST || "admin.zeetasi.my.id");
+export function origin(req) {
+  const o = req.headers.origin;
+  check(
+    o === `${production ? "https" : "http"}://${req.headers.host}` ||
+      (!production && o === `https://${req.headers.host}`),
+  );
+}
+export async function identity(req) {
+  const admin = isAdmin(req);
+  const token = hash(req.cookies?.[admin ? "admin" : "customer"]);
+  const [account] = await query(
+    admin
+      ? "select a.id,a.email,a.role,r.permissions from admins a join roles r on r.name=a.role join tokens t on t.aid=a.id where token=$1 and expires>now()"
+      : "select u.id,u.email,u.name,u.theme from users u join tokens t on t.uid=u.id where token=$1 and expires>now() and not suspended",
+    [token],
+  );
+  check(account, "Silakan masuk kembali", 401);
+  return { account, token, admin };
+}
+export const app = express();
+if (production) app.set("trust proxy", "loopback");
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        "img-src": ["'self'", "data:", "https://zeetasi.qzz.io"],
+        "upgrade-insecure-requests": production ? [] : null,
+      },
+    },
+  }),
+  cookies(),
+);
+const api = express.Router();
+app.use("/api", api);
+api.use(rateLimit({ limit: 180, windowMs: 60000 }));
+api.get("/health", async (req, res) => res.json(await query("select 1 as ok")));
+api.post("/callback", express.raw({ type: "application/json" }), callback);
+api.use(express.json({ limit: "48kb" }), (req, res, next) => {
+  res.set("Cache-Control", "no-store");
+  if (req.method !== "GET") origin(req);
+  next();
+});
+api.get("/packages", async (req, res) =>
+  res.json(await query("select * from packages where active order by price")),
+);
+api.post(
+  ["/register", "/login"],
+  rateLimit({ limit: 12, windowMs: 60000 }),
+  async (req, res) => {
+    const { email, password } = auth.parse(req.body),
+      admin = isAdmin(req);
+    let account;
+    if (req.path === "/register") {
+      check(!admin);
+      [account] = await query(
+        "insert into users(name,email,hash) values($1,$2,$3) returning id",
+        [text.parse(req.body.name), email, await argon2.hash(password)],
+      );
+    } else {
+      [account] = await query(
+        admin
+          ? "select * from admins where email=$1"
+          : "select * from users where email=$1 and not suspended",
+        [email],
+      );
+      check(
+        account && (await argon2.verify(account.hash, password)),
+        "Email atau kata sandi salah",
+        401,
+      );
+    }
+    const token = randomBytes(32).toString("hex");
+    await query(
+      "insert into tokens(token,uid,aid,device) values($1,$2,$3,$4)",
+      [
+        hash(token),
+        admin ? null : account.id,
+        admin ? account.id : null,
+        req.get("user-agent")?.slice(0, 240),
+      ],
+    );
+    if (admin)
+      await query("insert into audit_logs(aid,action) values($1,'Login')", [
+        account.id,
+      ]);
+    res
+      .cookie(admin ? "admin" : "customer", token, {
+        httpOnly: true,
+        sameSite: "strict",
+        secure: production,
+        maxAge: 43200000,
+      })
+      .json({ ok: true });
+  },
+);
+api.use(async (req, res, next) => {
+  Object.assign(req, await identity(req));
+  req.uid = req.account.id;
+  next();
+});
+api.post("/logout", async (req, res) => {
+  await query("delete from tokens where token=$1", [req.token]);
+  res.json({ ok: true });
+});
+const customer = express.Router(),
+  admin = express.Router();
+api.use((req, res, next) =>
+  req.admin ? admin(req, res, next) : customer(req, res, next),
+);
+const gamesSql = `select g.*,v.meta,v.bytes,v.sha,v.created,(f.jad is not null) as jad from games g join game_versions v on v.id=g.current_id join game_files f on f.version=v.id`;
+const runsSql = `select i.*,(select json_build_object('cpu',cpu,'ram',ram,'sampled',sampled) from resource_usage where instance=i.id order by sampled desc limit 1) usage,(select created from saves where instance=i.id) as backup,g.name,g.id game from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game`;
+customer.get("/me", async ({ uid, account }, res) => {
+  const [
+    games,
+    profiles,
+    runs,
+    plans,
+    invoices,
+    notes,
+    tickets,
+    favorites,
+    configs,
+    categories,
+  ] = await Promise.all([
+    query(
+      gamesSql +
+        " where active and (owner=$1 or owner is null) order by v.created desc",
+      [uid],
+    ),
+    query("select * from emulator_profiles"),
+    query(runsSql + " where uid=$1 order by created desc limit 100", [uid]),
+    query(quota, [uid]),
+    query(
+      "select * from invoices where uid=$1 order by created desc limit 60",
+      [uid],
+    ),
+    query(
+      "select * from notifications where uid=$1 order by created desc limit 60",
+      [uid],
+    ),
+    query("select * from support_tickets where uid=$1 order by created desc", [
+      uid,
+    ]),
+    query("select game from favorites where uid=$1", [uid]),
+    query("select game,config from emulator_templates where uid=$1", [uid]),
+    query("select * from game_categories"),
+  ]);
+  res.json({
+    presets: await query("select * from control_presets order by name"),
+    account,
+    games,
+    profiles,
+    runs,
+    sub: plans[0],
+    invoices,
+    notes,
+    tickets,
+    favorites,
+    configs,
+    categories,
+    qr: !!process.env.GATEWAY_API_KEY,
+  });
+});
+customer.post("/games", files, async (req, res) =>
+  res.json(await upload(req.uid, req.files, req.body)),
+);
+customer.post("/favorite", async ({ uid, body }, res) =>
+  res.json(
+    await query(
+      body.on
+        ? "insert into favorites select $1,id from games where id=$2 and (owner is null or owner=$1) on conflict do nothing"
+        : "delete from favorites where uid=$1 and game=$2",
+      [uid, id.parse(body.game)],
+    ),
+  ),
+);
+customer.post("/profile", async ({ uid, body, token }, res) => {
+  const theme = z
+    .enum(["Midnight Glass", "Aurora Glass", "Light Glass", "Dark Minimal"])
+    .parse(body.theme);
+  await tx(async (q) => {
+    await q("update users set name=$2,theme=$3 where id=$1", [
+      uid,
+      text.parse(body.name),
+      theme,
+    ]);
+    if (body.password) {
+      const [user] = await q("select hash from users where id=$1 for update", [
+        uid,
+      ]);
+      check(await argon2.verify(user.hash, password.parse(body.old)));
+      await q("update users set hash=$2 where id=$1", [
+        uid,
+        await argon2.hash(password.parse(body.password)),
+      ]);
+      await q("delete from tokens where uid=$1 and token<>$2", [uid, token]);
+    }
+  });
+  res.json({ ok: true });
+});
+customer.post("/support", async ({ uid, body }, res) =>
+  res.json(
+    await query("insert into support_tickets(uid,question) values($1,$2)", [
+      uid,
+      text.max(2000).parse(body.question),
+    ]),
+  ),
+);
+customer.post("/read", async ({ uid }, res) =>
+  res.json(
+    await query("update notifications set seen=true where uid=$1", [uid]),
+  ),
+);
+customer.post("/purchase", async ({ uid, body }, res) => {
+  check(process.env.GATEWAY_API_KEY, "QRIS belum tersedia", 503);
+  res.json(await purchase(uid, id.parse(body.id)));
+});
+customer.post("/check", async ({ uid, body }, res) =>
+  res.json(await reconcile(uuid.parse(body.id), uid)),
+);
+customer.post("/start", async ({ uid, body }, res) =>
+  res.json(await launch(uid, id.parse(body.game), text.parse(body.profile))),
+);
+customer.post("/control", async ({ uid, body }, res) => {
+  const config = controls.parse(body.config);
+  res.json(
+    await query(
+      `insert into emulator_templates select $1,id,$3 from games where id=$2 and (owner is null or owner=$1) on conflict(uid,game) do update set config=$3`,
+      [uid, id.parse(body.game), config],
+    ),
+  );
+});
+customer.post("/automation", async ({ uid, body }, res) =>
+  res.json(
+    await query(
+      "update emulator_instances set recover=$3,restart_minutes=$4,retries=0 where id=$1 and uid=$2 returning id",
+      [
+        uuid.parse(body.id),
+        uid,
+        z.boolean().parse(body.recover),
+        body.minutes ? id.min(10).max(10080).parse(body.minutes) : null,
+      ],
+    ),
+  ),
+);
+customer.post("/save", async ({ uid, body }, res) =>
+  res.json(
+    await save(uid, uuid.parse(body.id), z.boolean().parse(body.restore)),
+  ),
+);
+customer.post("/access", async ({ uid, body }, res) =>
+  res.json(await access(uid, uuid.parse(body.id))),
+);
+customer.post("/session", async ({ uid, body }, res) => {
+  z.enum(["logs", "restart", "stop"]).parse(body.action);
+  const key = uuid.parse(body.id);
+  const [r] = await query(
+    "select * from emulator_instances where id=$1 and uid=$2",
+    [key, uid],
+  );
+  check(r && r.state !== "Starting");
+  if (body.action === "logs") return res.json({ logs: await logs(key) });
+  if (!r.ended) await stop(key);
+  res.json(
+    body.action === "restart"
+      ? await launch(uid, null, null, key)
+      : { ok: true },
+  );
+});
+admin.use((req, res, next) => {
+  const p = req.account.permissions;
+  check(
+    p.includes("*") || p.includes(req.path.split("/")[1]) || req.path === "/me",
+  );
+  if (req.method === "POST")
+    res.on("finish", () => {
+      if (res.statusCode < 400)
+        query("insert into audit_logs(aid,action) values($1,$2)", [
+          req.uid,
+          req.path + " " + String(req.body?.id || "").slice(0, 60),
+        ]).catch(console.error);
+    });
+  next();
+});
+admin.get("/me", async ({ account }, res) => {
+  const full = account.permissions.includes("*"),
+    data = { account };
+  if (full) {
+    const fs = await statfs(".");
+    Object.assign(data, {
+      backups: await query(
+        "select * from backup_jobs order by id desc limit 50",
+      ),
+      roles: await query("select * from roles"),
+      admins: await query("select id,email,role from admins"),
+      presets: await query("select * from control_presets order by name"),
+      users: await query(
+        "select u.id,u.email,u.name,u.suspended,u.created,s.expires,s.slots from users u left join subscriptions s on s.uid=u.id order by u.id desc",
+      ),
+      packages: await query("select * from packages order by price"),
+      runs: await query(runsSql + " order by created desc limit 200"),
+      invoices: await query(
+        "select * from invoices order by created desc limit 200",
+      ),
+      audit: await query(
+        "select email,action,created from audit_logs join admins on admins.id=aid order by created desc limit 300",
+      ),
+      system: {
+        ram: 1 - os.freemem() / os.totalmem(),
+        disk: 1 - fs.bavail / fs.blocks,
+        load: os.loadavg()[0],
+        uptime: os.uptime(),
+      },
+      revenue: (
+        await query("select coalesce(sum(amount),0) total from payments")
+      )[0].total,
+    });
+  }
+  if (full || account.permissions.includes("games"))
+    Object.assign(data, {
+      games: await query(gamesSql + " where owner is null"),
+      versions: await query(
+        "select v.* from game_versions v join games g on g.id=v.game where owner is null order by v.id desc",
+      ),
+      categories: await query("select * from game_categories"),
+    });
+  if (full || account.permissions.includes("support"))
+    data.tickets = await query(
+      "select * from support_tickets order by created desc",
+    );
+  res.json(data);
+});
+admin.post("/backups", async (req, res) => res.json(await backup()));
+admin.post("/games/remove", async ({ body }, res) =>
+  res.json(
+    await tx(async (q) => {
+      const version = id.parse(body.id);
+      const [row] = await q(
+        `select v.id from game_versions v join games g on g.id=v.game where v.id=$1 and owner is null and v.id<>current_id and not exists(select 1 from emulator_instances where version=v.id) for update of v,g`,
+        [version],
+      );
+      check(row, "Versi aktif atau pernah dipakai oleh sesi", 409);
+      await q("delete from game_files where version=$1", [version]);
+      return q("delete from game_versions where id=$1", [version]);
+    }),
+  ),
+);
+admin.post("/roles", async ({ body }, res) => {
+  const role = text.parse(body.name);
+  check(role !== "superadmin");
+  const permissions = z
+    .array(z.enum(["games", "support"]))
+    .parse(body.permissions);
+  res.json(
+    await query(
+      "insert into roles values($1,$2) on conflict(name) do update set permissions=$2",
+      [role, permissions],
+    ),
+  );
+});
+admin.post("/admins", async ({ body }, res) => {
+  const { email, password } = auth.parse(body);
+  check(body.role !== "superadmin");
+  res.json(
+    await query("insert into admins(email,hash,role) values($1,$2,$3)", [
+      email,
+      await argon2.hash(password),
+      text.parse(body.role),
+    ]),
+  );
+});
+admin.post("/presets", async ({ body }, res) =>
+  res.json(
+    await tx(async (q) => {
+      const value = z.boolean().parse(body.is_default);
+      if (value) await q("update control_presets set is_default=false");
+      return q(
+        "insert into control_presets(name,config,is_default) values($1,$2,$3) on conflict(name) do update set config=$2,is_default=$3",
+        [text.parse(body.name), controls.parse(body.config), value],
+      );
+    }),
+  ),
+);
+admin.post("/packages", async ({ body }, res) => {
+  const p = plan.parse(body);
+  res.json(
+    await query(
+      body.id
+        ? "update packages set name=$1,price=$2,days=$3,slots=$4,addon=$5,active=$6 where id=$7"
+        : "insert into packages(name,price,days,slots,addon,active) values($1,$2,$3,$4,$5,$6)",
+      [
+        p.name,
+        p.price,
+        p.days,
+        p.slots,
+        p.addon,
+        p.active,
+        ...(body.id ? [id.parse(body.id)] : []),
+      ],
+    ),
+  );
+});
+admin.post("/users", async ({ body }, res) => {
+  const uid = id.parse(body.id);
+  await tx(async (q) => {
+    if (body.pid) {
+      const [p] = await q("select * from packages where id=$1", [
+        id.parse(body.pid),
+      ]);
+      check(p);
+      await grant(q, uid, p, new Date());
+    } else {
+      await q("update users set suspended=$2 where id=$1", [
+        uid,
+        z.boolean().parse(body.suspended),
+      ]);
+      await q("delete from tokens where uid=$1", [uid]);
+    }
+  });
+  res.json({ ok: true });
+});
+admin.post("/games/upload", files, async (req, res) =>
+  res.json(await upload(null, req.files, req.body)),
+);
+admin.post("/games/category", async ({ body }, res) =>
+  res.json(
+    await query("insert into game_categories values($1)", [
+      text.parse(body.name),
+    ]),
+  ),
+);
+admin.post("/games/edit", async ({ body: b }, res) =>
+  res.json(
+    await query(
+      "update games set name=$2,description=$3,category=$4,current_id=$5,active=$6 where id=$1 and owner is null",
+      [
+        id.parse(b.id),
+        text.parse(b.name),
+        z.string().max(2000).parse(b.description),
+        text.parse(b.category),
+        id.parse(b.current_id),
+        z.boolean().parse(b.active),
+      ],
+    ),
+  ),
+);
+admin.post("/support", async ({ body }, res) =>
+  res.json(
+    await tx(async (q) => {
+      const [{ uid }] = await q(
+        "update support_tickets set answer=$2 where id=$1 returning uid",
+        [id.parse(body.id), text.max(2000).parse(body.answer)],
+      );
+      return q("insert into notifications(uid,message) values($1,$2)", [
+        uid,
+        "Tiket #" + body.id + " sudah dijawab.",
+      ]);
+    }),
+  ),
+);
+admin.post("/notifications", async ({ body }, res) =>
+  res.json(
+    await query(
+      "insert into notifications(uid,message) select id,$1 from users",
+      [text.parse(body.message)],
+    ),
+  ),
+);
+admin.post("/stop", async ({ body }, res) => {
+  await stop(uuid.parse(body.id));
+  res.json({ ok: true });
+});
+admin.post("/check", async ({ body }, res) =>
+  res.json(await reconcile(uuid.parse(body.id), null)),
+);
+api.use((req, res) => res.sendStatus(404));
+app.use((err, req, res, next) => {
+  const bad =
+    err instanceof z.ZodError ||
+    err instanceof multer.MulterError ||
+    err.code?.startsWith?.("23") ||
+    err.code === "22P02";
+  if (!bad && !err.status) console.error(err.code || err.name);
+  res.status(bad ? 400 : err.status || 500).json({
+    error: bad
+      ? "Data tidak valid atau sudah digunakan"
+      : err.status && err.type === undefined
+        ? err.message
+        : "Permintaan tidak dapat diproses",
+  });
+});
+for (const [admin, folder] of [
+  [true, "admin"],
+  [false, "frontend"],
+]) {
+  const serve = express.static(folder + "/dist");
+  app.use((req, res, next) =>
+    isAdmin(req) === admin
+      ? serve(req, res, () =>
+          res.sendFile(folder + "/dist/index.html", { root: process.cwd() }),
+        )
+      : next(),
+  );
+}

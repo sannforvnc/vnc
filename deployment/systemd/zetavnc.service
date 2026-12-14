@@ -1,0 +1,20 @@
+[Unit]
+Description=ZetaVNC
+After=network.target docker.service postgresql.service
+Requires=docker.service postgresql.service
+[Service]
+User=zetavnc
+Group=zetavnc
+SupplementaryGroups=docker
+WorkingDirectory=/opt/zetavnc
+EnvironmentFile=/opt/zetavnc/.env
+ExecStart=/usr/bin/node backend/src/server.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+ProtectHome=true
+ReadWritePaths=/opt/zetavnc/storage/backups
+[Install]
+WantedBy=multi-user.target

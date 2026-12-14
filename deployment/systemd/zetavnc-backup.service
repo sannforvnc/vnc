@@ -1,0 +1,7 @@
+[Unit]
+Description=ZetaVNC database backup
+[Service]
+Type=oneshot
+User=zetavnc
+WorkingDirectory=/opt/zetavnc
+ExecStart=/opt/zetavnc/deployment/scripts/backup.sh

@@ -1,0 +1,323 @@
+import { spawn, execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { randomBytes, randomUUID } from "node:crypto";
+import { freemem } from "node:os";
+import { createServer } from "node:net";
+import { query, check, tx } from "./db.js";
+const docker = async (...args) =>
+  (
+    await promisify(execFile)("docker", args, {
+      timeout: 20000,
+      maxBuffer: 1024 * 1024,
+    })
+  ).stdout.trim();
+const live = new Map(),
+  name = (id) => "zeta-" + id;
+export const quota = `select s.*,s.slots+coalesce((select sum(slots) from subscription_sessions where uid=s.uid and expires>now()),0)::int as quota from subscriptions s join users u on u.id=s.uid where s.uid=$1 and not u.suspended and s.expires>now()`;
+export const limits = [
+  "--network",
+  "none",
+  "--read-only",
+  "--tmpfs",
+  "/tmp:size=64m,mode=1777",
+  "--cap-drop=ALL",
+  "--security-opt=no-new-privileges",
+  "--memory=512m",
+  "--cpus=1",
+  "--pids-limit=128",
+  "--log-opt",
+  "max-size=5m",
+  "--log-opt",
+  "max-file=2",
+];
+function pipe(id, socket, port) {
+  const p = spawn("docker", [
+    "exec",
+    "-i",
+    name(id),
+    "socat",
+    "-",
+    `TCP:127.0.0.1:${port}`,
+  ]);
+  p.on("error", () => socket.destroy());
+  p.stdin.on("error", () => socket.destroy());
+  p.on("close", () => socket.destroy());
+  socket
+    .on("error", () => socket.destroy())
+    .on("close", () => {
+      p.kill();
+      live.get(id)?.clients.delete(socket);
+    });
+  live.get(id)?.clients.add(socket);
+  p.stdout.pipe(socket);
+  return p.stdin;
+}
+export async function stop(id, state = "Stopped") {
+  const item = live.get(id);
+  item?.server?.close();
+  for (const s of item?.clients || []) s.destroy();
+  try {
+    await docker("rm", "-f", name(id));
+  } catch (e) {
+    if (!e.stderr?.includes("No such container")) throw e;
+  }
+  live.delete(id);
+  await query(
+    "update emulator_instances set state=$2,ended=now() where id=$1",
+    [id, state],
+  );
+}
+export async function launch(uid, game, profile, previous) {
+  const id = previous || randomUUID();
+  const row = await tx(async (q) => {
+    await q("select pg_advisory_xact_lock(8123)");
+    const [s] = await q(quota, [uid]);
+    const runs = await q(
+      "select uid from emulator_instances where ended is null",
+    );
+    check(
+      s && runs.filter((r) => r.uid === uid).length < s.quota,
+      "Masa sewa atau kuota tidak cukup",
+      409,
+    );
+    check(
+      freemem() > 700 * 1024 ** 2 &&
+        runs.length < Number(process.env.MAX_INSTANCES || 5),
+      "Kapasitas server tidak cukup",
+      503,
+    );
+    if (previous) {
+      check(
+        (
+          await q(
+            "select i.id from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game where i.id=$1 and g.active",
+            [id],
+          )
+        ).length,
+      );
+      const [r] = await q(
+        "update emulator_instances set ended=null,started=now(),state='Starting' where id=$1 and uid=$2 and ended is not null returning *",
+        [id, uid],
+      );
+      check(r);
+      return r;
+    }
+    const [r] = await q(
+      `insert into emulator_instances(id,uid,version,profile,width,height,state) select $1,$2,current_id,p.name,p.width,p.height,'Starting' from games g,emulator_profiles p where p.name=$3 and g.id=$4 and g.active and (owner is null or owner=$2) returning *`,
+      [id, uid, profile, game],
+    );
+    check(r);
+    return r;
+  });
+  const item = {
+    key: randomBytes(6).toString("base64url"),
+    clients: new Set(),
+  };
+  live.set(id, item);
+  try {
+    const [{ jar }] = await query(
+      "select jar from game_files where version=$1",
+      [row.version],
+    );
+    const proc = spawn("docker", [
+      "run",
+      "-i",
+      "--name",
+      name(id),
+      ...limits,
+      "-v",
+      name(id) + ":/save",
+      "zetavnc",
+      String(row.width),
+      String(row.height),
+    ]);
+    proc.stdin.on("error", () => {});
+    proc.stdin.end(Buffer.concat([Buffer.from(item.key + "\n"), jar]));
+    proc.stdout.resume();
+    proc.stderr.resume();
+    proc.on("error", () => (item.failed = true));
+    proc.on("close", () => (item.failed = true));
+    for (let n = 0; n < 20; n++) {
+      if (item.failed) throw Error("Runtime");
+      await new Promise((r) => setTimeout(r, 500));
+      try {
+        await docker(
+          "exec",
+          name(id),
+          "bash",
+          "-c",
+          "echo >/dev/tcp/127.0.0.1/5900",
+        );
+        break;
+      } catch {
+        if (n === 19) throw Error("VNC");
+      }
+    }
+    check(live.get(id) === item);
+    item.server = createServer((socket) => socket.pipe(pipe(id, socket, 5900)));
+    await new Promise((resolve, reject) =>
+      item.server.once("error", reject).listen(0, "127.0.0.1", resolve),
+    );
+    await query(
+      "update emulator_instances set state='Online' where id=$1 and ended is null",
+      [id],
+    );
+    return { id };
+  } catch {
+    await stop(id, "Error");
+    check(
+      false,
+      "Emulator tidak dapat dimulai. Periksa kapasitas dan layanan Docker.",
+      503,
+    );
+  }
+}
+export async function access(uid, id) {
+  const [r] = await query(
+    "select * from emulator_instances where id=$1 and uid=$2 and state='Online'",
+    [id, uid],
+  );
+  const item = live.get(id);
+  check(r && item?.server?.listening && (await query(quota, [uid])).length);
+  return { password: item.key, port: item.server.address().port };
+}
+export function upgrade(server, authorize) {
+  server.on("upgrade", async (req, socket, head) => {
+    try {
+      const {
+        account: { id: uid },
+        token,
+      } = await authorize(req);
+      const id = req.url.match(/^\/vnc\/([\da-f-]{36})$/)?.[1];
+      await access(uid, id);
+      socket.authToken = token;
+      check(
+        live.get(id)?.clients.size < 4 &&
+          req.headers.upgrade?.toLowerCase() === "websocket",
+      );
+      const input = pipe(id, socket, 6080);
+      query("insert into vnc_connections(instance) values($1) returning id", [
+        id,
+      ])
+        .then(([row]) => {
+          const mark = () =>
+            query("update vnc_connections set disconnected=now() where id=$1", [
+              row.id,
+            ]).catch(console.error);
+          if (socket.destroyed) mark();
+          else socket.once("close", mark);
+        })
+        .catch(console.error);
+      input.write(
+        `GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${req.headers["sec-websocket-key"]}\r\nSec-WebSocket-Protocol: binary\r\n\r\n`,
+      );
+      input.write(head);
+      socket.pipe(input);
+    } catch {
+      socket.destroy();
+    }
+  });
+}
+export async function monitor() {
+  const active = await query(
+    "select id from emulator_instances where state='Online'",
+  );
+  if (!active.length) return;
+  const rows = await docker(
+    "stats",
+    "--no-stream",
+    "--format",
+    "{{.Name}} {{.CPUPerc}} {{.MemUsage}}",
+    ...active.map((r) => name(r.id)),
+  ).catch(async (error) => {
+    // A session may stop between the SQL snapshot and docker stats.
+    const remaining = await query(
+      "select id from emulator_instances where state='Online'",
+    );
+    if (active.some((row) => !remaining.some((r) => r.id === row.id)))
+      return error.stdout || "";
+    throw error;
+  });
+  for (const row of rows.split("\n")) {
+    const [n, cpu, ram, unit] = row.split(" ");
+    if (!active.some((r) => name(r.id) === n)) continue;
+    await query(
+      "insert into resource_usage(instance,cpu,ram) values($1,$2,$3)",
+      [
+        n.slice(5),
+        cpu,
+        ram === "0B" ? "—" : ram + (unit === "/" ? "" : " " + unit),
+      ],
+    );
+  }
+  await query(
+    "delete from resource_usage where sampled<now()-interval '24 hours'",
+  );
+}
+let sweeping = false;
+export async function sweep() {
+  if (sweeping) return;
+  sweeping = true;
+  try {
+    await enforce();
+  } finally {
+    sweeping = false;
+  }
+}
+async function enforce() {
+  const counts = new Map();
+  for (const {
+    uid,
+    id,
+    state,
+    started,
+    recover,
+    restart_minutes,
+    retries,
+  } of await query(
+    "select * from emulator_instances where ended is null order by created",
+  )) {
+    const item = live.get(id);
+    const count = (counts.get(uid) || 0) + 1;
+    counts.set(uid, count);
+    if (count > ((await query(quota, [uid]))[0]?.quota || 0)) {
+      await stop(id);
+      continue;
+    }
+    if (state === "Starting" && item) continue;
+    const failed = !item || item.failed;
+    const scheduled =
+      restart_minutes && Date.now() - started >= restart_minutes * 60000;
+    if (failed || scheduled) {
+      await stop(id, failed ? "Error" : "Stopped");
+      if ((!failed && scheduled) || (recover && retries < 3)) {
+        await query("update emulator_instances set retries=$2 where id=$1", [
+          id,
+          failed ? retries + 1 : 0,
+        ]);
+        await launch(uid, null, null, id).catch(() =>
+          query("insert into notifications(uid,message) values($1,$2)", [
+            uid,
+            "Pemulihan sesi gagal: " + id,
+          ]),
+        );
+      }
+      continue;
+    }
+    for (const socket of item.clients) {
+      if (
+        socket.authToken &&
+        !(
+          await query(
+            "select token from tokens where token=$1 and expires>now()",
+            [socket.authToken],
+          )
+        ).length
+      )
+        socket.destroy();
+    }
+  }
+}
+export async function logs(id) {
+  return docker("logs", "--tail", "50", name(id));
+}
