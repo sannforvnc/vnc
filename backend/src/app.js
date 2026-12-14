@@ -1,3 +1,4 @@
+import { createRegion, listRegions, renewInvite } from "./regions.js";
 import { backup } from "./backup.js";
 import { save } from "./saves.js";
 import express from "express";
@@ -183,7 +184,7 @@ api.use((req, res, next) =>
   req.admin ? admin(req, res, next) : customer(req, res, next),
 );
 const gamesSql = `select g.*,v.meta,v.bytes,v.sha,v.created,(f.jad is not null) as jad from games g join game_versions v on v.id=g.current_id and v.game=g.id join game_files f on f.version=v.id`;
-const runsSql = `select i.*,(select json_build_object('cpu',cpu,'ram',ram,'sampled',sampled) from resource_usage where instance=i.id order by sampled desc limit 1) usage,(select created from saves where instance=i.id) as backup,g.name,g.id game from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game`;
+const runsSql = `select i.*,(select name from emulator_regions where id=i.region_id) region_name,(select json_build_object('cpu',cpu,'ram',ram,'sampled',sampled) from resource_usage where instance=i.id order by sampled desc limit 1) usage,(select created from saves where instance=i.id) as backup,g.name,g.id game from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game`;
 customer.get("/me", async ({ uid, account }, res) => {
   const [
     games,
@@ -233,6 +234,7 @@ customer.get("/me", async ({ uid, account }, res) => {
   res.json({
     presets: await query("select * from control_presets order by name"),
     account,
+    regions: await listRegions(),
     games,
     profiles,
     runs,
@@ -322,11 +324,18 @@ customer.post("/check", async ({ uid, body }, res) =>
   res.json(await reconcile(uuid.parse(body.id), uid)),
 );
 customer.post("/start", async ({ uid, body }, res) =>
-  res.json(await launch(uid, id.parse(body.game), text.parse(body.profile))),
+  res.json(
+    await launch(uid, id.parse(body.game), text.parse(body.profile), null, {
+      region: body.region ? uuid.parse(body.region) : null,
+    }),
+  ),
 );
 customer.post("/start/template", async ({ uid, body }, res) =>
   res.json(
-    await launch(uid, id.parse(body.game), null, null, { template: true }),
+    await launch(uid, id.parse(body.game), null, null, {
+      template: true,
+      region: body.region ? uuid.parse(body.region) : null,
+    }),
   ),
 );
 customer.post("/control", async ({ uid, body }, res) => {
@@ -396,6 +405,7 @@ admin.get("/me", async ({ account }, res) => {
   if (full) {
     const fs = await statfs(".");
     Object.assign(data, {
+      regions: await listRegions(true),
       backups: await query(
         "select * from backup_jobs order by id desc limit 50",
       ),
@@ -620,6 +630,19 @@ admin.post("/wallet/credit", async ({ uid, body }, res) =>
     ),
   ),
 );
+admin.post("/regions", async ({ account, body }, res) => {
+  check(account.permissions.includes("*"));
+  res.json(
+    await createRegion(
+      text.max(60).parse(body.name),
+      id.max(100).parse(body.capacity),
+    ),
+  );
+});
+admin.post("/regions/invite", async ({ account, body }, res) => {
+  check(account.permissions.includes("*"));
+  res.json(await renewInvite(uuid.parse(body.id)));
+});
 admin.post("/instances", async ({ uid, body }, res) => {
   const customerId = body.customer === null ? null : id.parse(body.customer);
   const instance = await launch(
@@ -627,7 +650,11 @@ admin.post("/instances", async ({ uid, body }, res) => {
     id.parse(body.game),
     text.parse(body.profile),
     null,
-    { creator: uid, adminOwner: customerId === null ? uid : null },
+    {
+      creator: uid,
+      adminOwner: customerId === null ? uid : null,
+      region: body.region ? uuid.parse(body.region) : null,
+    },
   );
   res.json(instance);
 });

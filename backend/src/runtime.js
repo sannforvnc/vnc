@@ -4,8 +4,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { freemem } from "node:os";
 import { createServer } from "node:net";
 import { query, check, tx } from "./db.js";
+import { limits } from "./docker-command.js";
+import { regionHealth, remoteSpawn } from "./regions.js";
+import { workerPath } from "./worker-wire.js";
 import { vpnConfig, validVpnPeer, listenExternalVnc } from "./external-vnc.js";
-const docker = async (...args) =>
+const localDocker = async (...args) =>
   (
     await promisify(execFile)("docker", args, {
       timeout: 20000,
@@ -15,24 +18,50 @@ const docker = async (...args) =>
 const live = new Map(),
   name = (id) => "zeta-" + id;
 export const quota = `select s.*,s.slots+coalesce((select sum(slots) from subscription_sessions where uid=s.uid and expires>now()),0)::int as quota from subscriptions s join users u on u.id=s.uid where s.uid=$1 and not u.suspended and s.expires>now()`;
-export const limits = [
-  "--network",
-  "none",
-  "--read-only",
-  "--tmpfs",
-  "/tmp:size=64m,mode=1777",
-  "--cap-drop=ALL",
-  "--security-opt=no-new-privileges",
-  "--memory=512m",
-  "--cpus=1",
-  "--pids-limit=128",
-  "--log-opt",
-  "max-size=5m",
-  "--log-opt",
-  "max-file=2",
-];
+export { limits };
+export function spawnDocker(region, args, options) {
+  return region ? remoteSpawn(region, args) : spawn("docker", args, options);
+}
+async function dockerAt(region, ...args) {
+  if (!region) return localDocker(...args);
+  const p = spawnDocker(region, args);
+  return new Promise((resolve, reject) => {
+    let stdout = "",
+      stderr = "";
+    const timer = setTimeout(() => p.kill(), 20000);
+    for (const [stream, collect] of [
+      [
+        p.stdout,
+        (c) => {
+          stdout += c;
+        },
+      ],
+      [
+        p.stderr,
+        (c) => {
+          stderr += c;
+        },
+      ],
+    ])
+      stream.on("data", (b) => {
+        collect(b);
+        if (stdout.length + stderr.length > 1024 * 1024) p.kill();
+      });
+    p.on("close", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve(stdout.trim());
+      else
+        reject(
+          Object.assign(Error("Operasi Docker regional gagal"), {
+            stdout,
+            stderr,
+          }),
+        );
+    });
+  });
+}
 function pipe(id, socket, port) {
-  const p = spawn("docker", [
+  const p = spawnDocker(live.get(id)?.region, [
     "exec",
     "-i",
     name(id),
@@ -53,20 +82,25 @@ function pipe(id, socket, port) {
   p.stdout.pipe(socket);
   return p.stdin;
 }
-async function removeContainer(id) {
+async function removeContainer(id, region) {
   const item = live.get(id);
   item?.server?.close();
   item?.externalServer?.close();
   for (const s of item?.clients || []) s.destroy();
   try {
-    await docker("rm", "-f", name(id));
+    await dockerAt(region, "rm", "-f", name(id));
   } catch (e) {
     if (!e.stderr?.includes("No such container")) throw e;
   }
   live.delete(id);
 }
 export async function stop(id, state = "Stopped") {
-  await removeContainer(id);
+  const [row] = await query(
+    "select region_id from emulator_instances where id=$1",
+    [id],
+  );
+  check(row, "Sesi tidak ditemukan", 404);
+  await removeContainer(id, row.region_id);
   await query(
     "update emulator_instances set state=$2,ended=now() where id=$1",
     [id, state],
@@ -76,7 +110,7 @@ export async function deleteSession(id) {
   const removed = await tx(async (q) => {
     // Serialize with restarts, RMS operations and other deletion requests.
     const [row] = await q(
-      "select state from emulator_instances where id=$1 for update",
+      "select state,region_id from emulator_instances where id=$1 for update",
       [id],
     );
     check(row, "Sesi tidak ditemukan", 404);
@@ -86,12 +120,12 @@ export async function deleteSession(id) {
       409,
     );
     try {
-      await removeContainer(id);
+      await removeContainer(id, row.region_id);
     } catch {
       return false;
     }
     try {
-      await docker("volume", "rm", name(id));
+      await dockerAt(row.region_id, "volume", "rm", name(id));
     } catch (error) {
       if (!error.stderr?.includes("no such volume")) {
         // The container is gone. Keep a visible, retryable row and disable recovery.
@@ -120,7 +154,7 @@ export async function reserveSession(
   game,
   profile,
   previous,
-  { creator = null, adminOwner = null, template = false } = {},
+  { creator = null, adminOwner = null, template = false, region = null } = {},
 ) {
   const id = previous || randomUUID();
   return tx(async (q) => {
@@ -151,7 +185,7 @@ export async function reserveSession(
       );
 
     const runs = await q(
-      "select uid,created_by_admin from emulator_instances where ended is null",
+      "select uid,created_by_admin,region_id from emulator_instances where ended is null",
     );
     if (!(existing?.created_by_admin || (!previous && creator))) {
       const [s] = await q(quota, [uid]);
@@ -163,9 +197,22 @@ export async function reserveSession(
         409,
       );
     }
+    const target = existing ? existing.region_id : region;
+    let capacity = Number(process.env.MAX_INSTANCES || 5);
+    let memory = freemem();
+    if (target) {
+      const [node] = await q(
+        "select max_instances from emulator_regions where id=$1",
+        [target],
+      );
+      const health = regionHealth(target);
+      check(node && health, "Region tidak tersedia. Pilih region lain.", 503);
+      capacity = node.max_instances;
+      memory = health.free;
+    }
     check(
-      freemem() > 700 * 1024 ** 2 &&
-        runs.length < Number(process.env.MAX_INSTANCES || 5),
+      memory > 700 * 1024 ** 2 &&
+        runs.filter((r) => r.region_id === target).length < capacity,
       "Kapasitas server tidak cukup",
       503,
     );
@@ -188,14 +235,14 @@ export async function reserveSession(
       )[0];
     }
     const [row] = await q(
-      `insert into emulator_instances(id,uid,version,profile,width,height,state,created_by_admin,admin_owner)
-       select $1,$2,g.current_id,p.name,p.width,p.height,'Starting',$5,$6
+      `insert into emulator_instances(id,uid,version,profile,width,height,state,created_by_admin,admin_owner,region_id)
+       select $1,$2,g.current_id,p.name,p.width,p.height,'Starting',$5,$6,$8
        from games g
        join game_versions v on v.id=g.current_id and v.game=g.id
        join game_files f on f.version=v.id
        join emulator_profiles p on p.name=case when $7 then g.template_profile else $3 end
        where g.id=$4 and g.active and (g.owner is null or (not $7 and g.owner=$2)) returning *`,
-      [id, uid, profile, game, creator, adminOwner, template],
+      [id, uid, profile, game, creator, adminOwner, template, target],
     );
     check(
       row,
@@ -210,6 +257,7 @@ export async function launch(uid, game, profile, previous, options) {
   const { id } = row;
   const item = {
     uid,
+    region: row.region_id,
     vpnGeneration: 0,
     key: randomBytes(6).toString("base64url"),
     clients: new Set(),
@@ -220,7 +268,7 @@ export async function launch(uid, game, profile, previous, options) {
       "select jar from game_files where version=$1",
       [row.version],
     );
-    const proc = spawn("docker", [
+    const proc = spawnDocker(row.region_id, [
       "run",
       "-i",
       "--name",
@@ -242,16 +290,23 @@ export async function launch(uid, game, profile, previous, options) {
     const watchStartup = (chunk) => {
       startup = (startup + chunk.toString()).slice(-4096);
       if (gameError.test(startup)) item.gameFailed = true;
+      if (
+        /UnknownHostException|Network is unreachable|No route to host/i.test(
+          startup,
+        )
+      )
+        item.networkFailed = true;
     };
     proc.stdout.on("data", watchStartup);
-    proc.stderr.resume();
+    proc.stderr.on("data", watchStartup);
     proc.on("error", () => (item.failed = true));
     proc.on("close", () => (item.failed = true));
     for (let n = 0; n < 20; n++) {
       if (item.failed || item.gameFailed) throw Error("Runtime");
       await new Promise((r) => setTimeout(r, 500));
       try {
-        await docker(
+        await dockerAt(
+          row.region_id,
           "exec",
           name(id),
           "bash",
@@ -267,8 +322,17 @@ export async function launch(uid, game, profile, previous, options) {
     await new Promise((resolve) => setTimeout(resolve, 1250));
     if (item.failed || item.gameFailed) throw Error("Runtime");
     proc.stdout.removeListener("data", watchStartup);
+    proc.stderr.removeListener("data", watchStartup);
+    proc.stdout.resume();
+    proc.stderr.resume();
     check(live.get(id) === item);
-    item.server = createServer((socket) => socket.pipe(pipe(id, socket, 5900)));
+    item.server = createServer((socket) => {
+      try {
+        socket.pipe(pipe(id, socket, 5900));
+      } catch {
+        socket.destroy();
+      }
+    });
     await new Promise((resolve, reject) =>
       item.server.once("error", reject).listen(0, "127.0.0.1", resolve),
     );
@@ -315,13 +379,18 @@ export async function launch(uid, game, profile, previous, options) {
     }
     return { id };
   } catch {
-    await stop(id, "Error");
+    // Keep the reservation if the worker vanished; the watchdog will clean up when it reconnects.
+    await stop(id, "Error").catch(() => {
+      item.failed = true;
+    });
     check(
       false,
-      item.gameFailed
-        ? "FreeJ2ME tidak dapat menjalankan game ini. Coba JAR MIDlet asli atau profil perangkat lain."
-        : "Emulator tidak dapat dimulai. Periksa file game dan layanan Docker.",
-      item.gameFailed ? 422 : 503,
+      item.networkFailed
+        ? "Game mencoba tersambung ke server. Emulator ZetaVNC berjalan tanpa jaringan."
+        : item.gameFailed
+          ? "FreeJ2ME tidak dapat menjalankan game ini. Coba JAR MIDlet asli atau profil perangkat lain."
+          : "Emulator tidak dapat dimulai. Periksa file game dan layanan Docker.",
+      item.gameFailed || item.networkFailed ? 422 : 503,
     );
   }
 }
@@ -355,6 +424,7 @@ export async function access(owner, id, admin = false) {
 }
 export function upgrade(server, authorize) {
   server.on("upgrade", async (req, socket, head) => {
+    if (req.url === workerPath) return;
     try {
       const {
         account: { id: uid },
@@ -395,35 +465,30 @@ export function upgrade(server, authorize) {
 }
 export async function monitor() {
   const active = await query(
-    "select id from emulator_instances where state='Online'",
+    "select id,region_id from emulator_instances where state='Online'",
   );
-  if (!active.length) return;
-  const rows = await docker(
-    "stats",
-    "--no-stream",
-    "--format",
-    "{{.Name}} {{.CPUPerc}} {{.MemUsage}}",
-    ...active.map((r) => name(r.id)),
-  ).catch(async (error) => {
-    // A session may stop between the SQL snapshot and docker stats.
-    const remaining = await query(
-      "select id from emulator_instances where state='Online'",
-    );
-    if (active.some((row) => !remaining.some((r) => r.id === row.id)))
-      return error.stdout || "";
-    throw error;
-  });
-  for (const row of rows.split("\n")) {
-    const [n, cpu, ram, unit] = row.split(" ");
-    if (!active.some((r) => name(r.id) === n)) continue;
-    await query(
-      "insert into resource_usage(instance,cpu,ram) select id,$2,$3 from emulator_instances where id=$1 for key share",
-      [
-        n.slice(5),
-        cpu,
-        ram === "0B" ? "—" : ram + (unit === "/" ? "" : " " + unit),
-      ],
-    );
+  for (const [region, instances] of Map.groupBy(active, (r) => r.region_id)) {
+    if (region && !regionHealth(region)) continue;
+    const rows = await dockerAt(
+      region,
+      "stats",
+      "--no-stream",
+      "--format",
+      "{{.Name}} {{.CPUPerc}} {{.MemUsage}}",
+      ...instances.map((r) => name(r.id)),
+    ).catch((error) => error.stdout || "");
+    for (const row of rows.split("\n")) {
+      const [n, cpu, ram, unit] = row.split(" ");
+      if (!instances.some((r) => name(r.id) === n)) continue;
+      await query(
+        "insert into resource_usage(instance,cpu,ram) select id,$2,$3 from emulator_instances where id=$1 for key share",
+        [
+          n.slice(5),
+          cpu,
+          ram === "0B" ? "—" : ram + (unit === "/" ? "" : " " + unit),
+        ],
+      );
+    }
   }
   await query(
     "delete from resource_usage where sampled<now()-interval '24 hours'",
@@ -451,6 +516,7 @@ async function enforce() {
     retries,
     created_by_admin,
     admin_owner,
+    region_id,
   } of await query(
     "select * from emulator_instances where ended is null order by created",
   )) {
@@ -472,16 +538,27 @@ async function enforce() {
       counts.set(uid, count);
       entitled = count <= ((await query(quota, [uid]))[0]?.quota || 0);
     }
+    if (region_id && !regionHealth(region_id)) {
+      for (const socket of item?.clients ?? []) socket.destroy();
+      if (item) item.failed = true;
+      continue; // Retry cleanup on reconnect without blocking other regions.
+    }
     if (!entitled) {
-      await stop(id);
+      await stop(id).catch(() => {
+        if (item) item.failed = true;
+      });
       continue;
     }
-    if (state === "Starting" && item) continue;
+    if (state === "Starting" && item && !item.failed) continue;
     const failed = !item || item.failed;
     const scheduled =
       restart_minutes && Date.now() - started >= restart_minutes * 60000;
     if (failed || scheduled) {
-      await stop(id, failed ? "Error" : "Stopped");
+      const stopped = await stop(id, failed ? "Error" : "Stopped").then(
+        () => true,
+        () => false,
+      );
+      if (!stopped) continue;
       if ((!failed && scheduled) || (recover && retries < 3)) {
         await query("update emulator_instances set retries=$2 where id=$1", [
           id,
@@ -526,7 +603,12 @@ async function enforce() {
   }
 }
 export async function logs(id) {
-  return docker("logs", "--tail", "50", name(id));
+  const [row] = await query(
+    "select region_id from emulator_instances where id=$1",
+    [id],
+  );
+  check(row, "Sesi tidak ditemukan", 404);
+  return dockerAt(row.region_id, "logs", "--tail", "50", name(id));
 }
 
 export function disconnectExternal(uid) {

@@ -1,0 +1,22 @@
+[Unit]
+Description=ZetaVNC region worker
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=zetavnc-worker
+SupplementaryGroups=docker
+WorkingDirectory=/opt/zetavnc-worker
+EnvironmentFile=/etc/zetavnc-worker.env
+ExecStart=/usr/bin/node backend/src/region-worker.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

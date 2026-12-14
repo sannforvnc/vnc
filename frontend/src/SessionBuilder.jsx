@@ -37,6 +37,7 @@ export default function SessionBuilder({ data, request, reload }) {
     event.preventDefault();
     if (pending || !available) return;
     const fields = new FormData(event.currentTarget);
+    const region = fields.get("region") || null;
     let saved = false;
     try {
       setMessage(null);
@@ -45,7 +46,7 @@ export default function SessionBuilder({ data, request, reload }) {
       );
       if (mode === "template") {
         if (!selected) return;
-        await request("start/template", { game: selected.id });
+        await request("start/template", { game: selected.id, region });
       } else {
         let game = Number(privateGame);
         if (mode === "upload") {
@@ -72,7 +73,11 @@ export default function SessionBuilder({ data, request, reload }) {
           saved = true;
           setPending("Menyalakan emulator…");
         } else if (!owned) return;
-        await request("start", { game, profile: fields.get("profile") });
+        await request("start", {
+          game,
+          region,
+          profile: fields.get("profile"),
+        });
       }
       setMessage({
         text: "Sesi siap. Pilih Main di Web atau RealVNC Viewer di daftar sesi.",
@@ -128,6 +133,7 @@ export default function SessionBuilder({ data, request, reload }) {
           </div>
           <form onSubmit={submit}>
             <fieldset disabled={!!pending} className="session-fields">
+              <RegionField regions={data.regions} />
               {mode === "template" && (
                 <>
                   <label>
@@ -248,5 +254,25 @@ export default function SessionBuilder({ data, request, reload }) {
         </p>
       )}
     </article>
+  );
+}
+
+export function RegionField({ regions = [] }) {
+  return (
+    <label>
+      Region VPS
+      <select name="region">
+        <option value="">Server utama</option>
+        {regions
+          .filter((r) => r.online !== false)
+          .map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.detected_location
+                ? r.name + " · " + r.detected_location
+                : r.name}
+            </option>
+          ))}
+      </select>
+    </label>
   );
 }

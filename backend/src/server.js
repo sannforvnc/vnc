@@ -3,6 +3,7 @@ import { app, origin, identity } from "./app.js";
 import { monitor, sweep, upgrade } from "./runtime.js";
 import { query } from "./db.js";
 import { startPaymentPolling } from "./payment-poller.js";
+import { upgradeWorkers } from "./regions.js";
 await sweep();
 setInterval(
   () => monitor().catch((e) => console.error("Monitor", e.code)),
@@ -12,6 +13,7 @@ const server = app.listen(
   Number(process.env.PORT || 3000),
   process.env.BIND || "127.0.0.1",
 );
+upgradeWorkers(server);
 upgrade(server, async (req) => {
   origin(req);
   cookies()(req, {}, () => {});

@@ -7,6 +7,9 @@ import { tmpdir } from "node:os";
 import { randomUUID, createHmac } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import argon2 from "argon2";
+import { once } from "node:events";
+import { randomBytes } from "node:crypto";
+import { WebSocket } from "ws";
 const schema = "test_" + randomUUID().replaceAll("-", "");
 process.env.PGOPTIONS = "-c search_path=" + schema;
 process.env.ADMIN_HOST = "admin.test";
@@ -818,6 +821,111 @@ exit 1
       } finally {
         process.env.PATH = path;
         rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+  await t.test(
+    "region enrollment gates remote placement and keeps ownership checks",
+    async () => {
+      const { upgradeWorkers } = await import("./src/regions.js");
+      const { workerAllows } = await import("./src/docker-command.js");
+      await user("regions", { name: "Palsu", capacity: 1 }).expect(404);
+      const operator = client("admin.test");
+      await operator("login", {
+        email: "support@example.net",
+        password: pass,
+      }).expect(200);
+      await operator("regions", { name: "Operator", capacity: 1 }).expect(403);
+      const { body: region } = await admin("regions", {
+        name: "VPS uji",
+        capacity: 1,
+      }).expect(200);
+      const { body: pending } = await user("me").expect(200);
+      assert.deepEqual(pending.regions, []);
+      const [game] = await query(
+        "select id from games where owner is null and active order by id limit 1",
+      );
+      const body = {
+        customer: null,
+        game: game.id,
+        profile: "Generic MIDP 2.0",
+        region: region.id,
+      };
+      await admin("instances", body).expect(503);
+      const server = app.listen(0, "127.0.0.1");
+      upgradeWorkers(server);
+      await once(server, "listening");
+      const key = randomBytes(32).toString("hex");
+      const connect = (key, invite) =>
+        new WebSocket(
+          "ws://127.0.0.1:" + server.address().port + "/api/region-worker",
+          {
+            headers: {
+              Authorization: "Bearer " + key,
+              "X-Zeta-Region": region.id,
+              "X-Zeta-Invite": invite,
+            },
+          },
+        );
+      let worker;
+      try {
+        const invalid = connect(key, "x");
+        await assert.rejects(once(invalid, "open"));
+        worker = connect(key, region.token);
+        await once(worker, "open");
+        const validCommands = [];
+        // Stub the worker's child process, not the controller's session lifecycle.
+        worker.on("message", (payload) => {
+          const [type, id, args] = JSON.parse(payload);
+          if (type !== "open") return;
+          if (!workerAllows(args))
+            return worker.send(JSON.stringify(["close", id, 1]));
+          validCommands.push(args);
+          if (args[0] !== "run") worker.send(JSON.stringify(["close", id, 0]));
+        });
+        worker.send(
+          JSON.stringify(["status", 2 * 1024 ** 3, "DigitalOcean sgp1"]),
+        );
+        for (let i = 0; i < 20; i++) {
+          if ((await user("me")).body.regions.length) break;
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        const { body: available } = await user("me").expect(200);
+        assert.deepEqual(available.regions, [
+          {
+            id: region.id,
+            name: "VPS uji",
+            detected_location: "DigitalOcean sgp1",
+          },
+        ]);
+        assert.equal(
+          workerAllows(["run", "--privileged", "alpine", "sh"]),
+          false,
+        );
+        assert.equal(
+          workerAllows(["exec", "zeta-" + randomUUID(), "sh"]),
+          false,
+        );
+        const { body: started } = await admin("instances", body).expect(200);
+        await admin("instances", body).expect(503);
+        await user("access", { id: started.id }).expect(403);
+        await admin("access", { id: started.id }).expect(200);
+        await admin("stop", { id: started.id }).expect(200);
+        await admin("instances/restart", { id: started.id }).expect(200);
+        await admin("instances/delete", { id: started.id }).expect(200);
+        assert.equal(validCommands.filter((a) => a[0] === "run").length, 2);
+        assert.deepEqual(validCommands.at(-1), [
+          "volume",
+          "rm",
+          "zeta-" + started.id,
+        ]);
+        worker.close();
+        await once(worker, "close");
+        const replay = connect(randomBytes(32).toString("hex"), region.token);
+        await assert.rejects(once(replay, "open"));
+      } finally {
+        worker?.terminate();
+        await new Promise((done) => server.close(done));
       }
     },
   );

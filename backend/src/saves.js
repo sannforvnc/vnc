@@ -1,10 +1,9 @@
-import { spawn } from "node:child_process";
 import { check, tx } from "./db.js";
-import { limits } from "./runtime.js";
-function archive(id, data) {
+import { limits, spawnDocker } from "./runtime.js";
+function archive(id, region, data) {
   return new Promise((resolve, reject) => {
-    const p = spawn(
-      "docker",
+    const p = spawnDocker(
+      region,
       [
         "run",
         "--rm",
@@ -21,6 +20,7 @@ function archive(id, data) {
       ],
       { timeout: 30000 },
     );
+    const timer = setTimeout(() => p.kill(), 30000);
     const out = [];
     let bytes = 0;
     p.stdout.on("data", (buf) => {
@@ -30,37 +30,36 @@ function archive(id, data) {
     });
     p.stderr.resume();
     p.stdin.on("error", () => {});
-    p.on("error", reject);
-    p.on("close", (code) =>
-      code === 0
+    p.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    p.on("close", (code) => {
+      clearTimeout(timer);
+      return code === 0
         ? resolve(Buffer.concat(out))
         : reject(
             Object.assign(Error("Cadangan gagal. Periksa RMS dan kapasitas."), {
               status: 409,
             }),
-          ),
-    );
+          );
+    });
     p.stdin.end(data);
   });
 }
 export async function save(uid, id, restore) {
   return tx(async (q) => {
-    check(
-      (
-        await q(
-          "select id from emulator_instances where id=$1 and uid=$2 and ended is not null for update",
-          [id, uid],
-        )
-      ).length,
-      "Hentikan emulator sebelum mengelola RMS",
-      409,
+    const [instance] = await q(
+      "select region_id from emulator_instances where id=$1 and uid=$2 and ended is not null for update",
+      [id, uid],
     );
+    check(instance, "Hentikan emulator sebelum mengelola RMS", 409);
     if (restore) {
       const [row] = await q("select data from saves where instance=$1", [id]);
       check(row, "Belum ada cadangan", 404);
-      await archive(id, row.data);
+      await archive(id, instance.region_id, row.data);
     } else {
-      const data = await archive(id);
+      const data = await archive(id, instance.region_id);
       await q(
         "insert into saves(instance,data) values($1,$2) on conflict(instance) do update set data=$2,created=now()",
         [id, data],

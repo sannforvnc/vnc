@@ -1,3 +1,4 @@
+import RegionSetup from "./RegionSetup.jsx";
 import React, { useState, useEffect, lazy, Suspense } from "react";
 import {
   ArrowRight,
@@ -35,7 +36,7 @@ import {
 import "@fontsource-variable/plus-jakarta-sans";
 import "./style.css";
 import ViewerHelp from "./ViewerHelp";
-import SessionBuilder from "./SessionBuilder";
+import SessionBuilder, { RegionField } from "./SessionBuilder";
 const Player = lazy(() => import("./Player"));
 const path = location.pathname.slice(1),
   go = (p) => location.assign("/" + p),
@@ -580,7 +581,8 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
               <small>{r.state}</small>
             </div>
             <p>
-              {r.profile} · {date(r.started)}{" "}
+              {r.profile} · {r.region_name || "Server utama"} ·{" "}
+              {date(r.started)}{" "}
               {r.usage &&
                 !r.ended &&
                 ` · CPU ${r.usage.cpu} · RAM ${r.usage.ram}`}{" "}
@@ -1094,6 +1096,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                     ))}
                   </select>
                 </label>
+                <RegionField regions={d.regions} />
                 <button className="primary">Buat sesi gratis</button>
               </form>
             ) : (
@@ -1432,11 +1435,16 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
     );
   if (k === "monitoring")
     return (
-      <article>
-        RAM {Math.round(d.system.ram * 100)}% · Disk{" "}
-        {Math.round(d.system.disk * 100)}% · Beban 1 menit {d.system.load} ·
-        Uptime {Math.floor(d.system.uptime / 3600)} jam
-      </article>
+      <>
+        <article>
+          RAM {Math.round(d.system.ram * 100)}% · Disk{" "}
+          {Math.round(d.system.disk * 100)}% · Beban 1 menit {d.system.load} ·
+          Uptime {Math.floor(d.system.uptime / 3600)} jam
+        </article>
+        {admin && (
+          <RegionSetup regions={d.regions} request={api} reload={load} />
+        )}
+      </>
     );
   if (k === "settings")
     return (
