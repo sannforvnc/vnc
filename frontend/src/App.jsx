@@ -28,6 +28,7 @@ import {
   RotateCcw,
   Square,
   Terminal,
+  Trash2,
   Star,
   UploadCloud,
 } from "lucide-react";
@@ -674,6 +675,22 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                   )}
                 </>
               )}
+              {admin &&
+                a.permissions.includes("*") &&
+                r.state !== "Starting" && (
+                  <button
+                    onClick={() => {
+                      if (
+                        confirm(
+                          `Hapus permanen sesi ${r.name}? Koneksi diputus, dan data game serta cadangan RMS sesi ini ikut dihapus.`,
+                        )
+                      )
+                        act("instances/delete", { id: r.id });
+                    }}
+                  >
+                    <Trash2 /> Hapus sesi
+                  </button>
+                )}
             </div>
             {!admin && (
               <details>

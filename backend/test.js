@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import request from "supertest";
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { randomUUID, createHmac } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import argon2 from "argon2";
@@ -723,6 +725,100 @@ with zipfile.ZipFile(sys.stdout.buffer, 'w', zipfile.ZIP_DEFLATED) as z:
         else process.env.MAX_INSTANCES = max;
       }
       assert.equal((await other("me")).body.wallet.balance, "9007199254740993");
+    },
+  );
+  await t.test(
+    "superadmin deletes only the targeted session and can retry Docker cleanup",
+    async () => {
+      const path = process.env.PATH;
+      const dir = mkdtempSync(join(tmpdir(), "zeta-delete-"));
+      const log = join(dir, "calls");
+      try {
+        writeFileSync(
+          join(dir, "docker"),
+          `#!/bin/sh
+printf '%s\n' "$*" >> "${log}"
+if [ "$1" = volume ]; then
+  if [ ! -f "${dir}/retry" ]; then touch "${dir}/retry"; echo 'volume is in use' >&2; exit 1; fi
+  echo 'no such volume' >&2; exit 1
+fi
+echo 'No such container' >&2
+exit 1
+`,
+          { mode: 0o700 },
+        );
+        process.env.PATH = dir + ":" + path;
+        const [session, keep] = await query(
+          "select id from emulator_instances where ended is null and state='Starting' order by uid nulls last",
+        );
+        await user("instances/delete", { id: session.id }).expect(404);
+        const operator = client("admin.test");
+        await operator("login", {
+          email: "support@example.net",
+          password: pass,
+        }).expect(200);
+        await operator("instances/delete", { id: session.id }).expect(403);
+        await admin("instances/delete", { id: randomUUID() }).expect(404);
+        await admin("instances/delete", { id: session.id }).expect(409);
+        await query(
+          "update emulator_instances set state='Online',recover=true where id=$1",
+          [session.id],
+        );
+        await query("insert into saves(instance,data) values($1,$2)", [
+          session.id,
+          Buffer.from("save"),
+        ]);
+        await query("insert into resource_usage(instance) values($1)", [
+          session.id,
+        ]);
+        await query("insert into vnc_connections(instance) values($1)", [
+          session.id,
+        ]);
+
+        await admin("instances/delete", { id: session.id }).expect(503);
+        const [retry] = await query(
+          "select state,ended,recover from emulator_instances where id=$1",
+          [session.id],
+        );
+        assert.equal(retry.state, "Error");
+        assert.ok(retry.ended);
+        assert.equal(retry.recover, false);
+        assert.equal(
+          (
+            await query("select instance from saves where instance=$1", [
+              session.id,
+            ])
+          ).length,
+          1,
+        );
+
+        await admin("instances/delete", { id: session.id }).expect(200);
+        await admin("instances/delete", { id: session.id }).expect(404);
+        for (const table of ["saves", "resource_usage", "vnc_connections"])
+          assert.equal(
+            (
+              await query(
+                "select instance from " + table + " where instance=$1",
+                [session.id],
+              )
+            ).length,
+            0,
+          );
+        const rows = await query(
+          "select id from emulator_instances where id in ($1,$2)",
+          [session.id, keep.id],
+        );
+        assert.deepEqual(rows, [keep]);
+        assert.deepEqual(readFileSync(log, "utf8").trim().split("\n"), [
+          "rm -f zeta-" + session.id,
+          "volume rm zeta-" + session.id,
+          "rm -f zeta-" + session.id,
+          "volume rm zeta-" + session.id,
+        ]);
+      } finally {
+        process.env.PATH = path;
+        rmSync(dir, { recursive: true, force: true });
+      }
     },
   );
 });

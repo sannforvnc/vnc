@@ -20,6 +20,7 @@ import {
   access,
   logs,
   stop,
+  deleteSession,
   disconnectExternal,
 } from "./runtime.js";
 import { vpnConfig, validVpnPeer } from "./external-vnc.js";
@@ -641,6 +642,10 @@ admin.post("/instances/restart", async ({ body }, res) => {
   check(r && r.state !== "Starting", "Sesi tidak tersedia", 409);
   if (!r.ended) await stop(key);
   res.json(await launch(r.uid, null, null, key, { adminOwner: r.admin_owner }));
+});
+admin.post("/instances/delete", async ({ account, body }, res) => {
+  check(account.permissions.includes("*"));
+  res.json(await deleteSession(uuid.parse(body.id)));
 });
 admin.post("/stop", async ({ body }, res) => {
   await stop(uuid.parse(body.id));

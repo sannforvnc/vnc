@@ -53,7 +53,7 @@ function pipe(id, socket, port) {
   p.stdout.pipe(socket);
   return p.stdin;
 }
-export async function stop(id, state = "Stopped") {
+async function removeContainer(id) {
   const item = live.get(id);
   item?.server?.close();
   item?.externalServer?.close();
@@ -64,10 +64,56 @@ export async function stop(id, state = "Stopped") {
     if (!e.stderr?.includes("No such container")) throw e;
   }
   live.delete(id);
+}
+export async function stop(id, state = "Stopped") {
+  await removeContainer(id);
   await query(
     "update emulator_instances set state=$2,ended=now() where id=$1",
     [id, state],
   );
+}
+export async function deleteSession(id) {
+  const removed = await tx(async (q) => {
+    // Serialize with restarts, RMS operations and other deletion requests.
+    const [row] = await q(
+      "select state from emulator_instances where id=$1 for update",
+      [id],
+    );
+    check(row, "Sesi tidak ditemukan", 404);
+    check(
+      row.state !== "Starting",
+      "Tunggu hingga emulator selesai dimulai",
+      409,
+    );
+    try {
+      await removeContainer(id);
+    } catch {
+      return false;
+    }
+    try {
+      await docker("volume", "rm", name(id));
+    } catch (error) {
+      if (!error.stderr?.includes("no such volume")) {
+        // The container is gone. Keep a visible, retryable row and disable recovery.
+        await q(
+          "update emulator_instances set ended=coalesce(ended,now()),state='Error',recover=false where id=$1",
+          [id],
+        );
+        return false;
+      }
+    }
+    await q("delete from vnc_connections where instance=$1", [id]);
+    await q("delete from resource_usage where instance=$1", [id]);
+    await q("delete from saves where instance=$1", [id]);
+    await q("delete from emulator_instances where id=$1", [id]);
+    return true;
+  });
+  check(
+    removed,
+    "Pembersihan Docker belum selesai. Coba hapus sesi lagi.",
+    503,
+  );
+  return { ok: true };
 }
 export async function reserveSession(
   uid,
@@ -323,10 +369,12 @@ export function upgrade(server, authorize) {
           req.headers.upgrade?.toLowerCase() === "websocket",
       );
       const input = pipe(id, socket, 6080);
-      query("insert into vnc_connections(instance) values($1) returning id", [
-        id,
-      ])
+      query(
+        "insert into vnc_connections(instance) select id from emulator_instances where id=$1 for key share returning id",
+        [id],
+      )
         .then(([row]) => {
+          if (!row) return;
           const mark = () =>
             query("update vnc_connections set disconnected=now() where id=$1", [
               row.id,
@@ -369,7 +417,7 @@ export async function monitor() {
     const [n, cpu, ram, unit] = row.split(" ");
     if (!active.some((r) => name(r.id) === n)) continue;
     await query(
-      "insert into resource_usage(instance,cpu,ram) values($1,$2,$3)",
+      "insert into resource_usage(instance,cpu,ram) select id,$2,$3 from emulator_instances where id=$1 for key share",
       [
         n.slice(5),
         cpu,
