@@ -69,48 +69,92 @@ export async function stop(id, state = "Stopped") {
     [id, state],
   );
 }
-export async function launch(uid, game, profile, previous) {
+export async function reserveSession(
+  uid,
+  game,
+  profile,
+  previous,
+  { creator = null, adminOwner = null } = {},
+) {
   const id = previous || randomUUID();
-  const row = await tx(async (q) => {
+  return tx(async (q) => {
     await q("select pg_advisory_xact_lock(8123)");
-    const [s] = await q(quota, [uid]);
+    const [existing] = previous
+      ? await q(
+          "select * from emulator_instances where id=$1 and uid is not distinct from $2::int and admin_owner is not distinct from $3::int and ended is not null for update",
+          [id, uid, adminOwner],
+        )
+      : [];
+    check(!previous || existing, "Sesi tidak tersedia", 409);
+    if (adminOwner)
+      check(
+        (
+          await q(
+            "select a.id from admins a join roles r on r.name=a.role where a.id=$1 and '*'=any(r.permissions)",
+            [adminOwner],
+          )
+        ).length,
+        "Akun admin tidak tersedia",
+      );
+    else
+      check(
+        (await q("select id from users where id=$1 and not suspended", [uid]))
+          .length,
+        "Pelanggan tidak aktif",
+        409,
+      );
+
     const runs = await q(
-      "select uid from emulator_instances where ended is null",
+      "select uid,created_by_admin from emulator_instances where ended is null",
     );
-    check(
-      s && runs.filter((r) => r.uid === uid).length < s.quota,
-      "Masa sewa atau kuota tidak cukup",
-      409,
-    );
+    if (!(existing?.created_by_admin || (!previous && creator))) {
+      const [s] = await q(quota, [uid]);
+      check(
+        s &&
+          runs.filter((r) => r.uid === uid && !r.created_by_admin).length <
+            s.quota,
+        "Masa sewa atau kuota tidak cukup",
+        409,
+      );
+    }
     check(
       freemem() > 700 * 1024 ** 2 &&
         runs.length < Number(process.env.MAX_INSTANCES || 5),
       "Kapasitas server tidak cukup",
       503,
     );
-    if (previous) {
+    if (existing) {
       check(
         (
           await q(
-            "select i.id from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game where i.id=$1 and g.active",
-            [id],
+            "select g.id from game_versions v join games g on g.id=v.game where v.id=$1 and g.active",
+            [existing.version],
           )
         ).length,
+        "Game tidak tersedia",
+        409,
       );
-      const [r] = await q(
-        "update emulator_instances set ended=null,started=now(),state='Starting' where id=$1 and uid=$2 and ended is not null returning *",
-        [id, uid],
-      );
-      check(r);
-      return r;
+      return (
+        await q(
+          "update emulator_instances set ended=null,started=now(),state='Starting' where id=$1 returning *",
+          [id],
+        )
+      )[0];
     }
-    const [r] = await q(
-      `insert into emulator_instances(id,uid,version,profile,width,height,state) select $1,$2,current_id,p.name,p.width,p.height,'Starting' from games g,emulator_profiles p where p.name=$3 and g.id=$4 and g.active and (owner is null or owner=$2) returning *`,
-      [id, uid, profile, game],
+    const [row] = await q(
+      `insert into emulator_instances(id,uid,version,profile,width,height,state,created_by_admin,admin_owner)
+       select $1,$2,g.current_id,p.name,p.width,p.height,'Starting',$5,$6
+       from games g join game_files f on f.version=g.current_id cross join emulator_profiles p
+       where p.name=$3 and g.id=$4 and g.active and (owner is null or owner=$2) returning *`,
+      [id, uid, profile, game, creator, adminOwner],
     );
-    check(r);
-    return r;
+    check(row, "Game atau profil tidak tersedia", 409);
+    return row;
   });
+}
+export async function launch(uid, game, profile, previous, options) {
+  const row = await reserveSession(uid, game, profile, previous, options);
+  const { id } = row;
   const item = {
     uid,
     vpnGeneration: 0,
@@ -167,7 +211,7 @@ export async function launch(uid, game, profile, previous) {
       [id],
     );
     try {
-      const config = vpnConfig();
+      const config = uid ? vpnConfig() : null;
       if (config) {
         const externalServer = await listenExternalVnc(
           config,
@@ -175,10 +219,10 @@ export async function launch(uid, game, profile, previous) {
             const generation = item.vpnGeneration;
             if (live.get(id) !== item || item.clients.size >= 4) return false;
             const [owner] = await query(
-              "select u.id from users u join emulator_instances i on i.uid=u.id where i.id=$1 and i.uid=$2 and i.state='Online' and not u.suspended and u.vpn_ip=$3::inet",
+              "select u.id from users u join emulator_instances i on i.uid=u.id where i.id=$1 and i.uid=$2 and i.state='Online' and not u.suspended and u.vpn_ip=$3::inet and (i.created_by_admin is not null or exists (select 1 from subscriptions s where s.uid=u.id and s.expires>now()))",
               [id, uid, peer],
             );
-            const active = !!owner && (await query(quota, [uid])).length > 0;
+            const active = !!owner;
             return active &&
               live.get(id) === item &&
               item.vpnGeneration === generation
@@ -213,13 +257,19 @@ export async function launch(uid, game, profile, previous) {
     );
   }
 }
-export async function access(uid, id) {
+export async function access(owner, id, admin = false) {
   const [r] = await query(
-    "select i.*,u.email,host(u.vpn_ip) as vpn_ip from emulator_instances i join users u on u.id=i.uid where i.id=$1 and i.uid=$2 and i.state='Online'",
-    [id, uid],
+    `select i.*,u.email,host(u.vpn_ip) as vpn_ip
+     from emulator_instances i left join users u on u.id=i.uid
+     where i.id=$1 and i.state='Online' and i.ended is null and (${
+       admin
+         ? "i.admin_owner=$2 and exists(select 1 from admins a join roles r on r.name=a.role where a.id=$2 and '*'=any(r.permissions))"
+         : "i.uid=$2 and not u.suspended and (i.created_by_admin is not null or exists(select 1 from subscriptions s where s.uid=u.id and s.expires>now()))"
+     })`,
+    [id, owner],
   );
   const item = live.get(id);
-  check(r && item?.server?.listening && (await query(quota, [uid])).length);
+  check(r && item?.server?.listening);
   return {
     password: item.key,
     port: item.server.address().port,
@@ -241,9 +291,10 @@ export function upgrade(server, authorize) {
       const {
         account: { id: uid },
         token,
+        admin,
       } = await authorize(req);
       const id = req.url.match(/^\/vnc\/([\da-f-]{36})$/)?.[1];
-      await access(uid, id);
+      await access(uid, id, admin);
       socket.authToken = token;
       check(
         live.get(id)?.clients.size < 4 &&
@@ -328,13 +379,30 @@ async function enforce() {
     recover,
     restart_minutes,
     retries,
+    created_by_admin,
+    admin_owner,
   } of await query(
     "select * from emulator_instances where ended is null order by created",
   )) {
     const item = live.get(id);
-    const count = (counts.get(uid) || 0) + 1;
-    counts.set(uid, count);
-    if (count > ((await query(quota, [uid]))[0]?.quota || 0)) {
+    let entitled;
+    if (admin_owner) {
+      entitled = (
+        await query(
+          "select a.id from admins a join roles r on r.name=a.role where a.id=$1 and '*'=any(r.permissions)",
+          [admin_owner],
+        )
+      ).length;
+    } else if (created_by_admin) {
+      entitled = (
+        await query("select id from users where id=$1 and not suspended", [uid])
+      ).length;
+    } else {
+      const count = (counts.get(uid) || 0) + 1;
+      counts.set(uid, count);
+      entitled = count <= ((await query(quota, [uid]))[0]?.quota || 0);
+    }
+    if (!entitled) {
       await stop(id);
       continue;
     }
@@ -349,11 +417,14 @@ async function enforce() {
           id,
           failed ? retries + 1 : 0,
         ]);
-        await launch(uid, null, null, id).catch(() =>
-          query("insert into notifications(uid,message) values($1,$2)", [
-            uid,
-            "Pemulihan sesi gagal: " + id,
-          ]),
+        await launch(uid, null, null, id, { adminOwner: admin_owner }).catch(
+          () =>
+            uid
+              ? query("insert into notifications(uid,message) values($1,$2)", [
+                  uid,
+                  "Pemulihan sesi gagal: " + id,
+                ])
+              : console.error("Pemulihan sesi admin gagal", id),
         );
       }
       continue;

@@ -15,7 +15,7 @@ const { app } = await import("./src/app.js");
 const { purchase, reconcile } = await import("./src/pay.js");
 const { pollPayments, startPaymentPolling } =
   await import("./src/payment-poller.js");
-const { quota } = await import("./src/runtime.js");
+const { quota, reserveSession } = await import("./src/runtime.js");
 const { inspect } = await import("./src/archive.js");
 const pass = randomUUID(),
   auth = { email: "test@example.net", password: pass, name: "Tester" };
@@ -422,6 +422,184 @@ test("isolated rental workflow", async (t) => {
         if (oldSecret === undefined) delete process.env.CALLBACK_SECRET;
         else process.env.CALLBACK_SECRET = oldSecret;
       }
+    },
+  );
+  await t.test(
+    "wallet permissions, confirmed top up and concurrent purchases",
+    async () => {
+      const operator = client("admin.test");
+      await operator("login", {
+        email: "support@example.net",
+        password: pass,
+      }).expect(200);
+      const credit = {
+        id: 1,
+        amount: "7000",
+        note: "Pengujian saldo",
+        requestId: randomUUID(),
+      };
+      await user("wallet/credit", credit).expect(404);
+      await operator("wallet/credit", credit).expect(403);
+      await admin("wallet/credit", { ...credit, amount: "-1" }).expect(400);
+      await admin("wallet/credit", credit).expect(200);
+      await admin("wallet/credit", credit).expect(200);
+      await admin("wallet/credit", { ...credit, amount: "7001" }).expect(409);
+      assert.equal((await user("me")).body.wallet.balance, "7000");
+      assert.equal((await other("me")).body.wallet.entries.length, 0);
+      const big = await admin("wallet/credit", {
+        id: 2,
+        amount: "9007199254740993",
+        note: "Presisi IDR",
+        requestId: randomUUID(),
+      }).expect(200);
+      assert.equal(big.body.balance_after, "9007199254740993");
+      const oldFetch = global.fetch;
+      let invoiceId,
+        mismatch = true,
+        paid = false;
+      process.env.GATEWAY_API_KEY = "synthetic-wallet";
+      global.fetch = async (url, options) => {
+        assert.equal(options.headers["X-API-Key"], "synthetic-wallet");
+        const payload = JSON.parse(options.body);
+        if (url.endsWith("/create-qris")) {
+          assert.equal(payload.amount, 3000);
+          invoiceId = payload.order_id;
+        }
+        const data = {
+          order_id: invoiceId,
+          invoice_id: "537b2813-d8ab-44b1-b934-25d39c41eed0",
+          currency: "IDR",
+          amount: 3000,
+          payable_amount: 3002,
+          status: paid ? "PAID" : "PENDING",
+          expires_at: new Date(Date.now() + 600000).toISOString(),
+        };
+        return Response.json({
+          success: true,
+          order_id: invoiceId,
+          paid,
+          status: data.status,
+          data,
+          transaction: {
+            transaction_id: "synthetic-topup",
+            amount: mismatch ? 3000 : 3002,
+            paid_at: new Date().toISOString(),
+          },
+        });
+      };
+      try {
+        await user("wallet/topup", { amount: 10000001 }).expect(400);
+        const response = await user("wallet/topup", { amount: "3000" }).expect(
+          200,
+        );
+        assert.equal(response.body.id, invoiceId);
+        await other("check", { id: invoiceId }).expect(403);
+        await user("check", { id: invoiceId }).expect(200);
+        assert.equal((await user("me")).body.wallet.balance, "7000");
+        paid = true;
+        await user("check", { id: invoiceId }).expect(403);
+        assert.equal((await user("me")).body.wallet.balance, "7000");
+        mismatch = false;
+        await Promise.all([reconcile(invoiceId, 1), reconcile(invoiceId, 1)]);
+        assert.equal((await user("me")).body.wallet.balance, "10000");
+      } finally {
+        global.fetch = oldFetch;
+        delete process.env.GATEWAY_API_KEY;
+      }
+      await user("wallet/buy", {
+        id: 2,
+        price: 1,
+        requestId: randomUUID(),
+      }).expect(409);
+      const buy = { id: 2, price: 8000, requestId: randomUUID() };
+      const expiry = (
+        await query("select expires from subscriptions where uid=1")
+      )[0].expires;
+      const results = await Promise.all([
+        user("wallet/buy", buy),
+        user("wallet/buy", { ...buy, requestId: randomUUID() }),
+      ]);
+      assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+      const successful = results.find((r) => r.ok);
+      await user("wallet/buy", {
+        ...buy,
+        requestId: successful.body.id,
+      }).expect(200);
+      const me = (await user("me")).body;
+      assert.equal(me.wallet.balance, "2000");
+      assert.equal(me.wallet.entries.length, 3);
+      assert.equal(
+        (await query("select expires from subscriptions where uid=1"))[0]
+          .expires - expiry,
+        3 * 86400000,
+      );
+    },
+  );
+  await t.test(
+    "free session ownership and global capacity are enforced without charging",
+    async () => {
+      const profile = "Nokia 240x320";
+      const { id: game } = (
+        await query(
+          "select id from games where owner is null and active limit 1",
+        )
+      )[0];
+      const operator = client("admin.test");
+      await operator("login", {
+        email: "support@example.net",
+        password: pass,
+      }).expect(200);
+      await operator("instances", { customer: null, game, profile }).expect(
+        403,
+      );
+      await user("instances", { customer: null, game, profile }).expect(404);
+      await query("delete from subscriptions where uid=2");
+      await assert.rejects(reserveSession(2, game, profile), { status: 409 });
+      const assigned = await reserveSession(2, game, profile, null, {
+        creator: 1,
+      });
+      const own = await reserveSession(null, game, profile, null, {
+        creator: 1,
+        adminOwner: 1,
+      });
+      assert.equal(assigned.uid, 2);
+      assert.equal(own.uid, null);
+      assert.equal(own.admin_owner, 1);
+      assert.equal(
+        (await user("me")).body.runs.some((r) => r.id === assigned.id),
+        false,
+      );
+      assert.equal(
+        (await other("me")).body.runs.some((r) => r.id === assigned.id),
+        true,
+      );
+      await user("access", { id: own.id }).expect(403);
+      await query(
+        "update emulator_instances set ended=now(),state='Stopped' where id=$1",
+        [assigned.id],
+      );
+      await assert.rejects(reserveSession(1, null, null, assigned.id), {
+        status: 409,
+      });
+      assert.equal(
+        (await reserveSession(2, null, null, assigned.id)).id,
+        assigned.id,
+      );
+      const max = process.env.MAX_INSTANCES;
+      process.env.MAX_INSTANCES = "2";
+      try {
+        await assert.rejects(
+          reserveSession(null, game, profile, null, {
+            creator: 1,
+            adminOwner: 1,
+          }),
+          { status: 503 },
+        );
+      } finally {
+        if (max === undefined) delete process.env.MAX_INSTANCES;
+        else process.env.MAX_INSTANCES = max;
+      }
+      assert.equal((await other("me")).body.wallet.balance, "9007199254740993");
     },
   );
 });

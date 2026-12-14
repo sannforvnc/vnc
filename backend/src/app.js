@@ -11,7 +11,8 @@ import { z } from "zod";
 import os from "node:os";
 import { statfs } from "node:fs/promises";
 import { query, check, grant, tx } from "./db.js";
-import { purchase, reconcile, callback } from "./pay.js";
+import { purchase, reconcile, callback, topUp } from "./pay.js";
+import { buyWithBalance, creditBalance } from "./wallet.js";
 import { upload } from "./archive.js";
 import {
   quota,
@@ -194,6 +195,7 @@ customer.get("/me", async ({ uid, account }, res) => {
     favorites,
     configs,
     categories,
+    wallet,
   ] = await Promise.all([
     query(
       gamesSql +
@@ -217,6 +219,11 @@ customer.get("/me", async ({ uid, account }, res) => {
     query("select game from favorites where uid=$1", [uid]),
     query("select game,config from emulator_templates where uid=$1", [uid]),
     query("select * from game_categories"),
+    query(
+      `select u.balance, coalesce((select json_agg(e order by created desc,id desc) from
+      (select id,kind,amount::text,balance_after::text,note,created from wallet_entries where uid=u.id order by created desc,id desc limit 50) e),'[]') as entries from users u where u.id=$1`,
+      [uid],
+    ),
   ]);
   res.json({
     presets: await query("select * from control_presets order by name"),
@@ -231,6 +238,7 @@ customer.get("/me", async ({ uid, account }, res) => {
     favorites,
     configs,
     categories,
+    wallet: wallet[0],
     qr: !!process.env.GATEWAY_API_KEY,
   });
 });
@@ -288,6 +296,23 @@ customer.post("/purchase", async ({ uid, body }, res) => {
   check(process.env.GATEWAY_API_KEY, "QRIS belum tersedia", 503);
   res.json(await purchase(uid, id.parse(body.id)));
 });
+const rupiah = z
+  .union([z.string(), z.number().int().positive().max(Number.MAX_SAFE_INTEGER)])
+  .transform(String)
+  .pipe(z.string().regex(/^[1-9][0-9]{0,19}$/));
+customer.post("/wallet/topup", async ({ uid, body }, res) =>
+  res.json(await topUp(uid, Number(rupiah.parse(body.amount)))),
+);
+customer.post("/wallet/buy", async ({ uid, body }, res) =>
+  res.json(
+    await buyWithBalance(
+      uid,
+      id.parse(body.id),
+      uuid.parse(body.requestId),
+      id.max(10000000).parse(body.price),
+    ),
+  ),
+);
 customer.post("/check", async ({ uid, body }, res) =>
   res.json(await reconcile(uuid.parse(body.id), uid)),
 );
@@ -368,9 +393,10 @@ admin.get("/me", async ({ account }, res) => {
       admins: await query("select id,email,role from admins"),
       presets: await query("select * from control_presets order by name"),
       users: await query(
-        "select u.id,u.email,u.name,u.suspended,u.created,host(u.vpn_ip) as vpn_ip,s.expires,s.slots from users u left join subscriptions s on s.uid=u.id order by u.id desc",
+        "select u.id,u.email,u.name,u.suspended,u.created,u.balance,host(u.vpn_ip) as vpn_ip,s.expires,s.slots from users u left join subscriptions s on s.uid=u.id order by u.id desc",
       ),
       packages: await query("select * from packages order by price"),
+      profiles: await query("select * from emulator_profiles"),
       runs: await query(runsSql + " order by created desc limit 200"),
       invoices: await query(
         "select * from invoices order by created desc limit 200",
@@ -563,6 +589,40 @@ admin.post("/notifications", async ({ body }, res) =>
     ),
   ),
 );
+admin.post("/wallet/credit", async ({ uid, body }, res) =>
+  res.json(
+    await creditBalance(
+      id.parse(body.id),
+      uid,
+      rupiah.parse(body.amount),
+      text.parse(body.note),
+      uuid.parse(body.requestId),
+    ),
+  ),
+);
+admin.post("/instances", async ({ uid, body }, res) => {
+  const customerId = body.customer === null ? null : id.parse(body.customer);
+  const instance = await launch(
+    customerId,
+    id.parse(body.game),
+    text.parse(body.profile),
+    null,
+    { creator: uid, adminOwner: customerId === null ? uid : null },
+  );
+  res.json(instance);
+});
+admin.post("/access", async ({ uid, body }, res) =>
+  res.json(await access(uid, uuid.parse(body.id), true)),
+);
+admin.post("/instances/restart", async ({ body }, res) => {
+  const key = uuid.parse(body.id);
+  const [r] = await query("select * from emulator_instances where id=$1", [
+    key,
+  ]);
+  check(r && r.state !== "Starting", "Sesi tidak tersedia", 409);
+  if (!r.ended) await stop(key);
+  res.json(await launch(r.uid, null, null, key, { adminOwner: r.admin_owner }));
+});
 admin.post("/stop", async ({ body }, res) => {
   await stop(uuid.parse(body.id));
   res.json({ ok: true });

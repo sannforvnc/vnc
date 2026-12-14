@@ -37,7 +37,10 @@ import ViewerHelp from "./ViewerHelp";
 const Player = lazy(() => import("./Player"));
 const path = location.pathname.slice(1),
   go = (p) => location.assign("/" + p),
-  money = (n) => "Rp" + Number(n).toLocaleString("id-ID"),
+  money = (n) => {
+    const value = /^-?\d+$/.test(String(n)) ? BigInt(n) : Number(n);
+    return "Rp" + value.toLocaleString("id-ID");
+  },
   date = (d) => (d ? new Date(d).toLocaleString("id-ID") : "—"),
   form = (e) => Object.fromEntries(new FormData(e.currentTarget));
 export async function api(route, body) {
@@ -96,7 +99,7 @@ function Gem({ i }) {
     </svg>
   );
 }
-function Plans({ plans, buy }) {
+function Plans({ plans, buy, label = "Pilih Paket", extra }) {
   return (
     <section className="wrap plans" id="paket">
       <div className="eyebrow">PAKET SEWA</div>
@@ -123,8 +126,9 @@ function Plans({ plans, buy }) {
               className={p.days === 7 ? "primary" : ""}
               onClick={() => buy(p)}
             >
-              Pilih Paket <ArrowRight />
+              {label} <ArrowRight />
             </button>
+            {extra?.(p)}
           </article>
         ))}
         {plans?.length === 0 && "Belum ada paket tersedia."}
@@ -339,7 +343,10 @@ export function Countdown({ end }) {
     const i = setInterval(() => set(Date.now()), 1000);
     return () => clearInterval(i);
   }, []);
-  const s = Math.max(0, Math.floor((Date.parse(end) - t) / 1000));
+  const deadline = Date.parse(end);
+  if (!Number.isFinite(deadline))
+    return <span>Waktu kedaluwarsa belum tersedia</span>;
+  const s = Math.max(0, Math.floor((deadline - t) / 1000));
   return (
     <>
       {Math.floor(s / 86400)} hari{" "}
@@ -520,6 +527,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
     tickets = [],
     notes = [],
   } = d;
+  const balance = d.wallet?.balance ?? "0";
   const active = runs.filter((r) => !r.ended),
     submit = (fn) => (e) => {
       e.preventDefault();
@@ -540,9 +548,15 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
         ["Sesi aktif", active.length],
       ]
     : [
+        ["Saldo", money(balance)],
         ["Paket", s?.name || "Belum aktif"],
         ["Sisa waktu", s ? <Countdown end={s.expires} /> : "—"],
-        ["Sesi aktif", active.length + " / " + (s?.quota || 0)],
+        [
+          "Sesi aktif",
+          active.filter((r) => !r.created_by_admin).length +
+            " / " +
+            (s?.quota || 0),
+        ],
       ];
   if (!allowed) return <p>Hak akses tidak tersedia.</p>;
   if (player)
@@ -551,7 +565,8 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
         <Player
           {...{ player, api, tell }}
           globalPresets={d.presets || []}
-          initial={d.configs.find((c) => c.game === player.game)?.config}
+          initial={d.configs?.find((c) => c.game === player.game)?.config}
+          persistControls={!admin}
           close={() => play(null)}
         />
       </Suspense>
@@ -570,9 +585,11 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
               {r.usage &&
                 !r.ended &&
                 ` · CPU ${r.usage.cpu} · RAM ${r.usage.ram}`}{" "}
-              {admin && " · #" + r.uid}
+              {admin &&
+                (r.admin_owner ? " · Pribadi admin" : " · Pelanggan #" + r.uid)}
+              {r.created_by_admin && " · Sesi gratis dari admin"}
             </p>
-            {!admin && r.state === "Online" && (
+            {(!admin || r.admin_owner === a.id) && r.state === "Online" && (
               <section className="play-options" aria-label="Pilih cara bermain">
                 <h4>Pilih cara bermain</h4>
                 <button
@@ -589,19 +606,24 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
                   Langsung di browser dengan gamepad virtual. Tanpa VPN atau
                   aplikasi tambahan.
                 </p>
-                <ViewerHelp
-                  key={r.started}
-                  sessionId={r.id}
-                  notify={tell}
-                  requestAccess={(id) => api("access", { id })}
-                />
+                {!admin && (
+                  <ViewerHelp
+                    key={r.started}
+                    sessionId={r.id}
+                    notify={tell}
+                    requestAccess={(id) => api("access", { id })}
+                  />
+                )}
               </section>
             )}
             <div className="row">
-              {!admin && r.state !== "Starting" && (
+              {r.state !== "Starting" && (
                 <button
                   onClick={() =>
-                    act("session", { id: r.id, action: "restart" })
+                    act(admin ? "instances/restart" : "session", {
+                      id: r.id,
+                      action: "restart",
+                    })
                   }
                 >
                   <RotateCcw />
@@ -992,6 +1014,64 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
             Buat sesi
           </a>
         )}
+        {admin && (
+          <article>
+            <h3>Buat sesi gratis</h3>
+            <p>
+              Sesi pribadi bisa dimainkan dari panel admin. Jika memilih
+              pelanggan, sesi muncul di portal pelanggan tersebut.
+            </p>
+            {games.some((g) => g.active) ? (
+              <form
+                onSubmit={submit((b) =>
+                  act("instances", { ...b, customer: b.customer || null }),
+                )}
+              >
+                <label>
+                  Pemilik sesi
+                  <select name="customer">
+                    <option value="">Akun admin ini</option>
+                    {d.users
+                      .filter((u) => !u.suspended)
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.email}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  Game
+                  <select name="game" required>
+                    {games
+                      .filter((g) => g.active)
+                      .map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.name}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  Profil
+                  <select name="profile" required>
+                    {d.profiles.map((p) => (
+                      <option key={p.name} value={p.name}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button className="primary">Buat sesi gratis</button>
+              </form>
+            ) : (
+              <p>
+                Unggah dan aktifkan game publik di menu Koleksi Game terlebih
+                dahulu.
+              </p>
+            )}
+          </article>
+        )}
         {log && <pre>{log}</pre>}
         {sessions(runs)}
       </>
@@ -1016,54 +1096,135 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
       </>
     ) : (
       <>
-        {!d.qr && <p>QRIS belum tersedia. Hubungi dukungan untuk aktivasi.</p>}
+        <article>
+          <h3>Saldo: {money(balance)}</h3>
+          <a className="btn" href="/payments">
+            Top up saldo
+          </a>
+        </article>
         <Plans
           plans={plans}
-          buy={(p) =>
+          label="Beli dengan saldo"
+          buy={(p) => {
+            if (BigInt(balance) < BigInt(p.price))
+              return tell("Saldo belum cukup. Top up di menu Pembayaran.");
+            if (
+              confirm(
+                `Beli paket ${p.name} seharga ${money(p.price)} dari saldo?`,
+              )
+            )
+              act("wallet/buy", {
+                id: p.id,
+                price: p.price,
+                requestId: crypto.randomUUID(),
+              });
+          }}
+          extra={
             d.qr
-              ? act("purchase", { id: p.id }, () => go("payments"))
-              : go("support")
+              ? (p) => (
+                  <button
+                    onClick={() =>
+                      act("purchase", { id: p.id }, () => go("payments"))
+                    }
+                  >
+                    Bayar langsung QRIS
+                  </button>
+                )
+              : null
           }
         />
       </>
     );
   if (k === "payments")
     return (
-      <List items={invoices}>
-        {(i) => (
+      <>
+        {!admin && (
           <>
-            <h3>
-              {money(i.total || i.plan.price)} · {i.status}
-            </h3>
-            <p>
-              {i.plan.name} · {date(i.created)} · {i.id}
-            </p>
-            {i.status === "PENDING" && (
-              <>
-                {!admin && (
-                  <img
-                    src={"https://zeetasi.qzz.io/qr/" + i.provider}
-                    width="240"
-                    alt="QRIS"
-                  />
-                )}
-                <Countdown end={i.expires} />
-                {!admin && (
+            <article>
+              <h3>Saldo: {money(balance)}</h3>
+              {d.qr ? (
+                <form onSubmit={submit((b) => act("wallet/topup", b))}>
+                  <label>
+                    Nominal top up (Rp)
+                    <input
+                      name="amount"
+                      type="number"
+                      min="1"
+                      max="10000000"
+                      step="1"
+                      inputMode="numeric"
+                      required
+                    />
+                  </label>
+                  <button className="primary">Buat QRIS top up</button>
+                </form>
+              ) : (
+                <p>QRIS top up belum tersedia. Hubungi dukungan.</p>
+              )}
+              <p>
+                Saldo masuk setelah pembayaran terverifikasi. Nominal QRIS dapat
+                berbeda dari saldo yang masuk karena kode unik.
+              </p>
+              <a href="/packages">Lihat paket</a>
+            </article>
+            <h3>Riwayat saldo</h3>
+            <List items={d.wallet?.entries}>
+              {(entry) => (
+                <>
+                  <strong>
+                    {entry.kind === "purchase"
+                      ? "Pembelian paket"
+                      : entry.kind === "credit"
+                        ? "Saldo dari admin"
+                        : "Top up QRIS"}
+                  </strong>
                   <p>
-                    Pembayaran diperiksa otomatis. Halaman ini akan memperbarui
-                    status setelah gateway mengonfirmasi pembayaran.
+                    {entry.note} · {date(entry.created)} · {money(entry.amount)}{" "}
+                    · Sisa {money(entry.balance_after)}
                   </p>
-                )}
-              </>
-            )}
-            {i.status !== "PAID" && (
-              <button onClick={() => act("check", { id: i.id })}>
-                Cek status
-              </button>
-            )}
+                </>
+              )}
+            </List>
           </>
         )}
-      </List>
+        <h3>Invoice QRIS</h3>
+        <List items={invoices}>
+          {(i) => (
+            <>
+              <h3>
+                {money(i.total || i.plan.price)} · {i.status}
+              </h3>
+              <p>
+                {i.plan.name} · {date(i.created)} · {i.id}
+              </p>
+              {i.status === "PENDING" && (
+                <>
+                  {!admin && i.provider && (
+                    <img
+                      src={"https://zeetasi.qzz.io/qr/" + i.provider}
+                      width="240"
+                      alt="QRIS"
+                    />
+                  )}
+                  <Countdown end={i.expires} />
+                  {!admin && (
+                    <p>
+                      Pembayaran diperiksa otomatis. Halaman ini akan
+                      memperbarui status setelah gateway mengonfirmasi
+                      pembayaran.
+                    </p>
+                  )}
+                </>
+              )}
+              {i.status !== "PAID" && (
+                <button onClick={() => act("check", { id: i.id })}>
+                  Cek status
+                </button>
+              )}
+            </>
+          )}
+        </List>
+      </>
     );
   if (k === "profile")
     return (
@@ -1171,7 +1332,8 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
                 #{u.id} {u.name}
               </h3>
               <p>
-                {u.email} · Berakhir {date(u.expires)}
+                {u.email} · Berakhir {date(u.expires)} · Saldo{" "}
+                {money(u.balance)}
               </p>
               <button
                 onClick={() =>
@@ -1192,6 +1354,33 @@ function Content({ data: d, admin, act, plans, run, current: k, tell }) {
                   />
                 </label>
                 <button>Simpan IP VPN</button>
+              </form>
+              <form
+                onSubmit={submit((b) => {
+                  if (confirm(`Tambah ${money(b.amount)} untuk ${u.email}?`))
+                    act("wallet/credit", {
+                      ...b,
+                      id: u.id,
+                      requestId: crypto.randomUUID(),
+                    });
+                })}
+              >
+                <label>
+                  Tambah saldo (Rp)
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    name="amount"
+                    pattern="[1-9][0-9]{0,19}"
+                    maxLength="20"
+                    required
+                  />
+                </label>
+                <label>
+                  Catatan saldo
+                  <input name="note" maxLength="150" required />
+                </label>
+                <button>Tambah saldo</button>
               </form>
               <form onSubmit={submit((b) => act("users", { ...b, id: u.id }))}>
                 <select required name="pid">

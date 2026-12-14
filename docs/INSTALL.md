@@ -109,4 +109,20 @@ Untuk update dari branch tugas yang sudah di-clone ke `/opt/zetavnc`, lakukan ba
 
 Jalankan `sudo -u zetavnc deployment/scripts/backup.sh` untuk dump PostgreSQL lokal. Unit timer menjalankan dump tiap pukul 02:00 waktu server. Pengaturan opsional `BACKUP_DIR` untuk volume eksternal terpasang dan `RETENTION_DAYS` untuk menghapus dump yang melewati retensi. Tanpa nilai ini dump lama dipertahankan. Atur variabel pada unit pencadangan. Tombol admin memerlukan database lokal standar dan direktori `storage/backups` dapat ditulis. Riwayat portal menampilkan pekerjaan yang dimulai dari portal.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:438db3742618b9deceb3af9ad5df75e1a60bcbf8b5b352e07e0bd375c60b39e0 -->
+
 Untuk mengembalikan data, jalankan `deployment/scripts/restore.sh /lokasi/arsip.dump zetavnc_recovery` dengan akun berhak membuat database. Skrip hanya menerima database baru. Periksa pemilik, hak dan isi hasil restore sebelum berpindah konfigurasi. Dump mencakup JAR, JAD, metadata, akun, preset dan snapshot RMS tersimpan. Cadangkan volume Docker aktif serta konfigurasi `.env`, Nginx dan systemd secara terpisah. Nonaktifkan token lama sebelum membuka layanan hasil pemulihan.
+
+## Update satu perintah untuk VPS yang sudah terpasang
+
+Jalankan di terminal SSH Ubuntu 22.04 jika ZetaVNC sudah terpasang di `/opt/zetavnc` dengan database PostgreSQL bawaan. Simpan kemajuan permainan dan hentikan sesi yang aktif sebelum update karena service akan dimulai ulang.
+
+```bash
+bash -o pipefail -c 'curl -fsSL --retry 2 https://raw.githubusercontent.com/sannforvnc/vnc/HEAD/install.sh | sudo bash -s -- --update'
+```
+
+Mode update mengambil kode dari branch ZetaVNC, menolak perubahan lokal pada file yang dilacak Git dan riwayat yang tidak bisa fast-forward, membuat backup PostgreSQL di `storage/backups`, menjalankan build dan migrasi, lalu memulai ulang service dan memeriksa kesehatan. Akun, invoice, paket, saldo dan konfigurasi `.env` dipertahankan. Untuk koneksi PostgreSQL khusus, buat backup dan jalankan migrasi secara manual. Jika update gagal, periksa pesan terminal dan `sudo journalctl -u zetavnc -n 100 --no-pager`.
+
+<!-- /coderabbit-ai-generated:v1 -->

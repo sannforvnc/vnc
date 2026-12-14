@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 import { query, tx, grant, check } from "./db.js";
+import { settleTopup } from "./wallet.js";
 export async function gateway(path, body) {
   check(process.env.GATEWAY_API_KEY, "QRIS belum tersedia", 503);
   const res = await fetch("https://zeetasi.qzz.io/" + path, {
@@ -20,20 +21,35 @@ export async function purchase(uid, pid, send = gateway) {
     pid,
   ]);
   check(plan);
-  const id = randomUUID();
-  await query("insert into invoices(id,uid,pid,plan) values($1,$2,$3,$4)", [
-    id,
+  return createInvoice(uid, pid, plan, "package", send);
+}
+export function topUp(uid, amount, send = gateway) {
+  check(
+    Number.isSafeInteger(amount) && amount >= 1 && amount <= 10000000,
+    "Nominal top up tidak valid",
+    400,
+  );
+  return createInvoice(
     uid,
-    pid,
-    plan,
-  ]);
+    null,
+    { name: "Top up saldo", price: amount },
+    "topup",
+    send,
+  );
+}
+async function createInvoice(uid, pid, plan, kind, send) {
+  const id = randomUUID();
+  await query(
+    "insert into invoices(id,uid,pid,plan,kind) values($1,$2,$3,$4,$5)",
+    [id, uid, pid, plan, kind],
+  );
   try {
     const { data: d } = await send("create-qris", {
       order_id: id,
       amount: plan.price,
     });
     check(
-      d.order_id === id &&
+      d?.order_id === id &&
         d.amount === plan.price &&
         d.currency === "IDR" &&
         d.status === "PENDING" &&
@@ -66,11 +82,12 @@ export async function reconcile(id, uid, send = gateway, event) {
   const d = r.data;
   check(
     r.order_id === id &&
-      d.order_id === id &&
+      d?.order_id === id &&
       d.currency === "IDR" &&
       d.amount === i.plan.price &&
       d.invoice_id &&
       (!i.provider || i.provider === d.invoice_id) &&
+      Number.isInteger(d.payable_amount) &&
       d.payable_amount >= d.amount &&
       (!i.total || i.total === d.payable_amount),
     "Invoice tidak cocok",
@@ -97,7 +114,7 @@ export async function reconcile(id, uid, send = gateway, event) {
       const t = r.transaction;
       check(
         r.paid === true &&
-          t.transaction_id &&
+          t?.transaction_id &&
           t.amount === d.payable_amount &&
           Date.parse(t.paid_at) <= Date.now() + 60000,
       );
@@ -120,7 +137,8 @@ export async function reconcile(id, uid, send = gateway, event) {
         t.amount,
         t.paid_at,
       ]);
-      await grant(q, i.uid, i.plan, t.paid_at);
+      if (locked.kind === "topup") await settleTopup(q, locked);
+      else await grant(q, i.uid, i.plan, t.paid_at);
     }
     await q(
       "update invoices set status=$2,provider=$3,total=$4,expires=$5 where id=$1",

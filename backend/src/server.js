@@ -1,5 +1,5 @@
 import cookies from "cookie-parser";
-import { app, origin, identity, isAdmin } from "./app.js";
+import { app, origin, identity } from "./app.js";
 import { monitor, sweep, upgrade } from "./runtime.js";
 import { query } from "./db.js";
 import { startPaymentPolling } from "./payment-poller.js";
@@ -14,7 +14,6 @@ const server = app.listen(
 );
 upgrade(server, async (req) => {
   origin(req);
-  if (isAdmin(req)) throw Error();
   cookies()(req, {}, () => {});
   return identity(req);
 });

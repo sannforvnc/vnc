@@ -88,6 +88,7 @@ export default function Player({
   tell,
   initial,
   globalPresets,
+  persistControls = true,
 }) {
   const [config, set] = useState(
       initial || globalPresets.find((g) => g.is_default)?.config || preset(0),
@@ -112,6 +113,7 @@ export default function Player({
   const b = config.buttons[selected];
   function change(c) {
     set(c);
+    if (!persistControls) return;
     last.current = c;
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, 250);

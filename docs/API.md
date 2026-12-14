@@ -22,4 +22,17 @@ Aktivasi hanya terjadi setelah gateway menyatakan `paid: true`, status `PAID`, d
 
 Webhook adalah opsi tambahan: jika dipakai, isi `CALLBACK_SECRET` pada kedua sisi dan atur URL gateway ke `https://zetavnc.zeetasi.my.id/api/callback`. Handler memverifikasi HMAC dan tetap memeriksa status ke gateway. Pembayaran merchant nyata dan kontrak nominal dengan kode unik masih harus diuji.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:96ed64353cd996d61f717681a54598af2a016164602ad6636646a22975c1c6be -->
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+## Saldo dan sesi gratis
+
+- Pelanggan: `POST /api/wallet/topup` menerima `amount` (rupiah, Rp1–Rp10.000.000), membuat invoice QRIS, dan memakai verifikasi biasa. Saldo bertambah sesuai nominal top up yang diminta setelah pembayaran sah, tanpa memasukkan selisih kode unik. `GET /api/me` memuat saldo dan 50 transaksi terakhir.
+- Pelanggan: `POST /api/wallet/buy` menerima `id` paket, `price` yang ditampilkan portal, dan `requestId` UUID. Saldo didebit dan paket diaktifkan dalam satu transaksi; ID yang sama untuk transaksi yang sama mencegah pengulangan debit. Pembelian langsung lewat QRIS tetap tersedia.
+- Superadmin: `POST /api/wallet/credit` menerima `id` pelanggan, `amount` rupiah dalam string (hingga 20 digit), `note`, dan `requestId` UUID. Mutasi menyimpan identitas admin, saldo akhir, dan catatan.
+- Superadmin: `POST /api/instances` menerima `customer` (ID pelanggan atau `null` untuk admin sendiri), `game`, dan `profile`. Sesi tidak memotong saldo atau memakai kuota paket; batas kapasitas server tetap berlaku. Sesi milik admin dapat dimainkan lewat browser di panel admin. Sesi untuk pelanggan tampil di portal pelanggan dan dapat digunakan lewat Viewer jika WireGuard sudah siap.
+
 <!-- /coderabbit-ai-generated:v1 -->
