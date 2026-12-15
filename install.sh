@@ -5,8 +5,8 @@ set -euo pipefail
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 22.04 ]] || { echo 'Installer memerlukan Ubuntu 22.04.' >&2; exit 1; }
 mode=${1:-install}
-if [[ $# -gt 1 || ( "$mode" != install && "$mode" != --update && "$mode" != --update-vpn ) ]]; then
-  echo 'Gunakan install.sh atau install.sh --update[-vpn].' >&2
+if [[ $# -gt 1 || ( "$mode" != install && "$mode" != --update && "$mode" != --update-vpn && "$mode" != --update-vnc-public ) ]]; then
+  echo 'Gunakan install.sh atau install.sh --update[-vpn|-vnc-public].' >&2
   exit 1
 fi
 if [[ "$mode" == install ]] && ! { true </dev/tty; } 2>/dev/null; then

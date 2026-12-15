@@ -1,3 +1,6 @@
+import { Afk } from "./Afk";
+import { KeyboardInput, sendChar, TextEntry } from "./TextEntry";
+import { touch } from "./touch";
 import { inputState } from "./controls";
 import React, { useEffect, useState, useRef } from "react";
 import RFB from "@novnc/novnc";
@@ -160,6 +163,34 @@ export default function Player({
       r.disconnect();
     };
   }, []);
+  const pref = "touch:" + p.accountKey;
+  const [track, setTrack] = useState(
+    () => localStorage.getItem(pref) === "track",
+  );
+  useEffect(() => touch(screen.current, track), [track]);
+  const [agent, setAgent] = useState(null);
+  useEffect(() => {
+    let timer,
+      done = false,
+      focus = false;
+    async function poll() {
+      try {
+        const state = await api(`sessions/${p.id}/status`);
+        if (done) return;
+        setAgent(state);
+        if (state.focus !== undefined && focus !== state.focus) {
+          focus = state.focus;
+          type(focus);
+        }
+      } catch {}
+      if (!done) timer = setTimeout(poll, 1000);
+    }
+    poll();
+    return () => {
+      done = true;
+      clearTimeout(timer);
+    };
+  }, []);
   function down(e, i) {
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -259,7 +290,16 @@ export default function Player({
         >
           <Settings />
         </button>
-        <button title="Keyboard" onClick={() => type(!typing)}>
+        <button
+          title="Keyboard"
+          onClick={() => {
+            const field = document.querySelector(".player .typing");
+            if (field && document.activeElement !== field)
+              field.focus({ preventScroll: true });
+            else type(!typing);
+          }}
+          onMouseDown={(e) => e.preventDefault()}
+        >
           <Keyboard />
         </button>
         <button
@@ -276,30 +316,30 @@ export default function Player({
         >
           <ZoomOut />
         </button>
+        <button
+          title="Mode sentuh"
+          onClick={() => {
+            localStorage.setItem(pref, track ? "direct" : "track");
+            setTrack(!track);
+          }}
+        >
+          {track ? "Trackpad" : "Sentuh langsung"}
+        </button>
+        <Afk state={agent} id={p.id} api={api} tell={tell} />
+        <TextEntry
+          send={async (text, enter) => {
+            for (const c of text) {
+              sendChar(rfb.current, c);
+              await new Promise((r) => setTimeout(r, 22));
+            }
+            if (enter) sendChar(rfb.current, "Enter");
+          }}
+        />
         <button title="Putus koneksi" onClick={close}>
           <Power />
         </button>
       </div>
-      {typing && (
-        <input
-          className="typing"
-          autoFocus
-          aria-label="Ketik ke emulator"
-          placeholder="Ketik ke emulator"
-          autoComplete="off"
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === "Backspace") {
-              e.preventDefault();
-              rfb.current.sendKey(e.key === "Enter" ? 65293 : 65288, e.key);
-            }
-          }}
-          onInput={(e) => {
-            for (const c of e.currentTarget.value)
-              if (/^[ -~]$/.test(c)) rfb.current.sendKey(c.charCodeAt(0));
-            e.currentTarget.value = "";
-          }}
-        />
-      )}
+      {typing && <KeyboardInput rfb={rfb} />}
       <div className="viewport">
         <div
           className="screen"

@@ -1,3 +1,4 @@
+import { Options, normal } from "./Afk";
 import React, { useState } from "react";
 import { Layers, Library, Play, UploadCloud } from "lucide-react";
 
@@ -8,6 +9,7 @@ const modes = [
 ];
 
 export default function SessionBuilder({ data, request, reload }) {
+  const [afk, setAfk] = useState(normal);
   const [mode, setMode] = useState("template");
   const [search, setSearch] = useState("");
   const [template, setTemplate] = useState("");
@@ -46,7 +48,12 @@ export default function SessionBuilder({ data, request, reload }) {
       );
       if (mode === "template") {
         if (!selected) return;
-        await request("start/template", { game: selected.id, region, profile: fields.get("profile") || null });
+        await request("start/template", {
+          afk,
+          game: selected.id,
+          region,
+          profile: fields.get("profile") || null,
+        });
       } else {
         let game = Number(privateGame);
         if (mode === "upload") {
@@ -75,6 +82,7 @@ export default function SessionBuilder({ data, request, reload }) {
         } else if (!owned) return;
         await request("start", {
           game,
+          afk,
           region,
           profile: fields.get("profile"),
         });
@@ -153,9 +161,7 @@ export default function SessionBuilder({ data, request, reload }) {
                         required
                         onChange={(event) => setTemplate(event.target.value)}
                       >
-                        <option value="">
-                          Pilih game
-                        </option>
+                        <option value="">Pilih game</option>
                         {templates.map((game) => (
                           <option key={game.id} value={game.id}>
                             {game.name} · {game.template_profile}
@@ -170,7 +176,13 @@ export default function SessionBuilder({ data, request, reload }) {
                         : "Belum ada template publik. Unggah JAR sendiri untuk mulai."}
                     </p>
                   )}
-                  {selected && <ProfileField key={selected.id} profiles={profiles} recommended={selected.template_profile} />}
+                  {selected && (
+                    <ProfileField
+                      key={selected.id}
+                      profiles={profiles}
+                      recommended={selected.template_profile}
+                    />
+                  )}
                 </>
               )}
               {mode === "upload" && (
@@ -215,6 +227,7 @@ export default function SessionBuilder({ data, request, reload }) {
                 (mode === "upload" || privateGames.length > 0) && (
                   <ProfileField profiles={profiles} />
                 )}
+              <Options value={afk} onChange={setAfk} api={request} />
               <button
                 className="primary"
                 disabled={
@@ -262,15 +275,25 @@ export function RegionField({ regions = [] }) {
   );
 }
 
-export function ProfileField({ profiles = [], recommended, initial = recommended || "Generic MIDP 2.0" }) {
+export function ProfileField({
+  profiles = [],
+  recommended,
+  initial = recommended || "Generic MIDP 2.0",
+}) {
   return (
     <label>
       Profil perangkat
       <select name="profile" defaultValue={initial}>
-        {recommended && <option value={recommended}>Rekomendasi · {recommended}</option>}
-        {profiles.filter((p) => p.name !== recommended).map((p) => (
-          <option key={p.name} value={p.name}>{p.name} ({p.width}×{p.height})</option>
-        ))}
+        {recommended && (
+          <option value={recommended}>Rekomendasi · {recommended}</option>
+        )}
+        {profiles
+          .filter((p) => p.name !== recommended)
+          .map((p) => (
+            <option key={p.name} value={p.name}>
+              {p.name} ({p.width}×{p.height})
+            </option>
+          ))}
       </select>
     </label>
   );

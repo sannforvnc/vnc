@@ -1,6 +1,20 @@
 <!-- coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:95d1bda187fa79463ffbd2067506f91fef9b88cc835223d0b0f74999d05bf913 -->
+
 # Instalasi ZetaVNC
+
+## Viewer langsung dan tampilan
+
+Default tetap WireGuard bila dikonfigurasi, selain itu off. Untuk mengaktifkan mode publik **tanpa enkripsi**, siapkan A record DNS langsung ke VPS utama (tanpa proxy HTTP/CDN). Simpan progres, hentikan sesi aktif lalu jalankan `sudo env VNC_PUBLIC_HOST=vnc.example.org bash install.sh --update-vnc-public` dari checkout utama dengan nama DNS sendiri. Skrip memvalidasi host, menambahkan aturan UFW TCP dan menyetel `.env`. Tanpa override host, skrip memakai host tersimpan atau `zetavnc.zeetasi.my.id`. Izinkan rentang yang sama di firewall penyedia. Worker tidak memerlukan port masuk baru. Unit systemd sudah mendukung listener ini.
+
+`VNC_EXTERNAL_MODE=off|vpn|public`; `VNC_PUBLIC_BIND=0.0.0.0` (atau `::` pada host dual-stack); `VNC_PUBLIC_PORT_START=25000`, `VNC_PUBLIC_PORT_END=25099`. Pilih 1024–65535, maksimum 1000 port, minimal MAX_INSTANCES dan rencanakan juga sesi regional. Untuk menonaktifkan, ganti mode, restart zetavnc dan cabut hanya aturan UFW yang dibuat untuk rentang tersebut. Jangan membuka port 5900, 5901 atau 6080 kontainer.
+
+Gunakan Git, Java 17, Ant dan `bash deployment/scripts/emulator.sh` untuk membangun ulang dari sumber. Uji setelah build dengan `bash tests/agent-test.sh` serta `bash tests/connector-test.sh` (Linux, sudo unshare, Python 3, Xvfb dan xauth). Build web tetap `npm run build`, tanpa dependensi UI tambahan. Pilihan terang/gelap/tema akun dan efek Hemat disimpan per perangkat di Pengaturan atau Administrasi. Otomatis mengikuti sistem dan mematikan blur pada perangkat ≤4 inti atau ≤2 GiB bila dilaporkan browser.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Pengembangan
 

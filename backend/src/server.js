@@ -26,6 +26,10 @@ startPaymentPolling();
 setInterval(async () => {
   try {
     await query("delete from tokens where expires<now()");
+    await query("delete from session_vnc_ips where expires<=now()");
+    await query(
+      "delete from user_vnc_ips p where expires<=now() or not exists(select 1 from session_vnc_ips j where j.ip_id=p.id)",
+    );
   } catch (e) {
     console.error(e.code);
   }

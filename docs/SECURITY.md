@@ -7,7 +7,16 @@
 
 <!-- coderabbit-ai-generated-section:v1:fa12b2c0f862692a64fb8a79d200c321fff87484d5abd3b411b8c49762c0231f -->
 
-- Kontrol kepemilikan dan kuota diperiksa di server. Koneksi browser memerlukan autentikasi dan pemeriksaan Origin sebelum proxy WebSocket. Kredensial VNC hanya hidup selama instans berjalan. Akses Viewer eksternal opsional hanya tersedia setelah admin menyiapkan WireGuard, firewall, DNS privat, dan IP peer unik. Listener diikat pada alamat interface WireGuard dan memeriksa IP peer milik akun. VNC mentah tidak menyediakan keamanan transport untuk internet; jangan meneruskannya ke interface publik. Penyediaan VPN dan verifikasi perangkat nyata belum otomatis.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:72f1434085d942eec776ed1d3597c742104edfbb3932536a27ed5f2145f9ac5c -->
+
+- Browser: Origin, akun dan sesi diverifikasi sebelum WebSocket. Gunakan HTTPS/WSS. Viewer mode `vpn` tetap memerlukan peer WireGuard privat. Mode `public` adalah pengecualian eksplisit: listener portal meneruskan RFB setelah memeriksa status sesi, hak akun dan IP. Jangan publikasikan port kontainer. **VNC publik tidak terenkripsi**: pengamat jaringan bisa melihat layar dan input. Gunakan web atau VPN untuk data sensitif. Tidak ada jaminan TLS/VeNCrypt atau kompatibilitas aplikasi tertentu.
+- Izin otomatis saat membuka panel berlaku per sesi maksimal 12 jam; tiga IPv4 atau prefix IPv6 /64 per akun, IP keempat menggantikan yang tertua. CGNAT dan /64 dapat dipakai bersama. Superadmin dapat menonaktifkan filter IP per pelanggan; tindakan ini membuat siapa pun dapat mencoba autentikasi dan memutus koneksi Viewer lama. Password acak delapan karakter hanya di memori selama sesi, file sementara di tmpfs. Port tinggi bukan mekanisme autentikasi.
+- Batas listener: empat klien, 5 koneksi/menit per IP, 30/sesi, penalti bertingkat, tenggat handshake 10 detik. SecurityResult VNCAuth dihitung tanpa menyimpan challenge: 5 kegagalan per IP atau 20 per sesi mengunci akses baru 15 menit. Pemeriksaan berkala sekitar 10 detik; hapus IP memutus koneksi terkait. Nginx harus menimpa X-Forwarded-For dengan $remote_addr, Express produksi hanya memercayai loopback. Jangan taruh proxy tambahan yang menyamakan IP pelanggan.
+- Agen di 127.0.0.1:5901 kontainer menerima pesan terbatas 4 KiB lewat socat. Jangan memublikasikannya. Endpoint ketik dibatasi 200 karakter dan 10 permintaan per menit per akun. Teks tidak masuk log atau database portal; game sendiri tetap dapat memproses atau menyimpan input. Gunakan hanya game tepercaya.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 - Batas JAR 8 MiB, hasil dekompresi 32 MiB, maksimal 3000 entri, JAD 64 KiB. Validasi nama, ZIP, CRC, manifest, entri kelas MIDlet dan pasangan JAD; URL JAD tidak diunduh. SHA256 dan versi disimpan bersama file. Validasi struktur tidak membuktikan keamanan kode. Pemindai malware belum terintegrasi.

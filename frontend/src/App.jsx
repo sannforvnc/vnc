@@ -1,3 +1,5 @@
+import Appearance from "./Appearance";
+import { Presets, Options, normal } from "./Afk";
 import RegionSetup from "./RegionSetup.jsx";
 import React, { useState, useEffect, lazy, Suspense } from "react";
 import {
@@ -172,6 +174,9 @@ function Home({ plans }) {
         </div>
       </header>
       <main className="hero">
+        <div aria-hidden="true" className="hero-device">
+          <Gamepad2 />
+        </div>
         <div className="wrap">
           <div className="pill">
             <i />
@@ -464,7 +469,9 @@ export default function App({ admin = false }) {
       ) : auth ? (
         <Auth admin={admin} run={run} />
       ) : !data ? (
-        <div className="loading">Memuat ZetaVNC…</div>
+        <div className="loading" role="status">
+          Memuat ZetaVNC…
+        </div>
       ) : (
         <div className="shell">
           <aside className={open ? "show" : ""}>
@@ -498,10 +505,30 @@ export default function App({ admin = false }) {
                 {data.notes?.filter((n) => !n.seen).length || ""}
               </a>
             </div>
+            {current === (admin ? "settings" : "profile") && <Appearance />}
             <Content
-              {...{ data, admin, act, plans, run, current, tell, load }}
+              {...{ data, admin, act, plans, run, current, tell, load, busy }}
             />
           </main>
+          {!admin && (
+            <nav className="dock" aria-label="Menu cepat">
+              {["dashboard", "games", "emulators", "payments", "profile"].map(
+                (k) => {
+                  const [label, Icon] = routes[k];
+                  return (
+                    <a
+                      key={k}
+                      aria-current={k === current ? "page" : undefined}
+                      href={"/" + k}
+                    >
+                      <Icon />
+                      {label}
+                    </a>
+                  );
+                },
+              )}
+            </nav>
+          )}
         </div>
       )}
     </div>
@@ -513,10 +540,21 @@ function List({ items, children }) {
       <article key={item.id || i}>{children(item)}</article>
     ))
   ) : (
-    <p>Belum ada data.</p>
+    <p className="empty">Belum ada data.</p>
   );
 }
-function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
+function Content({
+  data: d,
+  admin,
+  act,
+  plans,
+  run,
+  current: k,
+  tell,
+  load,
+  busy,
+}) {
+  const [afk, setAfk] = useState(normal);
   const [search, filter] = useState(""),
     [category, choose] = useState(""),
     [fav, star] = useState(false),
@@ -578,7 +616,9 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
           <>
             <div className="between">
               <h3>{r.name}</h3>
-              <small>{r.state}</small>
+              <small className="state" data-state={r.state}>
+                {r.state}
+              </small>
             </div>
             <p>
               {r.profile} · {r.region_name || "Server utama"} ·{" "}
@@ -590,6 +630,18 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                 (r.admin_owner ? " · Pribadi admin" : " · Pelanggan #" + r.uid)}
               {r.created_by_admin && " · Sesi gratis dari admin"}
             </p>
+            {!!(
+              r.activity?.revives ||
+              r.activity?.relogs ||
+              r.activity?.restartCount
+            ) && (
+              <p>
+                AFK · Revive {r.activity.revives || 0} · Relog{" "}
+                {r.activity.relogs || 0} · Restart{" "}
+                {r.activity.restartCount || 0}
+              </p>
+            )}
+            {r.activity?.reason && <p>Perlu perhatian: {r.activity.reason}</p>}
             {r.diagnosis && <p role="status">{r.diagnosis}</p>}
             {(!admin || r.admin_owner === a.id) && r.state === "Online" && (
               <section className="play-options" aria-label="Pilih cara bermain">
@@ -598,7 +650,11 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                   className="primary"
                   onClick={() =>
                     act("access", { id: r.id }, (info) =>
-                      play({ ...r, ...info }),
+                      play({
+                        ...r,
+                        ...info,
+                        accountKey: (admin ? "admin" : "user") + a.id,
+                      }),
                     )
                   }
                 >
@@ -610,6 +666,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                 </p>
                 {!admin && (
                   <ViewerHelp
+                    api={api}
                     key={r.started}
                     sessionId={r.id}
                     notify={tell}
@@ -633,18 +690,26 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                 </button>
               )}
               {!admin && r.state === "Error" && r.ended && (
-                <form onSubmit={(event) => {
-                  event.preventDefault();
-                  const profile = new FormData(event.currentTarget).get("profile");
-                  run(async () => {
-                    try {
-                      await api("session", { id: r.id, action: "restart", profile });
-                      tell("Sesi siap.");
-                    } finally {
-                      await load();
-                    }
-                  });
-                }}>
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const profile = new FormData(event.currentTarget).get(
+                      "profile",
+                    );
+                    run(async () => {
+                      try {
+                        await api("session", {
+                          id: r.id,
+                          action: "restart",
+                          profile,
+                        });
+                        tell("Sesi siap.");
+                      } finally {
+                        await load();
+                      }
+                    });
+                  }}
+                >
                   <ProfileField profiles={d.profiles} initial={r.profile} />
                   <button disabled={busy}>Coba profil ini</button>
                 </form>
@@ -844,6 +909,16 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
           </label>
         ))}
         <label>
+          Kuota AFK
+          <input
+            type="number"
+            name="afk_slots"
+            min="0"
+            max="100"
+            defaultValue={p.afk_slots ?? 1}
+          />
+        </label>
+        <label>
           <input type="checkbox" name="addon" defaultChecked={p.addon} /> Sesi
           tambahan
         </label>
@@ -1003,7 +1078,14 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                         />{" "}
                         Aktif
                       </label>
-                      <label><input type="checkbox" name="needs_network" defaultChecked={g.needs_network} /> Izinkan jaringan terbatas (mulai sesi berikutnya)</label>
+                      <label>
+                        <input
+                          type="checkbox"
+                          name="needs_network"
+                          defaultChecked={g.needs_network}
+                        />{" "}
+                        Izinkan jaringan terbatas (mulai sesi berikutnya)
+                      </label>
                       <button>Simpan</button>
                     </form>
                     {upload(g.id)}
@@ -1078,7 +1160,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
             {games.some((g) => g.active) ? (
               <form
                 onSubmit={submit((b) =>
-                  act("instances", { ...b, customer: b.customer || null }),
+                  act("instances", { ...b, afk, customer: b.customer || null }),
                 )}
               >
                 <label>
@@ -1117,6 +1199,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                   </select>
                 </label>
                 <RegionField regions={d.regions} />
+                <Options api={api} value={afk} onChange={setAfk} />
                 <button className="primary">Buat sesi gratis</button>
               </form>
             ) : (
@@ -1398,6 +1481,21 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
               >
                 {u.suspended ? "Aktifkan" : "Tangguhkan"}
               </button>
+              <button
+                onClick={() => {
+                  if (
+                    !u.vnc_ip_lock ||
+                    confirm(
+                      "Semua IP dapat mencoba masuk ke VNC publik. Lalu lintas tidak terenkripsi. Lanjutkan?",
+                    )
+                  )
+                    act("users/vnc-lock", { id: u.id, lock: !u.vnc_ip_lock });
+                }}
+              >
+                {u.vnc_ip_lock
+                  ? "Izinkan semua IP VNC publik"
+                  : "Batasi kembali IP VNC publik"}
+              </button>
               <form
                 onSubmit={submit((b) => act("users/vpn", { ...b, id: u.id }))}
               >
@@ -1469,6 +1567,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
   if (k === "settings")
     return (
       <>
+        <Presets api={api} tell={tell} />
         <article>
           <h3>Peran admin</h3>
           {d.roles.map((r) => (

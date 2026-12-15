@@ -1,0 +1,97 @@
+--- a/javax/microedition/lcdui/TextBox.java
++++ b/javax/microedition/lcdui/TextBox.java
+@@ -22,5 +22,13 @@
+ {
+ 
+-	private String title;
++	public void notifySetCurrent() { render(); }
++    public void renderItems() {
++        items.clear();
++        items.add(new StringItem("", TextInput.visible(text, constraints)));
++        super.renderItems();
++    }
++    public void pointerPressed(int x,int y) {
++        if(y >= height-20) { if(x < width/2) doLeftCommand(); else doRightCommand(); }
++    }
+ 	private String text;
+ 	private int max;
+@@ -32,6 +40,7 @@
+ 	public TextBox(String Title, String value, int maxSize, int Constraints)
+ 	{
++		platformImage = new org.recompile.mobile.PlatformImage(width,height);
+ 		title = Title;
+-		text = value;
++		text = value == null ? "" : value;
+ 		max = maxSize;
+ 		constraints = Constraints;
+--- a/javax/microedition/lcdui/Displayable.java
++++ b/javax/microedition/lcdui/Displayable.java
+@@ -152,5 +152,5 @@
+ 					gc.setColor(0xFFFFFF);
+ 				}
+-				gc.drawString(items.get(i).getLabel(), width/2, y, Graphics.HCENTER);
++				gc.drawString(TextInput.label(items.get(i)), width/2, y, Graphics.HCENTER);
+ 				if(items.get(i) instanceof StringItem)
+ 				{
+--- a/javax/microedition/lcdui/Form.java
++++ b/javax/microedition/lcdui/Form.java
+@@ -105,5 +105,11 @@
+ 	}
+ 
+-	public void notifySetCurrent()
++	public void pointerPressed(int x, int y) {
++        if (y >= height-20) { if (x < width/2) doLeftCommand(); else doRightCommand(); return; }
++        int pageSize = Math.max(1, (height-50)/15);
++        int index = Math.max(0,currentItem)/pageSize*pageSize + (y-25)/15;
++        if (y >= 25 && index < items.size()) { currentItem=index; render(); }
++    }
++    public void notifySetCurrent()
+ 	{
+ 		render();
+--- a/org/recompile/freej2me/FreeJ2ME.java
++++ b/org/recompile/freej2me/FreeJ2ME.java
+@@ -114,8 +114,11 @@
+ 		});
+ 
++		javax.microedition.lcdui.AfkAgent.startAgent();
++		lcd.setFocusTraversalKeysEnabled(false);
+ 		lcd.addKeyListener(new KeyListener()
+ 		{
+ 			public void keyPressed(KeyEvent e)
+ 			{
++				if (javax.microedition.lcdui.TextInput.handle(e)) return;
+ 				int keycode = e.getKeyCode();
+ 				int mobikey = getMobileKey(keycode);
+@@ -145,5 +148,7 @@
+ 				}
+ 				
+-				if (mobikey == 0) //Ignore events from keys not mapped to a phone keypad key
++				if (mobikey == 0 && e.getKeyChar() != KeyEvent.CHAR_UNDEFINED) mobikey = e.getKeyChar();
++				mobikeyN = (mobikey + 64) & 0x7F;
++				if (mobikey == 0)
+ 				{
+ 					return; 
+@@ -174,4 +179,5 @@
+ 			{
+ 				int mobikey = getMobileKey(e.getKeyCode());
++				if (mobikey == 0 && e.getKeyChar() != KeyEvent.CHAR_UNDEFINED) mobikey = e.getKeyChar();
+ 				int mobikeyN = (mobikey + 64) & 0x7F; //Normalized value for indexing the pressedKeys array
+ 				
+--- a/org/recompile/mobile/PlatformGraphics.java
++++ b/org/recompile/mobile/PlatformGraphics.java
+@@ -275,4 +275,5 @@
+ 			y = y + gc.getFontMetrics().getAscent() - 1;
+ 			y = AnchorY(y, gc.getFontMetrics().getHeight(), anchor);
++			javax.microedition.lcdui.AfkAgent.observe(str);
+ 			gc.drawString(str, x, y);
+ 		}
+--- a/javax/microedition/lcdui/Display.java
++++ b/javax/microedition/lcdui/Display.java
+@@ -76,6 +76,5 @@
+ 				try
+ 				{
+-					serialCalls.get(0).run();
+-					serialCalls.removeElement(0);
++					serialCalls.remove(0).run();
+ 				}
+ 				catch (Exception e) { }

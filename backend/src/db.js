@@ -36,8 +36,8 @@ export async function grant(q, uid, plan, date) {
     );
   else
     await q(
-      `insert into subscriptions values($1,$2::timestamptz+make_interval(days=>$3),$4,$5) on conflict(uid) do update set expires=greatest(subscriptions.expires,$2::timestamptz)+make_interval(days=>$3),slots=$4,name=$5`,
-      [uid, date, plan.days, plan.slots, plan.name],
+      `insert into subscriptions(uid,expires,slots,name,afk_slots) values($1,$2::timestamptz+make_interval(days=>$3),$4,$5,$6) on conflict(uid) do update set expires=greatest(subscriptions.expires,$2::timestamptz)+make_interval(days=>$3),slots=$4,name=$5,afk_slots=$6`,
+      [uid, date, plan.days, plan.slots, plan.name, plan.afk_slots ?? 1],
     );
   await q("insert into notifications(uid,message) values($1,$2)", [
     uid,

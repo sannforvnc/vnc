@@ -24,6 +24,7 @@ if [[ ${1:-} == --update-vpn ]]; then
   fi
 fi
 bash deployment/scripts/setup-egress.sh
+if [[ ${1:-} == --update-vnc-public ]]; then bash deployment/scripts/vnc-public.sh; fi
 systemctl restart zetavnc
 deployment/scripts/health-check.sh
 bash deployment/scripts/publish-worker-release.sh

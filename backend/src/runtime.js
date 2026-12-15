@@ -8,7 +8,20 @@ import { networkReady, diagnosis, observeOutput } from "./egress.js";
 import { gameLimits, offlineLimits } from "./docker-command.js";
 import { regionHealth, remoteSpawn } from "./regions.js";
 import { workerPath } from "./worker-wire.js";
-import { vpnConfig, validVpnPeer, listenExternalVnc } from "./external-vnc.js";
+import { peerPredicate, ipStatus } from "./public-ips.js";
+import {
+  afkSchema,
+  checkSlots,
+  agentChannel,
+  supervise,
+  paused,
+} from "./afk.js";
+import {
+  externalConfig,
+  listenPublicVnc,
+  validVpnPeer,
+  listenExternalVnc,
+} from "./external-vnc.js";
 const localDocker = async (...args) =>
   (
     await promisify(execFile)("docker", args, {
@@ -19,7 +32,7 @@ const localDocker = async (...args) =>
 const live = new Map(),
   name = (id) => "zeta-" + id;
 export const quota = `select s.*,s.slots+coalesce((select sum(slots) from subscription_sessions where uid=s.uid and expires>now()),0)::int as quota from subscriptions s join users u on u.id=s.uid where s.uid=$1 and not u.suspended and s.expires>now()`;
-export const sessionDiagnosis = id => diagnosis(live.get(id));
+export const sessionDiagnosis = (id) => diagnosis(live.get(id));
 export function spawnDocker(region, args, options) {
   return region ? remoteSpawn(region, args) : spawn("docker", args, options);
 }
@@ -80,11 +93,18 @@ function pipe(id, socket, port) {
       live.get(id)?.clients.delete(socket);
     });
   live.get(id)?.clients.add(socket);
+  if (socket.observeRfb) p.stdout.on("data", socket.observeRfb);
   p.stdout.pipe(socket);
   return p.stdin;
 }
 async function removeContainer(id, region) {
   const item = live.get(id);
+  if (item) {
+    item.closed = true;
+    clearTimeout(item.timer);
+    item.vpnGeneration++;
+    item.agent?.close();
+  }
   item?.server?.close();
   item?.externalServer?.close();
   for (const s of item?.clients || []) s.destroy();
@@ -102,6 +122,7 @@ export async function stop(id, state = "Stopped") {
   );
   check(row, "Sesi tidak ditemukan", 404);
   await removeContainer(id, row.region_id);
+  await query("delete from session_vnc_ips where instance=$1", [id]);
   await query(
     "update emulator_instances set state=$2,ended=now() where id=$1",
     [id, state],
@@ -155,7 +176,14 @@ export async function reserveSession(
   game,
   profile,
   previous,
-  { creator = null, adminOwner = null, template = false, templateProfile = null, region = null } = {},
+  {
+    creator = null,
+    adminOwner = null,
+    template = false,
+    templateProfile = null,
+    region = null,
+    afk,
+  } = {},
 ) {
   const id = previous || randomUUID();
   return tx(async (q) => {
@@ -198,6 +226,8 @@ export async function reserveSession(
         409,
       );
     }
+    const config = afkSchema.parse(existing?.afk ?? afk ?? { mode: "normal" });
+    if (!creator || !uid) await checkSlots(q, uid, id, config);
     const target = existing ? existing.region_id : region;
     let capacity = Number(process.env.MAX_INSTANCES || 5);
     let memory = freemem();
@@ -245,14 +275,24 @@ export async function reserveSession(
        join game_files f on f.version=v.id
        join emulator_profiles p on p.name=coalesce($3,case when $7 then g.template_profile end)
        where g.id=$4 and g.active and (g.owner is null or (not $7 and g.owner=$2)) returning *`,
-      [id, uid, template ? templateProfile : profile, game, creator, adminOwner, template, target],
+      [
+        id,
+        uid,
+        template ? templateProfile : profile,
+        game,
+        creator,
+        adminOwner,
+        template,
+        target,
+      ],
     );
     check(
       row,
       template ? "Template tidak tersedia" : "Game atau profil tidak tersedia",
       409,
     );
-    return row;
+    await q("update emulator_instances set afk=$2 where id=$1", [id, config]);
+    return { ...row, afk: config };
   });
 }
 export async function launch(uid, game, profile, previous, options) {
@@ -263,6 +303,19 @@ export async function launch(uid, game, profile, previous, options) {
     uid,
     region: row.region_id,
     vpnGeneration: 0,
+    afk: afkSchema.parse(row.afk),
+    activity: row.activity,
+    missing: 0,
+    agent: agentChannel(() =>
+      spawnDocker(row.region_id, [
+        "exec",
+        "-i",
+        name(id),
+        "socat",
+        "-",
+        "TCP:127.0.0.1:5901",
+      ]),
+    ),
     key: randomBytes(6).toString("base64url"),
     clients: new Set(),
   };
@@ -305,7 +358,14 @@ export async function launch(uid, game, profile, previous, options) {
         item.onlineAllowed = false;
     });
     proc.on("error", () => (item.failed = true));
-    proc.on("close", () => (item.failed = true));
+    proc.on("close", () => {
+      item.failed = true;
+      item.closed = true;
+      item.agent.close();
+      clearTimeout(item.timer);
+      item.externalServer?.close();
+      for (const socket of item.clients) socket.destroy();
+    });
     for (let n = 0; n < 20; n++) {
       if (item.failed || item.gameFailed) throw Error("Runtime");
       await new Promise((r) => setTimeout(r, 500));
@@ -342,15 +402,20 @@ export async function launch(uid, game, profile, previous, options) {
       [id],
     );
     try {
-      const config = uid ? vpnConfig() : null;
+      const config = uid ? externalConfig() : null;
       if (config) {
-        const externalServer = await listenExternalVnc(
+        const isPublic = config.mode === "public";
+        const externalServer = await (
+          isPublic ? listenPublicVnc : listenExternalVnc
+        )(
           config,
           async (peer) => {
             const generation = item.vpnGeneration;
             if (live.get(id) !== item || item.clients.size >= 4) return false;
             const [owner] = await query(
-              "select u.id from users u join emulator_instances i on i.uid=u.id where i.id=$1 and i.uid=$2 and i.state='Online' and not u.suspended and u.vpn_ip=$3::inet and (i.created_by_admin is not null or exists (select 1 from subscriptions s where s.uid=u.id and s.expires>now()))",
+              "select u.id from users u join emulator_instances i on i.uid=u.id where i.id=$1 and i.uid=$2 and i.state='Online' and not u.suspended and i.ended is null and " +
+                (isPublic ? peerPredicate : "u.vpn_ip=$3::inet") +
+                " and (i.created_by_admin is not null or exists (select 1 from subscriptions s where s.uid=u.id and s.expires>now()))",
               [id, uid, peer],
             );
             const active = !!owner;
@@ -363,21 +428,24 @@ export async function launch(uid, game, profile, previous, options) {
           (socket, authorization) => {
             if (
               live.get(id) !== item ||
+              item.closed ||
+              item.clients.size >= 4 ||
               item.vpnGeneration !== authorization.generation
             )
               return socket.destroy();
             socket.pipe(pipe(id, socket, 5900));
           },
         );
-        if (live.get(id) !== item) externalServer.close();
+        if (live.get(id) !== item || item.closed) externalServer.close();
         else {
           item.externalServer = externalServer;
           item.externalConfig = config;
         }
       }
     } catch (error) {
-      console.error("VNC VPN tidak tersedia:", error.message);
+      console.error("VNC eksternal tidak tersedia:", error.message);
     }
+    supervise(item, id, item.agent.send);
     return { id };
   } catch {
     // Keep the reservation if the worker vanished; the watchdog will clean up when it reconnects.
@@ -394,7 +462,7 @@ export async function launch(uid, game, profile, previous, options) {
     );
   }
 }
-export async function access(owner, id, admin = false) {
+export async function access(owner, id, admin = false, address) {
   const [r] = await query(
     `select i.*,u.email,host(u.vpn_ip) as vpn_ip
      from emulator_instances i left join users u on u.id=i.uid
@@ -406,14 +474,22 @@ export async function access(owner, id, admin = false) {
     [id, owner],
   );
   const item = live.get(id);
-  check(r && item?.server?.listening);
+  check(r && item?.server?.listening && !item.closed);
+  const pub =
+    item.externalConfig?.mode === "public" && item.externalServer?.listening;
   return {
     password: item.key,
     port: item.server.address().port,
-    vpnReady: !!item.externalServer?.listening,
-    external:
-      validVpnPeer(item.externalConfig, r.vpn_ip) &&
-      item.externalServer?.listening
+    vpnReady: !pub && !!item.externalServer?.listening,
+    external: pub
+      ? {
+          mode: "public",
+          host: item.externalConfig.host,
+          port: item.externalServer.address().port,
+          ...(address ? await ipStatus(owner, id, address) : {}),
+        }
+      : validVpnPeer(item.externalConfig, r.vpn_ip) &&
+          item.externalServer?.listening
         ? {
             host: item.externalConfig.host,
             port: item.externalServer.address().port,
@@ -506,7 +582,8 @@ export async function sweep() {
   }
 }
 async function enforce() {
-  const counts = new Map();
+  const counts = new Map(),
+    autoCounts = new Map();
   for (const {
     uid,
     id,
@@ -540,6 +617,7 @@ async function enforce() {
       entitled = count <= ((await query(quota, [uid]))[0]?.quota || 0);
     }
     if (region_id && !regionHealth(region_id)) {
+      item?.externalServer?.close();
       for (const socket of item?.clients ?? []) socket.destroy();
       if (item) item.failed = true;
       continue; // Retry cleanup on reconnect without blocking other regions.
@@ -551,9 +629,53 @@ async function enforce() {
       continue;
     }
     if (state === "Starting" && item && !item.failed) continue;
+    if (item && item.afk.mode !== "normal" && uid && !created_by_admin) {
+      const count = (autoCounts.get(uid) || 0) + 1;
+      autoCounts.set(uid, count);
+      if (count > ((await query(quota, [uid]))[0]?.afk_slots ?? 0)) {
+        item.afk = afkSchema.parse({ mode: "normal" });
+        item.stuck = false;
+        item.activity.reason = "Kuota AFK paket berkurang";
+        await query(
+          "update emulator_instances set afk=$2,activity=$3 where id=$1",
+          [id, item.afk, item.activity],
+        );
+      }
+    }
+    const pause = item && item.afk.mode !== "normal" && paused(item.afk.pause);
+    if (pause && item.failed && recover && retries < 3) continue;
+    if (item?.stuck && !pause) {
+      const a = item.activity;
+      a.restarts = (a.restarts || []).filter((t) => Date.now() - t < 3600000);
+      if (a.restarts.length >= 3) {
+        a.reason = "Batas restart per jam";
+        item.stuck = false;
+      } else {
+        a.restarts.push(Date.now());
+        a.restartCount = (a.restartCount || 0) + 1;
+      }
+      await query("update emulator_instances set activity=$2 where id=$1", [
+        id,
+        a,
+      ]);
+    }
+    // Keep the Viewer connection alive if the JVM can still acknowledge a restart.
+    // A dead agent falls through to the existing container recovery path.
+    if (item?.stuck && !pause && !item.failed && !item.closed) {
+      const reply = await item.agent.send({ restart: true }).catch(() => null);
+      if (reply?.restarting) {
+        item.stuck = false;
+        item.status = null;
+        item.missing = 0;
+        item.bootUntil = Date.now() + 8000;
+        continue;
+      }
+    }
     const failed = !item || item.failed;
     const scheduled =
-      restart_minutes && Date.now() - started >= restart_minutes * 60000;
+      !pause &&
+      (item?.stuck ||
+        (restart_minutes && Date.now() - started >= restart_minutes * 60000));
     if (failed || scheduled) {
       const stopped = await stop(id, failed ? "Error" : "Stopped").then(
         () => true,
@@ -578,6 +700,16 @@ async function enforce() {
       continue;
     }
     for (const socket of item.clients) {
+      if (
+        socket.publicPeer &&
+        !(
+          await query(
+            `select u.id from users u join emulator_instances i on i.uid=u.id where u.id=$1 and i.id=$2 and not u.suspended and i.ended is null and i.state='Online' and ${peerPredicate}`,
+            [uid, id, socket.publicPeer],
+          )
+        ).length
+      )
+        socket.destroy();
       if (
         socket.vpnPeer &&
         !(
@@ -607,6 +739,67 @@ export function disconnectExternal(uid) {
   for (const item of live.values()) {
     if (item.uid !== uid) continue;
     item.vpnGeneration++;
-    for (const socket of item.clients) if (socket.vpnPeer) socket.destroy();
+    for (const socket of item.clients)
+      if (socket.vpnPeer || socket.publicPeer) socket.destroy();
   }
+}
+export function revokePeer(uid, peer) {
+  for (const item of live.values())
+    if (item.uid === uid) {
+      item.vpnGeneration++;
+      for (const s of item.clients)
+        if (s.publicPeer === peer || s.publicPeer + "/32" === peer) s.destroy();
+    }
+}
+export async function control(owner, id, admin, action, body) {
+  await access(owner, id, admin);
+  const item = live.get(id);
+  check(item && !item.closed);
+  if (action === "type") {
+    check(!item.typing, "Tunggu pengiriman selesai", 429);
+    item.typing = true;
+    try {
+      const result = await item.agent.send({
+        type: Buffer.from(body.text).toString("base64"),
+        enter: body.enter,
+      });
+      check(result.ok === true, "Teks gagal dikirim", 503);
+      return { ok: true };
+    } finally {
+      item.typing = false;
+    }
+  }
+  if (action === "afk") {
+    const cfg = afkSchema.parse(body);
+    await tx(async (q) => {
+      await q("select pg_advisory_xact_lock(8123)");
+      await checkSlots(q, item.uid, id, cfg);
+      check(!item.closed);
+      await q(
+        "update emulator_instances set afk=$2 where id=$1 and ended is null",
+        [id, cfg],
+      );
+    });
+    item.afk = cfg;
+    item.activity.reason = null;
+    item.activity.tries = 0;
+    item.activity.next = 0;
+    item.stuck = false;
+    await query("update emulator_instances set activity=$2 where id=$1", [
+      id,
+      item.activity,
+    ]);
+  }
+  item.watching = Date.now() + 4000;
+  const { revives, relogs, restartCount, reason } = item.activity;
+  return {
+    ready: !!item.status,
+    focus: item.status?.focus,
+    config: item.afk,
+    action: item.action,
+    revives,
+    relogs,
+    restartCount,
+    reason,
+  };
 }

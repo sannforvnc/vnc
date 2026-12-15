@@ -119,20 +119,66 @@ test("occupied VNC ports are skipped without weakening the interface binding", a
   }
 });
 
-
 test("VPN profile relay sends only the account ID and fails closed on invalid replies", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "zeta-profile-"));
   const path = join(dir, "vpn.sock");
-  const fakeProfile = "[Interface]\nAddress = 10.77.240.2/32\n\n[Peer]\nAllowedIPs = 10.77.240.1/32\n";
-  const server = createServer(socket => {
-    socket.once("data", (data) => socket.end(data.toString() === "42\n" ? fakeProfile : "Error"));
+  const fakeProfile =
+    "[Interface]\nAddress = 10.77.240.2/32\n\n[Peer]\nAllowedIPs = 10.77.240.1/32\n";
+  const server = createServer((socket) => {
+    socket.once("data", (data) =>
+      socket.end(data.toString() === "42\n" ? fakeProfile : "Error"),
+    );
   }).listen(path);
   t.after(async () => {
-    await new Promise(resolve => server.close(resolve));
+    await new Promise((resolve) => server.close(resolve));
     rmSync(dir, { recursive: true, force: true });
   });
   await once(server, "listening");
   assert.equal(await provisionVpn(42, path), fakeProfile);
-  await assert.rejects(provisionVpn(43, path), {status: 503});
-  await assert.rejects(provisionVpn(42, path + ".missing"), {status: 503});
+  await assert.rejects(provisionVpn(43, path), { status: 503 });
+  await assert.rejects(provisionVpn(42, path + ".missing"), { status: 503 });
+});
+import {
+  publicVncConfig,
+  peerKey,
+  listenPublicVnc,
+} from "./src/external-vnc.js";
+test("public configuration and IPv6 rotation", () => {
+  const e = { VNC_PUBLIC_HOST: "vnc.example.org" };
+  assert.equal(publicVncConfig(e).first, 25000);
+  for (const patch of [
+    { MAX_INSTANCES: 101 },
+    { VNC_PUBLIC_PORT_END: 26000 },
+    { VNC_PUBLIC_HOST: "http://example.org" },
+    { VNC_PUBLIC_BIND: "localhost" },
+    { VNC_PUBLIC_PORT_START: "1e4" },
+  ])
+    assert.throws(() => publicVncConfig({ ...e, ...patch }));
+  assert.equal(peerKey("::ffff:192.0.2.1"), "192.0.2.1");
+  assert.equal(peerKey("2001:db8::1"), peerKey("2001:db8::2"));
+});
+test("public listener silent denial and fragmented SecurityResult lockout independent of rate window", async (t) => {
+  const port = await reservePort();
+  let now = Date.now();
+  const server = await listenPublicVnc(
+    { first: port, last: port, address: "127.0.0.1" },
+    (ip) => ip !== "127.0.0.3",
+    (s) => {
+      s.write("RFB 003.008\n");
+      s.observeRfb(Buffer.from("RFB 003.008\n"));
+      s.observeRfb(Buffer.from([1, 2]));
+      s.observeRfb(Buffer.alloc(19));
+      s.observeRfb(Buffer.from([1]));
+    },
+    () => now,
+  );
+  t.after(() => server.close());
+  assert.equal(await exchange(port, "127.0.0.3"), "");
+  for (let i = 0; i < 5; i++)
+    assert.match(await exchange(port, "127.0.0.2"), /^RFB/);
+  now += 61000;
+  assert.equal(await exchange(port, "127.0.0.2"), "");
+  assert.match(await exchange(port, "127.0.0.4"), /^RFB/);
+  now += 900000;
+  assert.match(await exchange(port, "127.0.0.2"), /^RFB/);
 });

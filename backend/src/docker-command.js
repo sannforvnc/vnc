@@ -55,7 +55,11 @@ export function workerAllows(a) {
       a.length === 6 &&
       a[3] === "socat" &&
       a[4] === "-" &&
-      ["TCP:127.0.0.1:5900", "TCP:127.0.0.1:6080"].includes(a[5])
+      [
+        "TCP:127.0.0.1:5900",
+        "TCP:127.0.0.1:6080",
+        "TCP:127.0.0.1:5901",
+      ].includes(a[5])
     );
   if (a[0] === "exec" && name.test(a[1]))
     return equal(a.slice(2), ["bash", "-c", "echo >/dev/tcp/127.0.0.1/5900"]);

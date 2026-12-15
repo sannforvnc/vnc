@@ -28,6 +28,18 @@ class EmulatorDownloadTest(unittest.TestCase):
             io.mkdir(parents=True)
             for name in ['Connection', 'InputConnection', 'OutputConnection', 'SocketConnection', 'HttpConnection']:
                 (io / (name + '.java')).write_text('interface ' + name + ' {}')
+            # Materialize only the pinned patch's original hunks in this synthetic checkout.
+            for line in (ROOT / 'deployment/freej2me/input.patch').read_text().splitlines():
+                if line.startswith('--- a/'):
+                    target = source / 'src' / line[6:]
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    original = []
+                elif line.startswith('@@ '):
+                    offset = int(line.split('-')[1].split(',')[0]) - 1
+                    original += [''] * (offset - len(original))
+                elif line.startswith((' ', '-')):
+                    original.append(line[1:])
+                    target.write_text('\n'.join(original) + '\n')
             git(source, 'add', '.')
             git(source, 'commit', '-m', 'fixture')
             revision = git(source, 'rev-parse', 'HEAD')

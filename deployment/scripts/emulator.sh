@@ -15,6 +15,10 @@ else
 fi
 # Apply only after upstream verification. Checked exceptions do not change JVM descriptors.
 io="$work/freej2me-$rev/src/javax/microedition/io"
+src="$work/freej2me-$rev/src"
+sed -i "s/\\r$//" "$src"/javax/microedition/lcdui/{TextBox,Form,Displayable,Display}.java "$src"/org/recompile/{freej2me/FreeJ2ME,mobile/PlatformGraphics}.java
+(cd "$src" && GIT_DIR=/dev/null git apply --no-index -) < freej2me/input.patch
+cp freej2me/lcdui/*.java "$src/javax/microedition/lcdui/"
 cp freej2me/*.java "$io/"
 sed -i -E 's/\);[[:space:]]*$/) throws java.io.IOException;/' "$io"/{Connection,InputConnection,OutputConnection,SocketConnection}.java
 sed -i -E '/ (getDate|getExpiration|getLastModified|getHeaderField[A-Za-z]*|getResponse[A-Za-z]+|setRequest[A-Za-z]+)\(/s/\);[[:space:]]*$/) throws java.io.IOException;/' "$io/HttpConnection.java"

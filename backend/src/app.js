@@ -1,3 +1,6 @@
+import { control, revokePeer, sweep } from "./runtime.js";
+import { pauseSchema } from "./afk.js";
+import { allowIp, ipStatus } from "./public-ips.js";
 import { createRegion, listRegions, renewInvite } from "./regions.js";
 import { readFile } from "node:fs/promises";
 import { provisionVpn } from "./vpn-profile.js";
@@ -42,6 +45,7 @@ const plan = z.object({
   price: id.max(10000000),
   days: id.max(3650),
   slots: id.max(100),
+  afk_slots: z.coerce.number().int().min(0).max(100).default(1),
   addon: z.boolean(),
   active: z.boolean(),
 });
@@ -114,9 +118,15 @@ api.use(rateLimit({ limit: 180, windowMs: 60000 }));
 api.get("/health", async (req, res) => res.json(await query("select 1 as ok")));
 // Read only the release published after the main deployment passes its checks.
 api.get("/worker-release", async (_req, res) => {
-  const version = await readFile(".git/zetavnc-worker-release", "utf8").catch(() => "");
+  const version = await readFile(".git/zetavnc-worker-release", "utf8").catch(
+    () => "",
+  );
   res.set("Cache-Control", "no-store");
-  check(/^[0-9a-f]{40}$/.test(version.trim()), "Rilis worker belum tersedia", 503);
+  check(
+    /^[0-9a-f]{40}$/.test(version.trim()),
+    "Rilis worker belum tersedia",
+    503,
+  );
   res.type("text/plain").send(version.trim());
 });
 api.post("/callback", express.raw({ type: "application/json" }), callback);
@@ -187,13 +197,65 @@ api.post("/logout", async (req, res) => {
   await query("delete from tokens where token=$1", [req.token]);
   res.json({ ok: true });
 });
+api.post(
+  "/sessions/:id/type",
+  rateLimit({
+    limit: 10,
+    windowMs: 60000,
+    keyGenerator: (req) => `${req.admin}:${req.uid}`,
+  }),
+  async (req, res) => {
+    const body = z
+      .object({
+        text: z
+          .string()
+          .min(1)
+          .max(200)
+          .regex(/^[^\p{Cc}]+$/u),
+        enter: z.boolean().default(false),
+      })
+      .strict()
+      .parse(req.body);
+    res.json(
+      await control(
+        req.uid,
+        uuid.parse(req.params.id),
+        req.admin,
+        "type",
+        body,
+      ),
+    );
+  },
+);
+api.get("/sessions/:id/status", async (req, res) =>
+  res.json(
+    await control(req.uid, uuid.parse(req.params.id), req.admin, "status"),
+  ),
+);
+api.post("/sessions/:id/afk", async (req, res) =>
+  res.json(
+    await control(
+      req.uid,
+      uuid.parse(req.params.id),
+      req.admin,
+      "afk",
+      req.body,
+    ),
+  ),
+);
+api.get("/afk-presets", async (req, res) =>
+  res.json(await query("select * from afk_presets order by name")),
+);
 const customer = express.Router(),
   admin = express.Router();
 api.use((req, res, next) =>
   req.admin ? admin(req, res, next) : customer(req, res, next),
 );
 const gamesSql = `select g.*,v.meta,v.bytes,v.sha,v.created,(f.jad is not null) as jad from games g join game_versions v on v.id=g.current_id and v.game=g.id join game_files f on f.version=v.id`;
-const withDiagnosis = row => ({ ...row, diagnosis: sessionDiagnosis(row.id) });
+const withDiagnosis = (row) => ({
+  ...row,
+  diagnosis: sessionDiagnosis(row.id),
+});
 const runsSql = `select i.*,(select name from emulator_regions where id=i.region_id) region_name,(select json_build_object('cpu',cpu,'ram',ram,'sampled',sampled) from resource_usage where instance=i.id order by sampled desc limit 1) usage,(select created from saves where instance=i.id) as backup,g.name,g.id game from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game`;
 customer.get("/me", async ({ uid, account }, res) => {
   const [
@@ -336,6 +398,7 @@ customer.post("/check", async ({ uid, body }, res) =>
 customer.post("/start", async ({ uid, body }, res) =>
   res.json(
     await launch(uid, id.parse(body.game), text.parse(body.profile), null, {
+      afk: body.afk,
       region: body.region ? uuid.parse(body.region) : null,
     }),
   ),
@@ -345,6 +408,7 @@ customer.post("/start/template", async ({ uid, body }, res) =>
     await launch(uid, id.parse(body.game), null, null, {
       template: true,
       templateProfile: body.profile == null ? null : text.parse(body.profile),
+      afk: body.afk,
       region: body.region ? uuid.parse(body.region) : null,
     }),
   ),
@@ -376,18 +440,56 @@ customer.post("/save", async ({ uid, body }, res) =>
     await save(uid, uuid.parse(body.id), z.boolean().parse(body.restore)),
   ),
 );
-customer.post("/access", async ({ uid, body }, res) =>
-  res.json(await access(uid, uuid.parse(body.id))),
-);
-customer.post("/vpn/profile", rateLimit({ limit: 8, windowMs: 60000 }), async ({ uid, body }, res) => {
-  const key = uuid.parse(body.id);
-  const connection = await access(uid, key);
-  check(connection.vpnReady, "VPN belum siap untuk sesi ini. Gunakan Main di Web atau mulai ulang sesi setelah VPN aktif.", 503);
-  const profile = await provisionVpn(uid);
-  // Recheck account and session after the privileged operation, before returning the profile.
-  check((await access(uid, key)).external, "Profil VPN belum tersedia.", 409);
-  res.attachment("ZetaVNC.conf").type("text/plain").send(profile);
+customer.get("/vnc/status", async (req, res) => {
+  const id = uuid.parse(req.query.id);
+  await access(req.uid, id);
+  res.json(await ipStatus(req.uid, id, req.ip));
 });
+customer.post(
+  "/vnc/allow-ip",
+  rateLimit({ limit: 12, windowMs: 60000 }),
+  async (req, res) => {
+    const id = uuid.parse(req.body.id),
+      uid = req.uid;
+    check((await access(uid, id)).external?.mode === "public");
+    for (const row of await allowIp(uid, id, req.ip)) revokePeer(uid, row.ip);
+    res.json(await ipStatus(uid, id, req.ip));
+  },
+);
+customer.delete("/vnc/ip/:id", async (req, res) => {
+  const [row] = await query(
+    "delete from user_vnc_ips where uid=$1 and id=$2 returning ip::text ip",
+    [req.uid, id.parse(req.params.id)],
+  );
+  check(row);
+  revokePeer(req.uid, row.ip);
+  res.json({ ok: true });
+});
+customer.post("/access", async ({ uid, body, ip }, res) =>
+  res.json(await access(uid, uuid.parse(body.id), false, ip)),
+);
+customer.post(
+  "/vpn/profile",
+  rateLimit({ limit: 8, windowMs: 60000 }),
+  async ({ uid, body }, res) => {
+    check(
+      process.env.VNC_EXTERNAL_MODE !== "public",
+      "Mode publik tidak memakai WireGuard.",
+      410,
+    );
+    const key = uuid.parse(body.id);
+    const connection = await access(uid, key);
+    check(
+      connection.vpnReady,
+      "VPN belum siap untuk sesi ini. Gunakan Main di Web atau mulai ulang sesi setelah VPN aktif.",
+      503,
+    );
+    const profile = await provisionVpn(uid);
+    // Recheck account and session after the privileged operation, before returning the profile.
+    check((await access(uid, key)).external, "Profil VPN belum tersedia.", 409);
+    res.attachment("ZetaVNC.conf").type("text/plain").send(profile);
+  },
+);
 customer.post("/session", async ({ uid, body }, res) => {
   z.enum(["logs", "restart", "stop"]).parse(body.action);
   const key = uuid.parse(body.id);
@@ -396,11 +498,26 @@ customer.post("/session", async ({ uid, body }, res) => {
     [key, uid],
   );
   check(r && r.state !== "Starting");
-  if (body.action === "logs") return res.json({ logs: sessionDiagnosis(key) || "Belum ada gangguan jaringan yang terdeteksi." });
-  const profile = body.action === "restart" && body.profile != null ? text.parse(body.profile) : null;
+  if (body.action === "logs")
+    return res.json({
+      logs:
+        sessionDiagnosis(key) || "Belum ada gangguan jaringan yang terdeteksi.",
+    });
+  const profile =
+    body.action === "restart" && body.profile != null
+      ? text.parse(body.profile)
+      : null;
   if (profile) {
     check(r.ended, "Hentikan sesi sebelum mengganti profil.", 409);
-    check((await query("select name from emulator_profiles where name=$1", [profile])).length, "Profil perangkat tidak tersedia", 409);
+    check(
+      (
+        await query("select name from emulator_profiles where name=$1", [
+          profile,
+        ])
+      ).length,
+      "Profil perangkat tidak tersedia",
+      409,
+    );
   }
   if (!r.ended) await stop(key);
   res.json(
@@ -438,10 +555,12 @@ admin.get("/me", async ({ account }, res) => {
       admins: await query("select id,email,role from admins"),
       presets: await query("select * from control_presets order by name"),
       users: await query(
-        "select u.id,u.email,u.name,u.suspended,u.created,u.balance,host(u.vpn_ip) as vpn_ip,s.expires,s.slots from users u left join subscriptions s on s.uid=u.id order by u.id desc",
+        "select u.id,u.email,u.name,u.suspended,u.vnc_ip_lock,u.created,u.balance,host(u.vpn_ip) as vpn_ip,s.expires,s.slots from users u left join subscriptions s on s.uid=u.id order by u.id desc",
       ),
       packages: await query("select * from packages order by price"),
-      runs: (await query(runsSql + " order by created desc limit 200")).map(withDiagnosis),
+      runs: (await query(runsSql + " order by created desc limit 200")).map(
+        withDiagnosis,
+      ),
       invoices: await query(
         "select * from invoices order by created desc limit 200",
       ),
@@ -525,13 +644,37 @@ admin.post("/presets", async ({ body }, res) =>
     }),
   ),
 );
+admin.post("/afk-presets", async ({ body }, res) => {
+  const { name, ...rest } = body;
+  const p = pauseSchema.parse(rest);
+  res.json(
+    await query(
+      "update afk_presets set start_time=$2,minutes=$3,zone=$4 where name=$1 returning *",
+      [
+        z.enum(["Naga", "Garuda", "Global"]).parse(name),
+        p.start_time,
+        p.minutes,
+        p.zone,
+      ],
+    ),
+  );
+});
+admin.post("/users/vnc-lock", async ({ body }, res) => {
+  const uid = id.parse(body.id);
+  await query("update users set vnc_ip_lock=$2 where id=$1", [
+    uid,
+    z.boolean().parse(body.lock),
+  ]);
+  disconnectExternal(uid);
+  res.json({ ok: true });
+});
 admin.post("/packages", async ({ body }, res) => {
   const p = plan.parse(body);
   res.json(
     await query(
       body.id
-        ? "update packages set name=$1,price=$2,days=$3,slots=$4,addon=$5,active=$6 where id=$7"
-        : "insert into packages(name,price,days,slots,addon,active) values($1,$2,$3,$4,$5,$6)",
+        ? "update packages set name=$1,price=$2,days=$3,slots=$4,addon=$5,active=$6,afk_slots=$7 where id=$8"
+        : "insert into packages(name,price,days,slots,addon,active,afk_slots) values($1,$2,$3,$4,$5,$6,$7)",
       [
         p.name,
         p.price,
@@ -539,6 +682,7 @@ admin.post("/packages", async ({ body }, res) => {
         p.slots,
         p.addon,
         p.active,
+        p.afk_slots,
         ...(body.id ? [id.parse(body.id)] : []),
       ],
     ),
@@ -561,6 +705,10 @@ admin.post("/users", async ({ body }, res) => {
       await q("delete from tokens where uid=$1", [uid]);
     }
   });
+  if (!body.pid && body.suspended) {
+    disconnectExternal(uid);
+    await sweep();
+  }
   res.json({ ok: true });
 });
 admin.post("/users/vpn", async ({ body }, res) => {
@@ -677,6 +825,7 @@ admin.post("/instances", async ({ uid, body }, res) => {
     text.parse(body.profile),
     null,
     {
+      afk: body.afk,
       creator: uid,
       adminOwner: customerId === null ? uid : null,
       region: body.region ? uuid.parse(body.region) : null,

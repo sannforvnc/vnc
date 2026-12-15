@@ -26,9 +26,13 @@ const pass = randomUUID(),
   auth = { email: "test@example.net", password: pass, name: "Tester" };
 function client(host = "customer.test") {
   const agent = request.agent(app);
-  return (path, body) => {
+  return (path, body, method) => {
     const r = (
-      path === "me" ? agent.get("/api/me") : agent.post("/api/" + path)
+      method === "delete"
+        ? agent.delete("/api/" + path)
+        : path === "me"
+          ? agent.get("/api/me")
+          : agent.post("/api/" + path)
     )
       .set("Host", host)
       .set("Origin", "http://" + host);
@@ -662,20 +666,44 @@ with zipfile.ZipFile(sys.stdout.buffer, 'w', zipfile.ZIP_DEFLATED) as z:
         [session.id],
       );
 
-      await other("start/template", { game: game.id, profile: "Tidak ada" }).expect(409);
-      await other("start/template", { game: privateUpload.game, profile: "Nokia 176x208" }).expect(409);
+      await other("start/template", {
+        game: game.id,
+        profile: "Tidak ada",
+      }).expect(409);
+      await other("start/template", {
+        game: privateUpload.game,
+        profile: "Nokia 176x208",
+      }).expect(409);
       const override = await reserveSession(2, game.id, null, null, {
-        template: true, templateProfile: "Landscape 320x240",
+        template: true,
+        templateProfile: "Landscape 320x240",
       });
-      assert.deepEqual([override.profile, override.width, override.height], ["Landscape 320x240", 320, 240]);
-      await query("update emulator_instances set ended=now(),state='Error' where id=$1", [override.id]);
-      const retried = await reserveSession(2, null, "Nokia 176x208", override.id);
+      assert.deepEqual(
+        [override.profile, override.width, override.height],
+        ["Landscape 320x240", 320, 240],
+      );
+      await query(
+        "update emulator_instances set ended=now(),state='Error' where id=$1",
+        [override.id],
+      );
+      const retried = await reserveSession(
+        2,
+        null,
+        "Nokia 176x208",
+        override.id,
+      );
       assert.equal(retried.id, override.id);
       assert.equal(retried.version, override.version);
-      assert.deepEqual([retried.profile, retried.width, retried.height], ["Nokia 176x208", 176, 208]);
-      await query("update emulator_instances set ended=now(),state='Stopped' where id=$1", [override.id]);
-      await other("vpn/profile", {id: override.id}).expect(403);
-      await user("vpn/profile", {id: override.id}).expect(403);
+      assert.deepEqual(
+        [retried.profile, retried.width, retried.height],
+        ["Nokia 176x208", 176, 208],
+      );
+      await query(
+        "update emulator_instances set ended=now(),state='Stopped' where id=$1",
+        [override.id],
+      );
+      await other("vpn/profile", { id: override.id }).expect(403);
+      await user("vpn/profile", { id: override.id }).expect(403);
 
       const uploadedSession = await reserveSession(
         2,
@@ -900,7 +928,9 @@ exit 1
       const oldMode = process.env.GAME_NETWORK;
       try {
         process.env.GAME_NETWORK = "restricted";
-        await query("update games set needs_network=true where id=$1", [game.id]);
+        await query("update games set needs_network=true where id=$1", [
+          game.id,
+        ]);
         const invalid = connect(key, "x");
         await assert.rejects(once(invalid, "open"));
         worker = connect(key, region.token);
@@ -987,8 +1017,10 @@ exit 1
         await assert.rejects(once(replay, "open"));
       } finally {
         if (oldMode === undefined) delete process.env.GAME_NETWORK;
-        else process.env.GAME_NETWORK=oldMode;
-        await query("update games set needs_network=false where id=$1", [game.id]);
+        else process.env.GAME_NETWORK = oldMode;
+        await query("update games set needs_network=false where id=$1", [
+          game.id,
+        ]);
         worker?.terminate();
         await new Promise((done) => server.close(done));
       }
@@ -1065,6 +1097,113 @@ exit 1
         active: false,
         current_id: prior.id,
       });
+    },
+  );
+  await t.test(
+    "public session lifecycle: grant, revoke, stop, restart, suspension and expiry",
+    async (t) => {
+      const { connect } = await import("node:net");
+      const { sweep } = await import("./src/runtime.js");
+      const dir = mkdtempSync(join(tmpdir(), "viewer-"));
+      const original = process.env;
+      process.env = {
+        ...original,
+        PATH: dir + ":" + original.PATH,
+        VNC_EXTERNAL_MODE: "public",
+        VNC_PUBLIC_HOST: "viewer.example.org",
+        VNC_PUBLIC_BIND: "127.0.0.1",
+        VNC_PUBLIC_PORT_START: "35200",
+        VNC_PUBLIC_PORT_END: "35299",
+      };
+      writeFileSync(
+        join(dir, "docker"),
+        `#!/bin/sh
+case "$1" in
+run) echo $$ > "${dir}/$4"; cat >/dev/null; exec sleep 45;;
+rm) kill "$(cat "${dir}/$3")" || :;;
+exec) if [ "$2" = -i ]; then printf 'RFB 003.008\\n'; cat >/dev/null; fi;;
+esac\n`,
+        { mode: 0o755 },
+      );
+      t.after(() => {
+        process.env = original;
+        rmSync(dir, { recursive: true, force: true });
+      });
+      await query(
+        "insert into subscriptions(uid,expires,slots,name) values(2,now()+interval '1 day',1,'Test') on conflict(uid) do update set expires=excluded.expires,slots=1",
+      );
+      const [game] = await query(
+        "select id from games where owner is null and active limit 1",
+      );
+      const {
+        body: { id },
+      } = await other("start", {
+        game: game.id,
+        profile: "Generic MIDP 2.0",
+      }).expect(200);
+      const details = async () =>
+        (await other("access", { id }).expect(200)).body;
+      const grant = async () =>
+        (await other("vnc/allow-ip", { id }).expect(200)).body.allowedIps[0].id;
+      async function view(port) {
+        const s = connect(port, "127.0.0.1");
+        s.setTimeout(3000, () => s.destroy(Error("timeout")));
+        const [banner] = await once(s, "data");
+        assert.match(banner.toString(), /^RFB/);
+        return s;
+      }
+      async function disconnected(s, action) {
+        const closed = once(s, "close");
+        await action();
+        await closed;
+      }
+      const first = await details();
+      assert.equal(first.external.ipAllowed, false);
+      await user("vnc/allow-ip", { id }).expect(403);
+      await other("vpn/profile", { id }).expect(410);
+      await user("sessions/" + id + "/type", { text: "x" }).expect(403);
+      await other("sessions/" + id + "/type", { text: "x".repeat(201) }).expect(
+        400,
+      );
+      const granted = await grant();
+      const port = first.external.port;
+      await disconnected(await view(port), () =>
+        other("vnc/ip/" + granted, null, "delete").expect(200),
+      );
+      await grant();
+      await disconnected(await view(port), () =>
+        other("session", { id, action: "stop" }).expect(200),
+      );
+      await assert.rejects(once(connect(port, "127.0.0.1"), "connect"), {
+        code: "ECONNREFUSED",
+      });
+      await other("session", { id, action: "restart" }).expect(200);
+      const next = await details();
+      assert.notEqual(next.password, first.password);
+      assert.notEqual(next.external.port, port);
+      assert.equal(next.external.ipAllowed, false);
+      await grant();
+      await disconnected(await view(next.external.port), async () => {
+        await query("update subscriptions set expires=now() where uid=2");
+        await sweep();
+      });
+      await assert.rejects(
+        once(connect(next.external.port, "127.0.0.1"), "connect"),
+        { code: "ECONNREFUSED" },
+      );
+      await query(
+        "update subscriptions set expires=now()+interval '1 day' where uid=2",
+      );
+      await other("session", { id, action: "restart" }).expect(200);
+      const last = await details();
+      await grant();
+      await disconnected(await view(last.external.port), () =>
+        admin("users", { id: 2, suspended: true }).expect(200),
+      );
+      await assert.rejects(
+        once(connect(last.external.port, "127.0.0.1"), "connect"),
+        { code: "ECONNREFUSED" },
+      );
     },
   );
 });
@@ -1195,4 +1334,55 @@ test("dry-run prints isolated bridge and ordered filters without privileges", ()
     );
   assert.match(rules, /-I DOCKER-USER 1 -i zeta-game -j ZETA-GAME/);
   assert.match(rules, /-I INPUT 1 -i zeta-game -j DROP/);
+});
+import { paused, decide, backoff, afkSchema } from "./src/afk.js";
+import { workerAllows as permits } from "./src/docker-command.js";
+test("agent exec is exact, pause crosses midnight, revive and retry ceilings", () => {
+  const args = [
+    "exec",
+    "-i",
+    "zeta-" + randomUUID(),
+    "socat",
+    "-",
+    "TCP:127.0.0.1:5901",
+  ];
+  assert(permits(args));
+  for (const bad of [
+    [...args, "extra"],
+    [...args.slice(0, -1), "TCP:127.0.0.1:5902"],
+    ["exec", "-it", ...args.slice(2)],
+  ])
+    assert(!permits(bad));
+  const p = { start_time: "23:45", minutes: 45, zone: "Asia/Jakarta" };
+  assert(paused(p, new Date("2026-12-14T17:29Z")));
+  assert(!paused(p, new Date("2026-12-14T17:30Z")));
+  const c = afkSchema.parse({ mode: "relog", attempts: 1, limit: 1 }),
+    a = {},
+    b = {},
+    now = Date.now();
+  assert.equal(decide(c, a, { signal: "revive" }, now), "revive");
+  assert.equal(decide(c, a, { signal: "revive" }, now + 5000), "attention");
+  assert.equal(decide(c, b, { signal: "disconnect" }, now), "relog");
+  assert.equal(decide(c, b, { signal: "disconnect" }, now + 5000), "wait");
+  assert.equal(
+    decide(c, b, { signal: "disconnect" }, now + 11000),
+    "attention",
+  );
+  assert.equal(backoff(8), 300000);
+  assert.throws(() => afkSchema.parse({ mode: "kill", sequence: "exec" }));
+});
+test("only loopback proxy may provide a forwarded IP", () => {
+  const live = app.get("trust proxy");
+  try {
+    app.set("trust proxy", "loopback");
+    const req = Object.create(app.request);
+    req.app = app;
+    req.headers = { "x-forwarded-for": "198.51.100.17" };
+    req.socket = { remoteAddress: "192.0.2.2" };
+    assert.equal(req.ip, "192.0.2.2");
+    req.socket.remoteAddress = "127.0.0.1";
+    assert.equal(req.ip, "198.51.100.17");
+  } finally {
+    app.set("trust proxy", live);
+  }
 });
