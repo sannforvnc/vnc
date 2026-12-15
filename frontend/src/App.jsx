@@ -1,3 +1,4 @@
+import { Catalog, Fleet } from "./Products";
 import CloudPanel from "./Cloud";
 import { GhostBanner } from "./Safety";
 import Appearance from "./Appearance";
@@ -381,6 +382,7 @@ const routes = {
   "audit-logs": ["Audit", Receipt],
   backups: ["Cadangan", Server],
   cloud: ["VPS Cloud", Cloud],
+  "my-vps": ["VPS Saya", Cloud],
 };
 export default function App({ admin = false }) {
   const [plans, setPlans] = useState(),
@@ -388,7 +390,7 @@ export default function App({ admin = false }) {
     [msg, tell] = useState(""),
     [open, toggle] = useState(false),
     [busy, wait] = useState(false);
-  const home = !path && !admin,
+  const home = ["", "vps", "status", "j2me"].includes(path) && !admin,
     auth = path === "login" || path === "register" || (!path && admin);
   async function load() {
     try {
@@ -459,7 +461,7 @@ export default function App({ admin = false }) {
             "backups",
             "cloud",
           ]
-        : Object.keys(routes).slice(0, 10);
+        : [...Object.keys(routes).slice(0, 10), "my-vps"];
   return (
     <div data-theme={data?.account.theme}>
       {busy && <div className="progress" />}
@@ -469,7 +471,11 @@ export default function App({ admin = false }) {
         </button>
       )}
       {home ? (
-        <Home plans={plans} />
+        path === "j2me" ? (
+          <Home plans={plans} />
+        ) : (
+          <Catalog {...{ path, api, run, tell, Logo }} />
+        )
       ) : auth ? (
         <Auth admin={admin} run={run} />
       ) : !data ? (
@@ -601,6 +607,7 @@ function Content({
         ["Sesi aktif", (s?.used ?? 0) + " / " + (s?.quota || 0)],
       ];
   if (!allowed) return <p>Hak akses tidak tersedia.</p>;
+  if (!admin && k === "my-vps") return <Fleet {...{ api, run, tell }} />;
   if (admin && k === "cloud") return <CloudPanel {...{ api, run, tell }} />;
   if (player)
     return (

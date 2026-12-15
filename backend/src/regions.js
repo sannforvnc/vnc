@@ -65,6 +65,7 @@ export function upgradeWorkers(server) {
       if (!socket.alive) socket.terminate();
       else {
         socket.alive = false;
+        socket.tick = Date.now();
         socket.ping();
       }
     }
@@ -133,6 +134,7 @@ function attach(id, socket, ip) {
   peers.set(id, peer);
   socket.alive = true;
   socket.on("pong", () => {
+    if (socket.tick) peer.lag = Date.now() - socket.tick;
     socket.alive = true;
   });
   socket.on("error", () => socket.terminate());
@@ -156,7 +158,12 @@ function attach(id, socket, ip) {
           ? data
           : null;
       peer.lastStatus = Date.now();
-      peer.health = { free: ref, restricted: msg[3] === true };
+      peer.health = {
+        ...msg[4],
+        lag: peer.lag,
+        free: ref,
+        restricted: msg[3] === true,
+      };
       if (location !== recordedLocation) {
         recordedLocation = location;
         await query(

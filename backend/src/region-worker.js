@@ -1,3 +1,4 @@
+import { vitals } from "./vitals.js";
 import { networkReady } from "./egress.js";
 import { spawn } from "node:child_process";
 import { freemem } from "node:os";
@@ -73,6 +74,7 @@ function connect() {
       freemem(),
       location,
       process.env.GAME_NETWORK === "restricted",
+      vitals(),
     ]);
   const timer = setInterval(state, 10000);
   let alive = Date.now();

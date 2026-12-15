@@ -1,3 +1,4 @@
+import { Fleet } from "./Products";
 import Pricing from "./Pricing";
 import React, { useEffect, useState } from "react";
 export default function Cloud({ api, run, tell }) {
@@ -11,6 +12,7 @@ export default function Cloud({ api, run, tell }) {
   }, []);
   return (
     <section className="cloud stack">
+      <Fleet admin {...{ api, run, tell }} />
       <Pricing {...{ api, run, tell }} />
       <h2>Provider VPS</h2>
       <form

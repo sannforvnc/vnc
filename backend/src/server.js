@@ -1,3 +1,4 @@
+import { sample } from "./catalog.js";
 import { startVps } from "./vps/worker.js";
 import cookies from "cookie-parser";
 import { app, origin, identity } from "./app.js";
@@ -25,6 +26,10 @@ upgrade(server, async (req) => {
 setInterval(() => sweep().catch(console.error), 10000);
 startPaymentPolling();
 startVps();
+setInterval(
+  () => sample().catch((e) => console.error("Sampel region", e.code)),
+  60000,
+);
 setInterval(async () => {
   try {
     await query("delete from tokens where expires<now()");

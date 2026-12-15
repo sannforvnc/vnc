@@ -256,9 +256,33 @@ export default function SessionBuilder({ data, request, reload }) {
 }
 
 export function RegionField({ regions = [] }) {
+  const [best, set] = useState();
+  React.useEffect(() => {
+    fetch("/api/status")
+      .then((r) => r.json())
+      .then((d) =>
+        set(
+          d.regions.find(
+            (r) =>
+              r.score >= 0 && (!r.id || regions.some((x) => x.id === r.id)),
+          ),
+        ),
+      )
+      .catch(() => {});
+  }, []);
   return (
     <label>
       Region VPS
+      {best && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.currentTarget.form.elements.region.value = best.id;
+          }}
+        >
+          Pilih otomatis · {best.name}
+        </button>
+      )}
       <select name="region">
         <option value="">Server utama</option>
         {regions

@@ -1,0 +1,171 @@
+.store {
+  width: min(1110px, 92%);
+  margin: auto;
+  padding: 1rem 0 4rem;
+}
+.storeNav {
+  gap: 1rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 1rem;
+}
+.storeNav .logo {
+  margin-right: auto;
+}
+.storeNav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.store .intro {
+  position: relative;
+  isolation: isolate;
+  padding: clamp(36px, 6vw, 78px) 0;
+  overflow: clip;
+}
+.intro:before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(ellipse at 75% 50%, #467bff29, transparent 60%);
+}
+.store h1 {
+  font-size: clamp(34px, 6vw, 72px);
+  letter-spacing: -0.055em;
+  line-height: 1.1;
+  margin: 18px 0;
+}
+.store p,
+.shelf p {
+  color: var(--muted);
+  line-height: 1.75;
+  max-width: 72ch;
+}
+.shelf {
+  margin: 32px 0;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 16px;
+}
+.tiles article,
+.product,
+.summaryBox,
+.store details,
+.shelf details {
+  background: var(--glass);
+  padding: clamp(16px, 2vw, 26px);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  min-width: 0;
+}
+.product {
+  display: block;
+  color: inherit;
+}
+.productArt {
+  display: block;
+  width: 100%;
+  height: clamp(150px, 17vw, 215px);
+  border-radius: 16px;
+  background: linear-gradient(132deg, #2965fe30, #b976fd25);
+  color: #609cfb;
+}
+.product + .product .productArt {
+  background: linear-gradient(150deg, #3485fc23, #1ce4ac23);
+}
+.store h2,
+.shelf h2,
+.shelf h3 {
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  margin: 12px 0;
+  font-size: clamp(19px, 2vw, 26px);
+}
+.store small,
+.shelf small {
+  color: var(--accent);
+  font-weight: 700;
+}
+.store svg:not(.productArt),
+.shelf svg {
+  display: inline-block;
+  vertical-align: middle;
+}
+.store details {
+  margin: 14px 0;
+}
+.shelf button,
+.shelf input:not([type="checkbox"]),
+.store summary,
+.shelf summary {
+  min-height: 44px;
+  margin: 3px;
+}
+.shelf form {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.shelf progress {
+  width: 100%;
+  height: 9px;
+  accent-color: var(--accent);
+}
+.summaryBox {
+  position: sticky;
+  top: 4px;
+  z-index: 2;
+  background: var(--glass-thick, var(--glass));
+}
+.store .between,
+.shelf .between {
+  flex-wrap: wrap;
+}
+.store footer {
+  margin: 36px 0;
+}
+.shelf input {
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 600px) {
+  .storeNav {
+    gap: 10px;
+    font-size: 14px;
+  }
+  .storeNav .logo {
+    width: 100%;
+  }
+  .duo {
+    grid-template-columns: 1fr;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-economy="true"]) .product:hover {
+    transform: translateY(-3px);
+  }
+  :root:not([data-economy="true"]) .intro:before {
+    animation: glide 11s ease-in-out infinite alternate;
+  }
+  :root:not([data-economy="true"]) .store {
+    animation: appear 0.3s ease-out;
+  }
+}
+@keyframes glide {
+  to {
+    transform: translateX(-25%);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
