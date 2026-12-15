@@ -22,7 +22,7 @@ export function vps(customer) {
   customer.get("/vps", async ({ uid }, res) =>
     res.json(
       await query(
-        `select o.id,o.status,o.source,o.created,o.price,o.invoice,p.name,p.price current_price,p.unit,p.active renewable,r.name location,m.name os,i.status state,host(i.ip) ip,i.username,i.ready,i.expires,i.password is not null has_password,i.revealed is not null revealed from vps_orders o join vps_instances i using(id) join vps_plans p on p.id=o.plan join vps_regions r on r.account=o.account and r.code=o.region join vps_images m on m.account=o.account and m.region=o.region and m.image=o.image where o.uid=$1 order by o.created desc limit 100`,
+        `select o.id,o.status,o.source,o.created,o.price,o.invoice,p.name,p.price current_price,p.unit,p.active renewable,r.name location,m.name os,i.status state,host(i.ip) ip,i.username,i.ssh_checked,i.ssh_reachable,i.ready,i.expires,i.password is not null has_password,i.revealed is not null revealed from vps_orders o join vps_instances i using(id) join vps_plans p on p.id=o.plan join vps_regions r on r.account=o.account and r.code=o.region join vps_images m on m.account=o.account and m.region=o.region and m.image=o.image where o.uid=$1 order by o.created desc limit 100`,
         [uid],
       ),
     ),

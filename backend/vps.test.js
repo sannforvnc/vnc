@@ -185,6 +185,16 @@ test("VPS transactions and HTTP provider", async (t) => {
   );
   await tick(make);
   assert.equal((await query("select * from vps_orphans")).length, 1);
+  await query("update jobs set due=now() where kind='warranty'");
+  await tick(make, async () => false);
+  assert.equal(
+    (await query("select ssh_reachable from vps_instances"))[0].ssh_reachable,
+    false,
+  );
+  assert.equal(
+    (await query("select status from vps_orders"))[0].status,
+    "active",
+  );
   servers[0].status = "ERROR";
   await query("update jobs set due=now() where kind='warranty'");
   await tick(make);

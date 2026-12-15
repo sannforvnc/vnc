@@ -1,10 +1,11 @@
+import { activation } from "./activation.js";
 import { query, tx, check } from "../db.js";
 import { account, provider, sync } from "./accounts.js";
 import { event, refund, job } from "./orders.js";
 import { unseal } from "./crypto.js";
 import { isIP } from "node:net";
-const inspect = `select o.*,i.ready,i.tag,i.password,i.submitted,i.remote_id,i.ssh_key_id,i.firewall_id,i.status state,r.network from vps_orders o join vps_instances i using(id) join vps_regions r on o.account=r.account and o.region=r.code where o.id=$1`;
-async function step(j, make) {
+const inspect = `select o.*,host(i.ip) address,i.ssh_reachable,i.ready,i.tag,i.password,i.submitted,i.remote_id,i.ssh_key_id,i.firewall_id,i.status state,r.network from vps_orders o join vps_instances i using(id) join vps_regions r on o.account=r.account and o.region=r.code where o.id=$1`;
+async function step(j, make, probe) {
   const id = j.target;
   if (["sync", "reconcile"].includes(j.kind)) {
     const a = await account(id),
@@ -16,7 +17,7 @@ async function step(j, make) {
           const tag = s.tags.find((t) => t.startsWith("zeta-"));
           if (tag)
             await query(
-              `insert into vps_orphans(account,region,remote_id,tag) select $1,$2,$3,$4 where not exists(select 1 from vps_instances where provider_account=$1 and (remote_id=$3 or (tag=$4 and submitted is not null and remote_id is null and status='building'))) on conflict(account,region,remote_id) do update set seen=now()`,
+              `insert into vps_orphans(account,region,remote_id,tag) select $1,$2,$3,$4 where not exists(select 1 from vps_instances where provider_account=$1 and (remote_id=$3 or (tag=$4 and submitted is not null and remote_id is null and status='building' and exists(select 1 from vps_orders o where o.id=vps_instances.id and o.status='paid')))) on conflict(account,region,remote_id) do update set seen=now()`,
               [a.id, r, s.id, tag],
             );
         }
@@ -29,7 +30,12 @@ async function step(j, make) {
     p = make(a),
     r = o.region;
   if (j.kind === "warranty") {
-    if (o.status !== "active" || o.state !== "active") return;
+    if (
+      o.status !== "active" ||
+      o.state !== "active" ||
+      Date.now() - o.ready.getTime() > 600000
+    )
+      return;
     const state = await p.getServer(o.remote_id, r);
     if (["deleted", "error"].includes(state.status)) {
       await tx(async (q) => {
@@ -44,6 +50,20 @@ async function step(j, make) {
       });
       return;
     }
+    const reached = await probe(o, state);
+    await tx(async (q) => {
+      const changed = await q(
+        "update vps_instances set ssh_reachable=$2,ssh_checked=now() where id=$1 and status='active' returning id",
+        [id, reached],
+      );
+      if (changed.length && reached === false && o.ssh_reachable !== false) {
+        await event(q, id, "SSH belum terjangkau");
+        await q(
+          "insert into notifications(uid,message) values($1,'SSH belum terjangkau. Buka VPS Saya untuk melaporkan kendala aktivasi.')",
+          [o.uid],
+        );
+      }
+    });
     if (Date.now() - o.ready.getTime() < 600000) return 60;
     return;
   }
@@ -55,6 +75,14 @@ async function step(j, make) {
     }
     if (!o.submitted) {
       if ((await query("select paused from vps_policy"))[0].paused) return 20;
+      const [customer] = await query(
+        "select suspended,vps_verified from users where id=$1",
+        [o.uid],
+      );
+      if (!customer || customer.suspended || !customer.vps_verified) {
+        await failOrder(id);
+        return;
+      }
       check(a.status === "active" && a.regions.includes(r) && o.network);
     }
 
@@ -116,6 +144,17 @@ async function step(j, make) {
     return;
   }
   if (j.kind === "delete") {
+    if (o.submitted && !o.remote_id) {
+      const matches = await p.listByTag(r, o.tag);
+      if (matches.length) {
+        await event(
+          query,
+          id,
+          "Hasil aktivasi tidak pasti. Periksa anomali provider.",
+        );
+        return 1800;
+      }
+    }
     if (o.remote_id) await remove(() => p.delete(o.remote_id, r));
     if (o.firewall_id) await remove(() => p.removeFirewall(o.firewall_id, r));
     if (o.ssh_key_id) await remove(() => p.removeKey(o.ssh_key_id, r));
@@ -169,14 +208,14 @@ const failOrder = (id) =>
     await refund(q, id);
     await job(q, "delete", id);
   });
-export async function tick(make = provider) {
+export async function tick(make = provider, probe = activation) {
   const [j] = await query(
     `update jobs set due=now()+interval '15 minutes',attempts=attempts+1 where id=(select id from jobs where due<=now() order by due limit 1 for update skip locked) returning *`,
   );
   if (!j) return false;
   let delay;
   try {
-    delay = await step(j, make);
+    delay = await step(j, make, probe);
   } catch {
     if (j.kind === "create" && Date.now() - j.created.getTime() > 600000)
       await failOrder(j.target);

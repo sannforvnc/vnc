@@ -6,7 +6,7 @@ export function safety(admin, customer) {
   admin.get("/cloud/ops", async (req, res) =>
     res.json({
       orders: await query(
-        `select o.id,o.source,o.status,o.uid,o.price,o.region,o.reason,o.created,i.status state,host(i.ip) ip from vps_orders o join vps_instances i using(id) order by created desc limit 200`,
+        `select o.id,o.source,o.status,o.uid,o.price,o.region,o.reason,o.created,i.status state,i.ssh_checked,i.ssh_reachable,host(i.ip) ip from vps_orders o join vps_instances i using(id) order by created desc limit 200`,
       ),
       orphans: await query(
         "select * from vps_orphans order by seen desc limit 100",
@@ -84,7 +84,11 @@ export function safety(admin, customer) {
         id,
         o.covered ? "Gangguan aktivasi" : "Bantuan login",
       ]);
-      if (o.covered) await job(q, "warranty", id);
+      if (o.covered)
+        await q(
+          "insert into jobs(kind,target) values('warranty',$1) on conflict(kind,target) do update set due=now() where jobs.due<now()+interval '2 minutes'",
+          [id],
+        );
     });
     res.json({ ok: true });
   });

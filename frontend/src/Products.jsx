@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { Cloud, Gamepad2, Activity, ArrowUpRight, MapPin } from "lucide-react";
+import { Cloud, Activity, ArrowUpRight, MapPin } from "lucide-react";
 import "./products.css";
 const money = (n) => "Rp" + n.toLocaleString("id-ID"),
   period = { day: "hari", week: "minggu", month: "30 hari" };
@@ -566,6 +566,17 @@ export function Fleet({ admin = false, api, run, tell }) {
                 <br />
                 {id}
               </p>
+              {o.ssh_checked && (
+                <p>
+                  Pemeriksaan aktivasi:{" "}
+                  {o.ssh_reachable == null
+                    ? "Belum terkonfirmasi"
+                    : o.ssh_reachable
+                      ? "Port SSH terjangkau"
+                      : "SSH belum terjangkau"}{" "}
+                  · {new Date(o.ssh_checked).toLocaleTimeString("id-ID")}
+                </p>
+              )}
               {o.expires && (
                 <p>Hingga {new Date(o.expires).toLocaleString("id-ID")}</p>
               )}
