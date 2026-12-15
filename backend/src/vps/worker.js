@@ -3,7 +3,7 @@ import { account, provider, sync } from "./accounts.js";
 import { event, refund, job } from "./orders.js";
 import { unseal } from "./crypto.js";
 import { isIP } from "node:net";
-const inspect = `select o.*,i.tag,i.password,i.submitted,i.remote_id,i.ssh_key_id,i.firewall_id,i.status state,r.network from vps_orders o join vps_instances i using(id) join vps_regions r on o.account=r.account and o.region=r.code where o.id=$1`;
+const inspect = `select o.*,i.ready,i.tag,i.password,i.submitted,i.remote_id,i.ssh_key_id,i.firewall_id,i.status state,r.network from vps_orders o join vps_instances i using(id) join vps_regions r on o.account=r.account and o.region=r.code where o.id=$1`;
 async function step(j, make) {
   const id = j.target;
   if (["sync", "reconcile"].includes(j.kind)) {
@@ -28,6 +28,25 @@ async function step(j, make) {
   const a = await account(o.account),
     p = make(a),
     r = o.region;
+  if (j.kind === "warranty") {
+    if (o.status !== "active" || o.state !== "active") return;
+    const state = await p.getServer(o.remote_id, r);
+    if (["deleted", "error"].includes(state.status)) {
+      await tx(async (q) => {
+        const rows = await q(
+          "update vps_orders set status='warranty' where id=$1 and status='active' returning id",
+          [id],
+        );
+        if (rows.length) {
+          await refund(q, id);
+          await job(q, "delete", id);
+        }
+      });
+      return;
+    }
+    if (Date.now() - o.ready.getTime() < 600000) return 60;
+    return;
+  }
   if (j.kind === "create") {
     if (!["paid", "provisioning"].includes(o.status)) return;
     if (!o.submitted) {
@@ -87,6 +106,7 @@ async function step(j, make) {
       );
       await q("update vps_orders set status='active' where id=$1", [id]);
       await event(q, id, "VPS aktif");
+      await job(q, "warranty", id);
       await q(
         "insert into notifications(uid,message) values($1,'VPS siap. Buka VPS Saya untuk melihat akses.')",
         [o.uid],
@@ -177,6 +197,12 @@ export function startVps() {
         );
         await query(
           `insert into jobs(kind,target) select 'delete',id::text from vps_instances where expires<now()-interval '1 day' and status<>'deleted' on conflict do nothing`,
+        );
+        await query(
+          `update vps_orders o set status='cancelled' from invoices i where o.invoice=i.id and o.status='pending' and (i.status='FAILED' or (i.status='EXPIRED' and i.payment_poll_verified_at>i.expires+interval '10 minutes'))`,
+        );
+        await query(
+          `insert into notifications(uid,message) select o.uid,'VPS segera berakhir. Cadangkan data sebelum dihapus setelah tenggang 24 jam.' from vps_orders o join vps_instances i using(id) where i.expires between now() and now()+interval '1 day' and o.status='active' and not exists(select 1 from notifications n where n.uid=o.uid and n.message like 'VPS segera berakhir%' and n.created>now()-interval '1 day')`,
         );
         scheduled = Date.now() + 60000;
       }

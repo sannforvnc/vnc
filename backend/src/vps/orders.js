@@ -26,7 +26,15 @@ export const job = (q, kind, target) =>
     kind,
     target,
   ]);
-export async function paid(q, id) {
+export async function paid(q, id, approved = false) {
+  if (!approved) {
+    const review = await q(
+      `update vps_orders o set status='review' from vps_plans p,vps_policy l where o.id=$1 and o.status='pending' and o.source<>'admin_grant' and p.id=o.plan and p.ram_mb>=16384 and l.review and not exists(select 1 from vps_orders prev join vps_plans pp on prev.plan=pp.id where prev.uid=o.uid and pp.ram_mb>=16384 and prev.status='active') returning o.id`,
+      [id],
+    );
+    if (review.length) return event(q, id, "Menunggu tinjauan");
+  }
+
   const [o] = await q(
     "update vps_orders set status='paid' where id=$1 and status in ('pending','review') returning *",
     [id],
@@ -86,6 +94,18 @@ export async function checkout(uid, input, grant, make = provider) {
       return { id: prior.id, invoice: prior.invoice };
     }
     check(!policy.paused, "Penjualan VPS dijeda", 409);
+    const [counts] = await q(
+      `select count(*) filter(where uid=$1 and status not in ('refunded','deleted','cancelled'))::int n,count(*) filter(where aid=$2 and created>=current_date)::int gratis from vps_orders`,
+      [uid, grant?.aid],
+    );
+    check(counts.n < policy.per_user, "Batas VPS akun tercapai", 409);
+    if (grant) {
+      check(counts.gratis < policy.grants, "Batas gratis harian tercapai", 409);
+      await q("insert into audit_logs(aid,action) values($1,$2)", [
+        grant.aid,
+        `VPS gratis ${b.requestId} untuk #${uid}: ${grant.reason}`,
+      ]);
+    }
     const choices = await q(
       offers +
         ` and p.id=$1 and p.price=$2 and r.code=$3 and i.image=$4 order by -ln(greatest(random(),0.000001))/a.weight`,

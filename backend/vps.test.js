@@ -160,10 +160,34 @@ test("VPS transactions and HTTP provider", async (t) => {
     "active",
   );
   servers.push({ id: "orphan", tags: ["zeta-order-untracked"] });
-  await query("insert into jobs(kind,target) values('reconcile','1')");
+  await query(
+    "update jobs set due=now()+interval '2 hours';insert into jobs(kind,target) values('reconcile','1')",
+  );
   await tick(make);
   assert.equal((await query("select * from vps_orphans")).length, 1);
-  await query("update vps_orders set status='warranty'");
+  servers[0].status = "ERROR";
+  await query("update jobs set due=now() where kind='warranty'");
+  await tick(make);
+  assert.equal(
+    (await query("select status from vps_orders"))[0].status,
+    "refunded",
+  );
   await Promise.all([1, 2].map(() => tx((q) => refund(q, b.requestId))));
   assert.equal((await query("select balance from users"))[0].balance, "6000");
+  await query("insert into admins(email,hash) values('a','x')");
+  await checkout(
+    1,
+    { ...b, requestId: randomUUID() },
+    { aid: 1, days: 1, reason: "demo" },
+    make,
+  );
+  assert.equal(
+    (await query("select count(*) n from audit_logs where aid=1"))[0].n,
+    "1",
+  );
+  assert.equal((await query("select balance from users"))[0].balance, "6000");
+  assert(
+    +(await query("select cost from vps_orders where source='admin_grant'"))[0]
+      .cost > 0,
+  );
 });

@@ -63,7 +63,11 @@ export function vps(customer) {
         if (kind === "delete") check(body.confirm === id);
         else if (!admin) check(!s.expires || s.expires > new Date());
         check(
-          !(await q("select 1 from jobs where target=$1", [id])).length,
+          !(
+            await q("select 1 from jobs where target=$1 and kind<>'warranty'", [
+              id,
+            ])
+          ).length,
           "Aksi masih berjalan",
           409,
         );

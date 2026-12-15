@@ -1,3 +1,4 @@
+import { safety } from "./vps/safety.js";
 import { pricing } from "./vps/pricing.js";
 import { vps } from "./vps/routes.js";
 import { accounts } from "./vps/accounts.js";
@@ -552,6 +553,7 @@ admin.use((req, res, next) => {
 });
 accounts(admin);
 pricing(admin);
+safety(admin, customer);
 admin.post(
   "/cloud/action",
   rateLimit({ limit: 10, windowMs: 60000 }),
