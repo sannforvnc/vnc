@@ -195,3 +195,57 @@ export async function checkout(uid, input, grant, make = provider) {
     return { id, invoice, issue: !!invoice, price };
   });
 }
+export async function renew(uid, input) {
+  const { id, requestId, price, unit } = z
+    .object({
+      id: z.uuid(),
+      requestId: z.uuid(),
+      price: positive,
+      unit: z.enum(["day", "week", "month"]),
+    })
+    .parse(input);
+  return tx(async (q) => {
+    const [policy] = await q("select * from vps_policy for update");
+    const [old] = await q("select * from wallet_entries where id=$1", [
+      requestId,
+    ]);
+    if (old) {
+      check(
+        old.uid === uid &&
+          old.kind === "renew" &&
+          old.vps_order === id &&
+          +old.amount === -price,
+      );
+      return { ok: true };
+    }
+    const [a] = await q(
+      `select p.price,p.unit,m.cost,m.period,m.override_reason,p.name from vps_orders o join vps_instances i using(id) join vps_plans p on p.id=o.plan join vps_plan_provider_map m on m.plan=p.id and m.account=o.account and m.slug=o.slug join provider_accounts a on a.id=o.account join users u on u.id=o.uid where o.id=$1 and o.uid=$2 and not u.suspended and p.active and a.status='active' and o.status='active' and i.status in ('active','stopped') and i.expires>now() and i.ready<now()-interval '10 minutes' and not exists(select from jobs where target=o.id::text and kind='delete') for update of i,o`,
+      [id, uid],
+    );
+    check(
+      a && !policy.paused && a.price === price && a.unit === unit,
+      "Perpanjangan tidak tersedia atau harga berubah",
+      409,
+    );
+    const fx = await fxRate(q);
+    check(
+      fx && (quote(a, fx, policy.margin).ok || a.override_reason),
+      "Harga sedang ditinjau",
+      409,
+    );
+    await move(q, {
+      uid,
+      requestId,
+      vpsOrder: id,
+      kind: "renew",
+      delta: -price,
+      note: a.name,
+    });
+    await q(
+      "update vps_instances set expires=expires+make_interval(days=>$2) where id=$1",
+      [id, { day: 1, week: 7, month: 30 }[unit]],
+    );
+    await event(q, id, "Diperpanjang dari saldo");
+    return { ok: true };
+  });
+}

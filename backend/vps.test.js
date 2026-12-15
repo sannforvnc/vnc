@@ -159,6 +159,26 @@ test("VPS transactions and HTTP provider", async (t) => {
     (await query("select status from vps_orders"))[0].status,
     "active",
   );
+  const { renew } = await import("./src/vps/orders.js");
+  const extra = {
+    id: b.requestId,
+    requestId: randomUUID(),
+    price: 5000,
+    unit: "day",
+  };
+  await assert.rejects(renew(1, extra));
+  await query(
+    "update users set balance=6000;update vps_instances set ready=now()-interval '11 minutes'",
+  );
+  const [before] = await query("select expires from vps_instances");
+  await Promise.all([renew(1, extra), renew(1, extra)]);
+  assert.equal(
+    (await query("select expires from vps_instances"))[0].expires -
+      before.expires,
+    86400000,
+  );
+  assert.equal((await query("select balance from users"))[0].balance, "1000");
+  await query("update vps_instances set ready=now()");
   servers.push({ id: "orphan", tags: ["zeta-order-untracked"] });
   await query(
     "update jobs set due=now()+interval '2 hours';insert into jobs(kind,target) values('reconcile','1')",
@@ -190,6 +210,48 @@ test("VPS transactions and HTTP provider", async (t) => {
     +(await query("select cost from vps_orders where source='admin_grant'"))[0]
       .cost > 0,
   );
+  const { issueInvoice, reconcile } = await import("./src/pay.js");
+  const qr = await checkout(
+    1,
+    { ...b, payment: "qris", requestId: randomUUID() },
+    null,
+    make,
+  );
+  const d = {
+    order_id: qr.invoice,
+    invoice_id: randomUUID(),
+    currency: "IDR",
+    amount: 5000,
+    payable_amount: 5010,
+    status: "PENDING",
+    expires_at: new Date(Date.now() + 600000).toISOString(),
+  };
+  await issueInvoice(qr.invoice, qr, async () => ({ data: d }));
+  const gateway = async () => ({
+    order_id: qr.invoice,
+    paid: true,
+    status: "PAID",
+    data: { ...d, status: "PAID" },
+    transaction: {
+      amount: 5010,
+      paid_at: new Date().toISOString(),
+      transaction_id: randomUUID(),
+    },
+  });
+  await assert.rejects(reconcile(qr.invoice, 2, gateway));
+  await Promise.all([
+    reconcile(qr.invoice, 1, gateway),
+    reconcile(qr.invoice, 1, gateway),
+  ]);
+  assert.equal(
+    (
+      await query("select * from jobs where kind='create' and target=$1", [
+        qr.id,
+      ])
+    ).length,
+    1,
+  );
+  assert.equal((await query("select balance from users"))[0].balance, "6000");
 });
 test("other cloud HTTP contracts and AWS SDK commands with synthetic credentials only", async (t) => {
   const { other } = await import("./src/vps/providers/other.js");

@@ -2,14 +2,19 @@ import { rateLimit } from "express-rate-limit";
 import argon2 from "argon2";
 import { z } from "zod";
 import { query, check, tx } from "../db.js";
-import { checkout, event, job } from "./orders.js";
+import { checkout, event, job, renew } from "./orders.js";
 import { issueInvoice } from "../pay.js";
 import { unseal } from "./crypto.js";
 const limit = () =>
   rateLimit({ windowMs: 60000, limit: 10, keyGenerator: (r) => String(r.uid) });
 export function vps(customer) {
+  customer.post("/vps/renew", limit(), async ({ uid, body }, res) =>
+    res.json(await renew(uid, body)),
+  );
   customer.post("/wallet/buy", limit(), async ({ uid, body }, res, next) => {
     if (body.kind !== "vps") return next();
+    if (body.payment === "qris")
+      check(process.env.GATEWAY_API_KEY, "QRIS belum tersedia", 503);
     const result = await checkout(uid, body);
     if (result.issue) await issueInvoice(result.invoice, result);
     res.json({ id: result.id, invoice: result.invoice });
@@ -17,7 +22,7 @@ export function vps(customer) {
   customer.get("/vps", async ({ uid }, res) =>
     res.json(
       await query(
-        `select o.id,o.status,o.source,o.created,o.price,o.invoice,p.name,r.name location,m.name os,i.status state,host(i.ip) ip,i.username,i.ready,i.expires,i.password is not null has_password,i.revealed is not null revealed from vps_orders o join vps_instances i using(id) join vps_plans p on p.id=o.plan join vps_regions r on r.account=o.account and r.code=o.region join vps_images m on m.account=o.account and m.region=o.region and m.image=o.image where o.uid=$1 order by o.created desc limit 100`,
+        `select o.id,o.status,o.source,o.created,o.price,o.invoice,p.name,p.price current_price,p.unit,p.active renewable,r.name location,m.name os,i.status state,host(i.ip) ip,i.username,i.ready,i.expires,i.password is not null has_password,i.revealed is not null revealed from vps_orders o join vps_instances i using(id) join vps_plans p on p.id=o.plan join vps_regions r on r.account=o.account and r.code=o.region join vps_images m on m.account=o.account and m.region=o.region and m.image=o.image where o.uid=$1 order by o.created desc limit 100`,
         [uid],
       ),
     ),
@@ -52,7 +57,7 @@ export function vps(customer) {
             .enum(
               admin
                 ? ["suspend", "delete"]
-                : ["start", "stop", "reboot", "delete"],
+                : ["start", "stop", "reboot", "delete", "ssh", "web", "rdp"],
             )
             .parse(body.action);
         const [s] = await q(

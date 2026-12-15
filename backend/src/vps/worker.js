@@ -49,14 +49,15 @@ async function step(j, make) {
   }
   if (j.kind === "create") {
     if (!["paid", "provisioning"].includes(o.status)) return;
-    if (!o.submitted) {
-      if ((await query("select paused from vps_policy"))[0].paused) return 20;
-      check(a.status === "active" && a.regions.includes(r) && o.network);
-    }
     if (Date.now() - j.created.getTime() > 600000) {
       await failOrder(id);
       return;
     }
+    if (!o.submitted) {
+      if ((await query("select paused from vps_policy"))[0].paused) return 20;
+      check(a.status === "active" && a.regions.includes(r) && o.network);
+    }
+
     if (!o.remote_id) {
       const matches = await p.listByTag(r, o.tag);
       check(matches.length <= 1);
@@ -132,6 +133,11 @@ async function step(j, make) {
     return;
   }
   if (!o.remote_id || o.status !== "active") return;
+  if (["ssh", "web", "rdp"].includes(j.kind) && o.state !== "suspended") {
+    await p.preset(o.firewall_id, r, j.kind);
+    await event(query, id, "Firewall: " + j.kind);
+    return;
+  }
   const action = {
     start: "powerOn",
     stop: "powerOff",

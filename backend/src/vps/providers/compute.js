@@ -121,6 +121,33 @@ export function compute(call, http) {
       }
       return id;
     },
+    async preset(id, r, mode) {
+      const path = `vpc/firewalls/${enc(id)}/rules`,
+        rules = await call(path, r);
+      const ports = mode === "web" ? [80, 443] : mode === "rdp" ? [3389] : [];
+      const managed = rules.filter(
+        (x) =>
+          x.direction === "ingress" &&
+          x.protocol === "tcp" &&
+          [80, 443, 3389].includes(+x.start_port) &&
+          +x.start_port === +x.end_port &&
+          x.action === "allow",
+      );
+      for (const rule of managed)
+        if (!ports.includes(+rule.start_port))
+          await call(path + "/" + enc(rule.id), r, "DELETE");
+      for (const port of ports)
+        if (!managed.some((x) => +x.start_port === port))
+          await call(path, r, "POST", {
+            region: r,
+            direction: "ingress",
+            protocol: "tcp",
+            start_port: port,
+            end_port: port,
+            action: "allow",
+            cidr: "0.0.0.0/0",
+          });
+    },
     async sshKey(r, name, public_key) {
       const keys = await call("sshkeys", r);
       const s =

@@ -468,6 +468,32 @@ const states = {
   warranty: "Pemeriksaan aktivasi",
   error: "Gangguan",
 };
+function Renew({ o, send }) {
+  const [requestId] = useState(() => crypto.randomUUID());
+  return (
+    <button
+      onClick={() => {
+        if (
+          confirm(
+            "Perpanjang dengan saldo " +
+              money(o.current_price) +
+              " / " +
+              period[o.unit] +
+              "?",
+          )
+        )
+          send("vps/renew", {
+            id: o.id,
+            price: o.current_price,
+            unit: o.unit,
+            requestId,
+          });
+      }}
+    >
+      Perpanjang · {money(o.current_price)} / {period[o.unit]}
+    </button>
+  );
+}
 export function Fleet({ admin = false, api, run, tell }) {
   const [v, load, err] = useData(api, admin ? "cloud/ops" : "vps", 15000),
     [search, find] = useState(""),
@@ -558,6 +584,39 @@ export function Fleet({ admin = false, api, run, tell }) {
               )}
               {o.status === "active" && (
                 <>
+                  {!admin && ["active", "stopped"].includes(o.state) && (
+                    <>
+                      <details>
+                        <summary>Firewall</summary>
+                        {["ssh", "web", "rdp"].map((a) => (
+                          <button
+                            key={a}
+                            onClick={() => {
+                              if (
+                                confirm(
+                                  "Terapkan preset baru? Port di luar preset ini akan ditutup.",
+                                )
+                              )
+                                act(a);
+                            }}
+                          >
+                            {
+                              {
+                                ssh: "SSH saja",
+                                web: "SSH + Web",
+                                rdp: "SSH + RDP",
+                              }[a]
+                            }
+                          </button>
+                        ))}
+                      </details>
+                      {o.renewable &&
+                        Date.parse(o.expires) > Date.now() &&
+                        Date.parse(o.ready) < Date.now() - 600000 && (
+                          <Renew key={o.expires} o={o} send={send} />
+                        )}
+                    </>
+                  )}
                   {!admin &&
                     o.has_password &&
                     o.state !== "suspended" &&
