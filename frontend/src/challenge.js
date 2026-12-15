@@ -10,6 +10,7 @@ export async function challenge(route, body) {
       "forgot",
       "voucher",
       "vps/renew",
+      "account-order",
     ].includes(route)
   )
     return body;

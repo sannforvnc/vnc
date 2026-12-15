@@ -23,6 +23,7 @@ export async function move(
     delta,
     invoice = null,
     vpsOrder = null,
+    accountOrder = null,
     pid = null,
     aid = null,
     note,
@@ -34,7 +35,7 @@ export async function move(
   );
   check(user, "Saldo tidak cukup", 409);
   const [entry] = await q(
-    "insert into wallet_entries(id,uid,kind,amount,balance_after,invoice,pid,aid,note,vps_order) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *",
+    "insert into wallet_entries(id,uid,kind,amount,balance_after,invoice,pid,aid,note,vps_order,account_order) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning *",
     [
       requestId,
       uid,
@@ -46,6 +47,7 @@ export async function move(
       aid,
       note,
       vpsOrder,
+      accountOrder,
     ],
   );
   return entry;

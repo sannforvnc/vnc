@@ -1,3 +1,4 @@
+import { AccountCatalog, AccountOrders, AccountAdmin } from "./AccountSales";
 import { Factors, Forgot } from "./Factors";
 import { challenge } from "./challenge";
 import { Catalog, Fleet } from "./Products";
@@ -395,6 +396,8 @@ const routes = {
   backups: ["Cadangan", Server],
   cloud: ["VPS Cloud", Cloud],
   "my-vps": ["VPS Saya", Cloud],
+  "my-accounts": ["Akun Saya", Cloud],
+  "account-sales": ["Jual Akun Cloud", Cloud],
 };
 export default function App({ admin = false }) {
   const [plans, setPlans] = useState(),
@@ -402,7 +405,8 @@ export default function App({ admin = false }) {
     [msg, tell] = useState(""),
     [open, toggle] = useState(false),
     [busy, wait] = useState(false);
-  const home = ["", "vps", "status", "j2me"].includes(path) && !admin,
+  const home =
+      ["", "vps", "status", "j2me", "cloud-accounts"].includes(path) && !admin,
     auth = path === "login" || path === "register" || (!path && admin);
   async function load() {
     try {
@@ -472,8 +476,9 @@ export default function App({ admin = false }) {
             "audit-logs",
             "backups",
             "cloud",
+            "account-sales",
           ]
-        : [...Object.keys(routes).slice(0, 10), "my-vps"];
+        : [...Object.keys(routes).slice(0, 10), "my-vps", "my-accounts"];
   return (
     <div data-theme={data?.account.theme}>
       {busy && <div className="progress" />}
@@ -483,7 +488,17 @@ export default function App({ admin = false }) {
         </button>
       )}
       {home ? (
-        path === "j2me" ? (
+        path === "cloud-accounts" ? (
+          <main className="store">
+            <div className="storeNav between">
+              <Logo />
+              <a href="/">Beranda</a>
+              <a href="/my-accounts">Akun Saya</a>
+              <a href="/login">Masuk</a>
+            </div>
+            <AccountCatalog {...{ api, run, tell }} />
+          </main>
+        ) : path === "j2me" ? (
           <Home plans={plans} />
         ) : (
           <Catalog {...{ path, api, run, tell, Logo }} />
@@ -624,6 +639,10 @@ function Content({
         ["Sesi aktif", (s?.used ?? 0) + " / " + (s?.quota || 0)],
       ];
   if (!allowed) return <p>Hak akses tidak tersedia.</p>;
+  if (!admin && k === "my-accounts")
+    return <AccountOrders {...{ api, run, tell }} />;
+  if (admin && k === "account-sales")
+    return <AccountAdmin {...{ api, run, tell }} />;
   if (!admin && k === "my-vps") return <Fleet {...{ api, run, tell }} />;
   if (admin && k === "cloud") return <CloudPanel {...{ api, run, tell }} />;
   if (player)
@@ -1375,6 +1394,8 @@ function Content({
                       : entry.kind === "credit"
                         ? "Saldo dari admin"
                         : {
+                            account_purchase: "Pembelian akun cloud",
+                            account_refund: "Pengembalian akun cloud",
                             vps: "Pembelian VPS",
                             refund: "Pengembalian VPS",
                             renew: "Perpanjangan VPS",

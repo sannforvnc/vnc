@@ -7,7 +7,7 @@
     "start": "node --env-file-if-exists=.env backend/src/server.js",
     "db": "node --env-file-if-exists=.env backend/src/setup.js",
     "seed:starter": "node --env-file-if-exists=.env backend/src/seed-starter.js",
-    "test": "node --test backend/test.js backend/external-vnc.test.js backend/vps.test.js"
+    "test": "node --test backend/test.js backend/external-vnc.test.js backend/vps.test.js backend/account-sales.test.js"
   },
   "dependencies": {
     "@aws-sdk/client-lightsail": "^3.1190.0",

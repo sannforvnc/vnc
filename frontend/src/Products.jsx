@@ -195,6 +195,7 @@ export function Catalog({ path, Logo, ...props }) {
         <Logo />
         <a href="/j2me">Emulator</a>
         <a href="/vps">VPS Cloud</a>
+        <a href="/cloud-accounts">Akun Cloud</a>
         <a href="/status">Status</a>
         <a href="/login" className="btn primary">
           Masuk
@@ -252,6 +253,16 @@ export function Catalog({ path, Logo, ...props }) {
               </a>
             ))}
           </div>
+          <a className="product" href="/cloud-accounts">
+            <Cloud />
+            <h2>
+              Akun Cloud <ArrowUpRight />
+            </h2>
+            <p>
+              Pilih akun cloud dari stok admin dan bayar melalui QRIS atau
+              saldo.
+            </p>
+          </a>
           <Status {...props} />
           <h2>Mengapa ZetaVNC?</h2>
           <p>

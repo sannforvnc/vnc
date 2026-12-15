@@ -1,3 +1,5 @@
+import { accountSales, accountCatalog } from "./account-sales.js";
+import { issueInvoice } from "./pay.js";
 import { factors, reset, requireFactor } from "./factors.js";
 import { protect, edge, guardedLogin } from "./edge.js";
 import { catalog, waitlist } from "./catalog.js";
@@ -149,6 +151,7 @@ api.use(express.json({ limit: "48kb" }), (req, res, next) => {
   next();
 });
 catalog(api);
+accountCatalog(api);
 protect(api);
 reset(api, isAdmin);
 api.get("/packages", async (req, res) =>
@@ -300,6 +303,7 @@ const withDiagnosis = (row) => ({
 });
 const runsSql = `select i.*,(select name from emulator_regions where id=i.region_id) region_name,(select json_build_object('cpu',cpu,'ram',ram,'sampled',sampled) from resource_usage where instance=i.id order by sampled desc limit 1) usage,(select created from saves where instance=i.id) as backup,g.name,g.id game from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game`;
 const cloudAction = vps(customer);
+accountSales(api, customer, admin, issueInvoice);
 customer.post("/waitlist", waitlist);
 customer.get("/me", async ({ uid, account }, res) => {
   const [

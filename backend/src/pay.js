@@ -1,3 +1,4 @@
+import { settleAccount } from "./account-sales.js";
 import { paid } from "./vps/orders.js";
 import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 import { query, tx, grant, check } from "./db.js";
@@ -142,6 +143,8 @@ export async function reconcile(id, uid, send = gateway, event) {
         t.paid_at,
       ]);
       if (locked.kind === "topup") await settleTopup(q, locked);
+      else if (locked.kind === "cloud_account")
+        await settleAccount(q, locked.plan.order);
       else if (locked.kind === "vps") await paid(q, locked.plan.order);
       else await grant(q, i.uid, i.plan, t.paid_at);
     }

@@ -10,6 +10,7 @@ export const protectedRoutes = [
   "/forgot",
   "/voucher",
   "/vps/renew",
+  "/account-order",
 ];
 export async function verify(req, send = fetch) {
   check(!req.body?.website, "Formulir ditolak", 400);
