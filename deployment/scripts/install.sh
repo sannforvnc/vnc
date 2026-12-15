@@ -43,6 +43,7 @@ install -d -o zetavnc -g zetavnc -m700 storage/backups
 npm ci
 npm run build
 deployment/scripts/emulator.sh
+bash deployment/scripts/cloud-key.sh
 runuser -u zetavnc -- npm run db
 runuser -u zetavnc -- npm run seed:starter
 if ! runuser -u zetavnc -- psql -d zetavnc -Atc 'select 1 from admins limit 1' | grep -q 1; then

@@ -1,3 +1,4 @@
+import { challenge } from "./challenge";
 import { Catalog, Fleet } from "./Products";
 import CloudPanel from "./Cloud";
 import { GhostBanner } from "./Safety";
@@ -52,6 +53,7 @@ const path = location.pathname.slice(1),
   date = (d) => (d ? new Date(d).toLocaleString("id-ID") : "—"),
   form = (e) => Object.fromEntries(new FormData(e.currentTarget));
 export async function api(route, body) {
+  if (body) body = await challenge(route, body);
   const file = body instanceof FormData;
   const r = await fetch(
     "/api/" + route,
@@ -312,6 +314,7 @@ function Auth({ admin, run }) {
             });
           }}
         >
+          <input tabIndex={-1} hidden name="website" autoComplete="off" />
           {reg && (
             <label>
               Nama
@@ -1357,7 +1360,11 @@ function Content({
                       ? "Pembelian paket"
                       : entry.kind === "credit"
                         ? "Saldo dari admin"
-                        : "Top up QRIS"}
+                        : {
+                            vps: "Pembelian VPS",
+                            refund: "Pengembalian VPS",
+                            renew: "Perpanjangan VPS",
+                          }[entry.kind] || "Top up QRIS"}
                   </strong>
                   <p>
                     {entry.note} · {date(entry.created)} · {money(entry.amount)}{" "}
@@ -1411,6 +1418,9 @@ function Content({
     return (
       <article>
         <p>{a.email}</p>
+        <button onClick={() => act("logout-all", {}, () => go("login"))}>
+          Keluar dari semua perangkat
+        </button>
         <form onSubmit={submit((b) => act("profile", b))}>
           <label>
             Nama

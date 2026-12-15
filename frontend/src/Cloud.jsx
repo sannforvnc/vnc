@@ -1,3 +1,4 @@
+import Edge from "./Edge";
 import { Fleet } from "./Products";
 import Pricing from "./Pricing";
 import React, { useEffect, useState } from "react";
@@ -12,6 +13,7 @@ export default function Cloud({ api, run, tell }) {
   }, []);
   return (
     <section className="cloud stack">
+      <Edge {...{ api, run, tell }} />
       <Fleet admin {...{ api, run, tell }} />
       <Pricing {...{ api, run, tell }} />
       <h2>Provider VPS</h2>

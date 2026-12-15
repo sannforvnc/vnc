@@ -1,3 +1,4 @@
+import { protect, edge } from "./edge.js";
 import { catalog, waitlist } from "./catalog.js";
 import { safety } from "./vps/safety.js";
 import { pricing } from "./vps/pricing.js";
@@ -110,11 +111,17 @@ app.use(
   helmet({
     contentSecurityPolicy: {
       directives: {
+        "script-src": ["'self'", "https://challenges.cloudflare.com"],
+        "frame-src": ["https://challenges.cloudflare.com"],
         "img-src": ["'self'", "data:", "https://zeetasi.qzz.io"],
         "upgrade-insecure-requests": production ? [] : null,
       },
     },
   }),
+  (req, res, next) => {
+    res.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+    next();
+  },
   cookies(),
 );
 const api = express.Router();
@@ -141,6 +148,7 @@ api.use(express.json({ limit: "48kb" }), (req, res, next) => {
   next();
 });
 catalog(api);
+protect(api);
 api.get("/packages", async (req, res) =>
   res.json(await query("select * from packages where active order by price")),
 );
@@ -170,6 +178,14 @@ api.post(
         401,
       );
     }
+    await query("delete from tokens where token=$1", [
+      hash(req.cookies?.[admin ? "admin" : "customer"]),
+    ]);
+    if (!admin && req.path === "/login")
+      await query(
+        "insert into notifications(uid,message) values($1,'Login baru ke akun Anda. Jika bukan Anda, keluar dari semua perangkat.')",
+        [account.id],
+      );
     const token = randomBytes(32).toString("hex");
     await query(
       "insert into tokens(token,uid,aid,device) values($1,$2,$3,$4)",
@@ -198,6 +214,15 @@ api.use(async (req, res, next) => {
   Object.assign(req, await identity(req));
   req.uid = req.account.id;
   next();
+});
+api.post("/logout-all", async (req, res) => {
+  await query(
+    req.admin
+      ? "delete from tokens where aid=$1"
+      : "delete from tokens where uid=$1",
+    [req.uid],
+  );
+  res.json({ ok: true });
 });
 api.post("/logout", async (req, res) => {
   await query("delete from tokens where token=$1", [req.token]);
@@ -555,6 +580,7 @@ admin.use((req, res, next) => {
   next();
 });
 accounts(admin);
+edge(admin);
 pricing(admin);
 safety(admin, customer);
 admin.post(

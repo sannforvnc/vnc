@@ -76,6 +76,92 @@ test("isolated rental workflow", async (t) => {
     assert.equal((await admin("me")).body.packages.length, 6);
   });
   await t.test(
+    "Public catalog stays closed and region health exposes only public fields",
+    async () => {
+      const s = await request(app).get("/api/status").expect(200);
+      assert.deepEqual(
+        Object.keys(s.body.regions[0]).sort(),
+        [
+          "id",
+          "name",
+          "max",
+          "used",
+          "status",
+          "ram",
+          "ramUsed",
+          "disk",
+          "diskUsed",
+          "cpu",
+          "load",
+          "uptime",
+          "lag",
+          "score",
+        ].sort(),
+      );
+      assert.deepEqual(
+        (await request(app).get("/api/catalog").expect(200)).body,
+        { plans: [], options: [] },
+      );
+      await user("cloud/accounts", {}).expect(404);
+      await user("vps/password", { id: randomUUID() }).expect(403);
+      const token = randomUUID();
+      process.env.VPS_SECRET_KEY = randomBytes(32).toString("base64");
+      const account = {
+        label: "Fixtures",
+        provider: "civo",
+        password: pass,
+        token,
+        weight: 1,
+        max_instances: 2,
+        budget: 30,
+        regions: "LON1",
+        active: false,
+      };
+      await admin("cloud/accounts", { ...account, password: "invalid" }).expect(
+        403,
+      );
+      const response = await admin("cloud/accounts", account).expect(200);
+      assert(!response.text.includes(token));
+      const [row] = await query("select * from provider_accounts where id=$1", [
+        response.body.id,
+      ]);
+      assert(!JSON.stringify(row).includes(token));
+      assert.equal(row.mask, "****" + token.slice(-4));
+      for (let i = 0; i < 10; i++)
+        await user("vps/action", { id: randomUUID(), action: "stop" }).expect(
+          403,
+        );
+      await user("vps/action", { id: randomUUID(), action: "stop" }).expect(
+        429,
+      );
+    },
+  );
+  await t.test(
+    "Turnstile gates authentication and checkout before writes; binds hostname and action",
+    async () => {
+      const { verify, protectedRoutes } = await import("./src/edge.js");
+      process.env.TURNSTILE_SECRET_KEY = "test";
+      process.env.TURNSTILE_SITE_KEY = "test";
+      try {
+        for (const path of protectedRoutes)
+          await user(path.slice(1), {}).expect(403);
+        const req = {
+          path: "/login",
+          headers: { host: "customer.test" },
+          body: { challenge: "test" },
+        };
+        const send = (action) => async () =>
+          Response.json({ success: true, hostname: "customer.test", action });
+        await assert.rejects(verify(req, send("register")));
+        await verify(req, send("login"));
+        assert(!req.body.challenge);
+      } finally {
+        delete process.env.TURNSTILE_SECRET_KEY;
+        delete process.env.TURNSTILE_SITE_KEY;
+      }
+    },
+  );
+  await t.test(
     "operator restricted to support, game history and rollback",
     async () => {
       const operator = client("admin.test"),

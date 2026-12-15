@@ -1,0 +1,7 @@
+[Unit]
+Description=ZetaVNC Cloudflare IP sync
+After=network-online.target nginx.service postgresql.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/zetavnc/deployment/scripts/cloudflare.sh
+PrivateTmp=true
