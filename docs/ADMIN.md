@@ -53,7 +53,13 @@ Harga, nama, dan spesifikasi yang sudah diedit admin dipertahankan; satuan paket
 
 <!-- /coderabbit-ai-generated:v1 --> Civo tidak mengembalikan harga jual IDR atau durasi dalam daftar ukuran; ukuran lain memerlukan harga sebelum dijual.
 
-<!-- /coderabbit-ai-generated:v1 --> Untuk katalog otomatis, harga di bawah biaya tidak lagi diblokir oleh margin. Batas belanja global dan akun, kurs, kuota, dan tombol penghentian tetap berlaku; akun Civo baru dimulai dengan anggaran USD 0 dan penjualan tidak dibuka otomatis. Cadangan biaya memakai 744 jam per pesanan dan merupakan perkiraan. Harga murah dapat merugi; periksa tagihan provider. Matikan jeda hanya setelah uji aktivasi, penghapusan dan rekonsiliasi akun uji.
+<!-- /coderabbit-ai-generated:v1 --> Untuk katalog otomatis, harga di bawah biaya tidak lagi diblokir oleh margin. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5ba8f0cd3e7ef4571f00d47a3debb9da4a1663b453c17d75ebe0255202b8de6f -->
+
+Batas belanja global dan akun, kuota, serta tombol penghentian tetap berlaku; akun Civo baru dimulai dengan anggaran USD 0 dan penjualan tidak dibuka otomatis. Katalog otomatis tidak memerlukan kurs untuk transaksi: kurs digunakan untuk menghitung laba dan margin dalam rupiah. Paket yang diatur manual tetap mengikuti pemeriksaan kurs dan margin.
+
+<!-- /coderabbit-ai-generated:v1 --> Cadangan biaya memakai 744 jam per pesanan dan merupakan perkiraan. Harga murah dapat merugi; periksa tagihan provider. Matikan jeda hanya setelah uji aktivasi, penghapusan dan rekonsiliasi akun uji.
 
 <!-- /coderabbit-ai-generated:v1 -->
 4. Verifikasi kontak lewat kanal bantuan sebelum menandai akun terverifikasi. Batas awal tiga VPS. Pesanan pertama ≥16 GB dapat ditinjau sebelum pembuatan. **Buat VPS gratis** memilih penerima, paket, lokasi, OS, jenis akses, alasan dan durasi (kosong = tanpa batas). Kuota dan anggaran tetap terpakai. Cabut dengan Hapus. Hentikan semua provisioning memblokir penjualan dan pembuatan baru, tidak membatalkan permintaan yang sudah dikirim.

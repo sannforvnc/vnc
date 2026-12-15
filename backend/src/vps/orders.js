@@ -232,8 +232,8 @@ export async function renew(uid, input) {
     );
     const fx = await fxRate(q);
     check(
-      fx &&
-        (a.auto_catalog || quote(a, fx, policy.margin).ok || a.override_reason),
+      a.auto_catalog ||
+        (fx && (quote(a, fx, policy.margin).ok || a.override_reason)),
       "Harga sedang ditinjau",
       409,
     );

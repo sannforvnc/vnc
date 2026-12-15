@@ -27,8 +27,7 @@ export function allowed(a, policy, fx, used) {
     row = used.find((x) => x.account === a.account);
   return (
     !policy.paused &&
-    fx &&
-    (a.auto_catalog || price.ok || a.override_reason) &&
+    (a.auto_catalog || (fx && (price.ok || a.override_reason))) &&
     price.monthly + (row?.spend || 0) <= +a.budget &&
     price.monthly + used.reduce((n, s) => n + s.spend, 0) <= +policy.budget &&
     (row?.n || 0) < a.max_instances &&

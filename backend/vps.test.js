@@ -189,7 +189,7 @@ test("VPS transactions and HTTP provider", async (t) => {
   await assert.rejects(buy(), /Stok/);
   full = false;
   await query(
-    "update vps_plans set unit='month' where id=1;update provider_accounts set auto_catalog=true where id=1",
+    "update vps_plans set unit='month' where id=1;update provider_accounts set auto_catalog=true where id=1;delete from fx_rates",
   );
   await Promise.all([buy(), buy()]);
   assert.equal(
@@ -198,7 +198,7 @@ test("VPS transactions and HTTP provider", async (t) => {
     30,
   );
   await query(
-    "update vps_plans set unit='day' where id=1;update provider_accounts set auto_catalog=false where id=1",
+    "update vps_plans set unit='day' where id=1;update provider_accounts set auto_catalog=false where id=1;insert into fx_rates(rate,source) values(16000,'fixture')",
   );
   assert.equal((await query("select balance from users"))[0].balance, "1000");
   await assert.rejects(
@@ -223,7 +223,7 @@ test("VPS transactions and HTTP provider", async (t) => {
   };
   await assert.rejects(renew(1, extra));
   await query(
-    "update users set balance=6000;update vps_instances set ready=now()-interval '11 minutes'",
+    "update users set balance=6000;update vps_instances set ready=now()-interval '11 minutes';update provider_accounts set auto_catalog=true where id=1;delete from fx_rates",
   );
   const [before] = await query("select expires from vps_instances");
   await Promise.all([renew(1, extra), renew(1, extra)]);
@@ -233,7 +233,9 @@ test("VPS transactions and HTTP provider", async (t) => {
     86400000,
   );
   assert.equal((await query("select balance from users"))[0].balance, "1000");
-  await query("update vps_instances set ready=now()");
+  await query(
+    "update vps_instances set ready=now();update provider_accounts set auto_catalog=false where id=1;insert into fx_rates(rate,source) values(16000,'fixture')",
+  );
   servers.push({ id: "orphan", tags: ["zeta-order-untracked"] });
   await query(
     "update jobs set due=now()+interval '2 hours';insert into jobs(kind,target) values('reconcile','1')",
@@ -411,6 +413,8 @@ test("VPS transactions and HTTP provider", async (t) => {
         max_instances: 5,
       };
       assert(allowed(offer, policy, { rate: 16000 }, []));
+      assert(allowed(offer, policy, null, []));
+      assert(!allowed({ ...offer, auto_catalog: false }, policy, null, []));
       assert(
         !allowed(
           { ...offer, auto_catalog: false },
@@ -421,6 +425,7 @@ test("VPS transactions and HTTP provider", async (t) => {
       );
       assert(!allowed(offer, { ...policy, paused: true }, { rate: 16000 }, []));
       assert(!allowed(offer, { ...policy, budget: 0 }, { rate: 16000 }, []));
+      assert(!allowed(offer, { ...policy, budget: 0 }, null, []));
       provider.validateCredentials = async () => ({
         regions: [{ code: "B", name: "Two", available: true }],
         quota: { instance_count: 2 },
