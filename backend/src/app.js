@@ -1,3 +1,4 @@
+import { factors, reset, requireFactor } from "./factors.js";
 import { protect, edge } from "./edge.js";
 import { catalog, waitlist } from "./catalog.js";
 import { safety } from "./vps/safety.js";
@@ -149,6 +150,7 @@ api.use(express.json({ limit: "48kb" }), (req, res, next) => {
 });
 catalog(api);
 protect(api);
+reset(api, isAdmin);
 api.get("/packages", async (req, res) =>
   res.json(await query("select * from packages where active order by price")),
 );
@@ -177,6 +179,7 @@ api.post(
         "Email atau kata sandi salah",
         401,
       );
+      await requireFactor(admin, account.id, req.body.otp);
     }
     await query("delete from tokens where token=$1", [
       hash(req.cookies?.[admin ? "admin" : "customer"]),
@@ -215,6 +218,7 @@ api.use(async (req, res, next) => {
   req.uid = req.account.id;
   next();
 });
+factors(api);
 api.post("/logout-all", async (req, res) => {
   await query(
     req.admin

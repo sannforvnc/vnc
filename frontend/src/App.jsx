@@ -1,3 +1,4 @@
+import { Factors, Forgot } from "./Factors";
 import { challenge } from "./challenge";
 import { Catalog, Fleet } from "./Products";
 import CloudPanel from "./Cloud";
@@ -289,7 +290,7 @@ function Home({ plans }) {
     </>
   );
 }
-function Auth({ admin, run }) {
+function Auth({ admin, run, tell }) {
   const reg = path === "register" && !admin,
     qs = location.search;
   return (
@@ -335,11 +336,19 @@ function Auth({ admin, run }) {
               placeholder="Minimal 12 karakter"
             />
           </label>
+          {!reg && (
+            <input
+              name="otp"
+              autoComplete="one-time-code"
+              placeholder="Kode 2FA (jika aktif)"
+            />
+          )}
           <button className="primary">
             {reg ? "Daftar Gratis" : "Masuk"}
             <ArrowRight />
           </button>
         </form>
+        {!reg && <Forgot {...{ api, run, tell }} />}
         {!admin && (
           <a href={(reg ? "/login" : "/register") + qs}>
             {reg
@@ -480,7 +489,7 @@ export default function App({ admin = false }) {
           <Catalog {...{ path, api, run, tell, Logo }} />
         )
       ) : auth ? (
-        <Auth admin={admin} run={run} />
+        <Auth admin={admin} run={run} tell={tell} />
       ) : !data ? (
         <div className="loading" role="status">
           Memuat ZetaVNC…
@@ -518,7 +527,12 @@ export default function App({ admin = false }) {
                 {data.notes?.filter((n) => !n.seen).length || ""}
               </a>
             </div>
-            {current === (admin ? "settings" : "profile") && <Appearance />}
+            {current === (admin ? "settings" : "profile") && (
+              <>
+                <Appearance />
+                <Factors {...{ api, run, tell }} />
+              </>
+            )}
             <Content
               {...{ data, admin, act, plans, run, current, tell, load, busy }}
             />

@@ -252,6 +252,70 @@ test("VPS transactions and HTTP provider", async (t) => {
     1,
   );
   assert.equal((await query("select balance from users"))[0].balance, "6000");
+  const { app } = await import("./src/app.js");
+  const { default: request } = await import("supertest");
+  const pass = randomUUID(),
+    auth = { password: pass, name: "Tester" };
+
+  function client(host = "customer.test") {
+    const agent = request.agent(app);
+    return (path, body, method) => {
+      const r = (
+        method === "delete"
+          ? agent.delete("/api/" + path)
+          : path === "me"
+            ? agent.get("/api/me")
+            : agent.post("/api/" + path)
+      )
+        .set("Host", host)
+        .set("Origin", "http://" + host);
+      return body ? r.send(body) : r;
+    };
+  }
+  await t.test(
+    "TOTP setup, replay protection, one-use recovery and session revocation",
+    async () => {
+      const { otp } = await import("./src/factors.js");
+      const { unseal } = await import("./src/vps/crypto.js");
+      assert.equal(otp(Buffer.from("12345678901234567890"), 1), "287082");
+      const c = client(),
+        creds = { ...auth, email: "factor@example.net" };
+      await c("register", creds).expect(200);
+      const [u] = await query("select id from users where email=$1", [
+        creds.email,
+      ]);
+      const owner = "user:" + u.id;
+      await c("factor", { action: "begin", password: pass }).expect(200);
+      const [f] = await query("select * from factors where owner=$1", [owner]);
+      const code = otp(
+        Buffer.from(unseal(f.secret, owner), "base64"),
+        Math.floor(Date.now() / 30000),
+      );
+      const { recovery } = (
+        await c("factor", { action: "confirm", code, password: pass }).expect(
+          200,
+        )
+      ).body;
+      await c("login", { ...creds, otp: code }).expect(401);
+      await c("login", { ...creds, otp: recovery[0] }).expect(200);
+      await c("login", { ...creds, otp: recovery[0] }).expect(401);
+      const { createHash } = await import("node:crypto");
+      const ticket = randomUUID();
+      await query(
+        "insert into reset_codes values($1,$2,now()+interval '10 min')",
+        [owner, createHash("sha256").update(ticket).digest("hex")],
+      );
+      await c("forgot", {
+        ...creds,
+        code: ticket,
+        password: randomUUID(),
+      }).expect(200);
+      await c("me").expect(401);
+      await c("forgot", { ...creds, code: ticket }).expect(403);
+      await query("delete from notifications where uid=$1", [u.id]);
+      await query("delete from users where id=$1", [u.id]);
+    },
+  );
 });
 test("other cloud HTTP contracts and AWS SDK commands with synthetic credentials only", async (t) => {
   const { other } = await import("./src/vps/providers/other.js");
