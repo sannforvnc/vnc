@@ -28,7 +28,7 @@ export function allowed(a, policy, fx, used) {
   return (
     !policy.paused &&
     fx &&
-    (price.ok || a.override_reason) &&
+    (a.auto_catalog || price.ok || a.override_reason) &&
     price.monthly + (row?.spend || 0) <= +a.budget &&
     price.monthly + used.reduce((n, s) => n + s.spend, 0) <= +policy.budget &&
     (row?.n || 0) < a.max_instances &&
@@ -100,12 +100,12 @@ export function pricing(admin) {
       const [policy] = await q("select * from vps_policy for update"),
         fx = await fxRate(q);
       const [s] = await q(
-        "select s.disk_gb from vps_sizes s join vps_plans p on p.ram_mb=s.ram_mb and p.vcpu=s.vcpu where s.available and p.id=$1 and s.account=$2 and s.slug=$3",
+        "select s.disk_gb,a.auto_catalog from vps_sizes s join vps_plans p on p.ram_mb=s.ram_mb and p.vcpu=s.vcpu join provider_accounts a on a.id=s.account where s.available and p.id=$1 and s.account=$2 and s.slug=$3",
         [b.id, b.account, b.slug],
       );
       check(s, "Spesifikasi tidak cocok", 400);
       const price = quote(b, fx, policy.margin);
-      const override = b.active && !price.ok;
+      const override = b.active && !price.ok && !s.auto_catalog;
       check(
         !override || (fx && b.reason.length >= 10),
         "Harga di bawah margin minimum atau kurs belum ada",

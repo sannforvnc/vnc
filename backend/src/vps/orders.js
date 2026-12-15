@@ -18,7 +18,7 @@ export const orderSchema = z.object({
   terms: z.literal(true),
   payment: z.enum(["wallet", "qris"]),
 });
-export const offers = `select p.id plan,p.name,p.price,p.unit,p.ram_mb,p.vcpu,s.disk_gb,s.slug,r.account,r.code region,r.name location,i.image,i.name os,m.cost,m.period,a.secret,a.provider,a.weight,a.max_instances,a.budget,m.override_reason from vps_plans p join vps_plan_provider_map m on p.id=m.plan join provider_accounts a on a.id=m.account join vps_sizes s on s.account=a.id and s.slug=m.slug and s.ram_mb=p.ram_mb and s.vcpu=p.vcpu join vps_regions r on r.account=a.id join vps_images i on i.account=a.id and i.region=r.code where a.status='active' and a.synced>now()-interval '26 hours' and r.code=any(a.regions) and r.visible and r.available and i.available and i.visible and s.available and p.active and p.unit is not null`;
+export const offers = `select p.id plan,p.name,p.price,p.unit,p.ram_mb,p.vcpu,s.disk_gb,s.slug,r.account,r.code region,r.name location,i.image,i.name os,m.cost,m.period,a.secret,a.provider,a.weight,a.max_instances,a.budget,a.auto_catalog,m.override_reason from vps_plans p join vps_plan_provider_map m on p.id=m.plan join provider_accounts a on a.id=m.account join vps_sizes s on s.account=a.id and s.slug=m.slug and s.ram_mb=p.ram_mb and s.vcpu=p.vcpu join vps_regions r on r.account=a.id join vps_images i on i.account=a.id and i.region=r.code where a.status='active' and a.synced>now()-interval '26 hours' and r.code=any(a.regions) and r.visible and r.available and i.available and i.visible and s.available and p.active and p.unit is not null`;
 export const event = (q, id, text) =>
   q("insert into vps_events(order_id,event) values($1,$2)", [id, text]);
 export const job = (q, kind, target) =>
@@ -222,7 +222,7 @@ export async function renew(uid, input) {
       return { ok: true };
     }
     const [a] = await q(
-      `select p.price,p.unit,m.cost,m.period,m.override_reason,p.name from vps_orders o join vps_instances i using(id) join vps_plans p on p.id=o.plan join vps_plan_provider_map m on m.plan=p.id and m.account=o.account and m.slug=o.slug join provider_accounts a on a.id=o.account join users u on u.id=o.uid where o.id=$1 and o.uid=$2 and not u.suspended and p.active and a.status='active' and o.status='active' and i.status in ('active','stopped') and i.expires>now() and i.ready<now()-interval '10 minutes' and not exists(select from jobs where target=o.id::text and kind='delete') for update of i,o`,
+      `select p.price,p.unit,m.cost,m.period,m.override_reason,p.name,a.auto_catalog from vps_orders o join vps_instances i using(id) join vps_plans p on p.id=o.plan join vps_plan_provider_map m on m.plan=p.id and m.account=o.account and m.slug=o.slug join provider_accounts a on a.id=o.account join users u on u.id=o.uid where o.id=$1 and o.uid=$2 and not u.suspended and p.active and a.status='active' and o.status='active' and i.status in ('active','stopped') and i.expires>now() and i.ready<now()-interval '10 minutes' and not exists(select from jobs where target=o.id::text and kind='delete') for update of i,o`,
       [id, uid],
     );
     check(
@@ -232,7 +232,8 @@ export async function renew(uid, input) {
     );
     const fx = await fxRate(q);
     check(
-      fx && (quote(a, fx, policy.margin).ok || a.override_reason),
+      fx &&
+        (a.auto_catalog || quote(a, fx, policy.margin).ok || a.override_reason),
       "Harga sedang ditinjau",
       409,
     );

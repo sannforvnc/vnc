@@ -100,9 +100,17 @@ test("isolated rental workflow", async (t) => {
       );
       assert.deepEqual(
         (await request(app).get("/api/catalog").expect(200)).body,
-        { plans: [], options: [] },
+        { plans: [], options: [], pendingSizes: [] },
       );
       await user("cloud/accounts", {}).expect(404);
+      await user("cloud/connect-civo", {
+        token: "synthetic-token",
+        password: pass,
+      }).expect(404);
+      await admin("cloud/connect-civo", {
+        token: "synthetic-token",
+        password: "incorrect",
+      }).expect(403);
       await user("vps/password", { id: randomUUID() }).expect(403);
       const token = randomUUID();
       process.env.VPS_SECRET_KEY = randomBytes(32).toString("base64");
@@ -176,6 +184,10 @@ test("isolated rental workflow", async (t) => {
         "tickets",
       ]);
       await operator("users", { id: 1, suspended: true }).expect(403);
+      await operator("cloud/connect-civo", {
+        token: "synthetic-token",
+        password: pass,
+      }).expect(403);
       await operator("games/category", { name: "Sports" }).expect(403);
       await user("support", { question: "Question" }).expect(200);
       await operator("support", { id: 1, answer: "Answer" }).expect(200);

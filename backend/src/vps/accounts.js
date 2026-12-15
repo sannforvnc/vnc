@@ -11,47 +11,115 @@ export function provider(a) {
 }
 export const positive = z.coerce.number().int().positive().max(1000000000),
   label = z.string().trim().min(1).max(80);
-export async function sync(a, p = provider(a)) {
+export async function fetchCatalog(a, p) {
   const { regions, quota } = await p.validateCredentials(),
     sizes = await p.listSizes();
   for (const r of regions) {
-    if (!a.regions.includes(r.code) || !r.available) continue;
+    if ((!a.auto_catalog && !a.regions.includes(r.code)) || !r.available)
+      continue;
     r.network = await p.network(r.code);
-    r.images = await p.listImages(r.code);
+    r.images = r.network ? await p.listImages(r.code) : [];
   }
-  await tx(async (q) => {
-    const rows = await q(
-      "update provider_accounts set quota=$2,synced=now() where id=$1 and secret=$3 returning id",
-      [a.id, quota, a.secret],
+  return { regions, quota, sizes };
+}
+async function storeCatalog(q, a, data) {
+  const { regions, quota, sizes } = data;
+  const codes = a.auto_catalog
+    ? regions.filter((r) => r.available && r.network).map((r) => r.code)
+    : a.regions;
+  const rows = await q(
+    "update provider_accounts set quota=$2,synced=now(),regions=$4 where id=$1 and secret=$3 returning id",
+    [a.id, quota, a.secret, codes],
+  );
+  check(rows.length, "Pengaturan provider berubah saat sinkronisasi", 409);
+  for (const table of ["vps_regions", "vps_sizes", "vps_images"])
+    await q(`update ${table} set available=false where account=$1`, [a.id]);
+  for (const s of sizes)
+    await q(
+      "insert into vps_sizes values($1,$2,$3,$4,$5,true) on conflict(account,slug) do update set ram_mb=$3,vcpu=$4,disk_gb=$5,available=true",
+      [a.id, s.slug, s.ram, s.cpu, s.disk],
     );
-    check(rows.length);
-    for (const table of ["vps_regions", "vps_sizes", "vps_images"])
-      await q(`update ${table} set available=false where account=$1`, [a.id]);
-    for (const s of sizes)
+  for (const r of regions) {
+    await q(
+      "insert into vps_regions(account,code,name,country,network,available,visible) values($1,$2,$3,$4,$5,$6,$7) on conflict(account,code) do update set network=$5,available=$6,visible=case when $7 then true else vps_regions.visible end",
+      [
+        a.id,
+        r.code,
+        r.name,
+        r.country,
+        r.network,
+        !!r.network && r.available,
+        !!a.auto_catalog,
+      ],
+    );
+    for (const i of r.images || [])
       await q(
-        "insert into vps_sizes values($1,$2,$3,$4,$5,true) on conflict(account,slug) do update set ram_mb=$3,vcpu=$4,disk_gb=$5,available=true",
-        [a.id, s.slug, s.ram, s.cpu, s.disk],
+        "insert into vps_images(account,region,image,name,available,visible) values($1,$2,$3,$4,true,$5) on conflict(account,region,image) do update set available=true,visible=case when $5 then true else vps_images.visible end",
+        [a.id, r.code, i.image, i.name, !!a.auto_catalog],
       );
-    for (const r of regions) {
+  }
+}
+export async function sync(a, p = provider(a)) {
+  const data = await fetchCatalog(a, p);
+  await tx((q) => storeCatalog(q, a, data));
+  return { quota: data.quota, regions: data.regions };
+}
+export async function connectCivo(
+  token,
+  uid,
+  make = (id, secret) => civo(id, secret),
+) {
+  const [sequence] = await query(
+    "select nextval('provider_accounts_id_seq')::int id",
+  );
+  const id = sequence.id,
+    secret = seal(token, "provider:" + id);
+  const a = { id, secret, regions: [], auto_catalog: true };
+  const data = await fetchCatalog(a, make(id, token));
+  check(
+    data.regions.some((r) => r.available && r.network),
+    "Tidak ada region dan jaringan Civo yang tersedia",
+    409,
+  );
+  const target = await tx(async (q) => {
+    await q("select pg_advisory_xact_lock(8125)");
+    const existing = await q(
+      "select id,secret,regions from provider_accounts where provider='civo' for update",
+    );
+    const found = existing.find(
+      (row) => unseal(row.secret, "provider:" + row.id) === token,
+    );
+    const destination = found ? { ...found, auto_catalog: true } : a;
+    if (found)
       await q(
-        "insert into vps_regions(account,code,name,country,network,available) values($1,$2,$3,$4,$5,$6) on conflict(account,code) do update set network=$5,available=$6",
+        "update provider_accounts set status='active',auto_catalog=true where id=$1",
+        [found.id],
+      );
+    else
+      await q(
+        "insert into provider_accounts(id,label,provider,secret,mask,status,weight,max_instances,budget,regions,auto_catalog) values($1,$2,'civo',$3,$4,'active',1,$5,0,'{}',true)",
         [
-          a.id,
-          r.code,
-          r.name,
-          r.country,
-          r.network,
-          !!r.network && r.available,
+          id,
+          "Civo #" + id,
+          secret,
+          "****" + token.slice(-4),
+          Math.max(1, data.quota.instance_count),
         ],
       );
-      for (const i of r.images || [])
-        await q(
-          "insert into vps_images(account,region,image,name,available) values($1,$2,$3,$4,true) on conflict(account,region,image) do update set available=true",
-          [a.id, r.code, i.image, i.name],
-        );
-    }
+    await storeCatalog(q, destination, data);
+    await q("insert into audit_logs(aid,action) values($1,$2)", [
+      uid,
+      "Hubungkan provider Civo #" +
+        destination.id +
+        " dan aktifkan katalog otomatis",
+    ]);
+    return destination.id;
   });
-  return { quota, regions };
+  return {
+    id: target,
+    sizes: data.sizes.length,
+    regions: data.regions.filter((r) => r.available && r.network).length,
+  };
 }
 export async function account(id) {
   const [a] = await query("select * from provider_accounts where id=$1", [
@@ -65,10 +133,29 @@ export function accounts(admin) {
     check(req.account.role === "superadmin");
     next();
   });
+  admin.post("/cloud/connect-civo", async ({ body, uid }, res) => {
+    const b = z
+      .object({
+        token: z
+          .string()
+          .trim()
+          .regex(/^\S{12,}$/)
+          .max(500),
+        password: z.string().max(256),
+      })
+      .strict()
+      .parse(body);
+    const [user] = await query("select hash from admins where id=$1", [uid]);
+    check(
+      user && (await argon2.verify(user.hash, b.password)),
+      "Verifikasi gagal",
+    );
+    res.json(await connectCivo(b.token, uid));
+  });
   admin.get("/cloud/accounts", async (req, res) =>
     res.json(
       await query(
-        "select id,label,provider,mask,status,weight,max_instances,budget,regions,quota,synced from provider_accounts order by id",
+        "select id,label,provider,mask,status,weight,max_instances,budget,regions,quota,synced,auto_catalog from provider_accounts order by id",
       ),
     ),
   );

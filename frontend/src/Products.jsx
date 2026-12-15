@@ -325,13 +325,23 @@ function Shop({ api, run, tell, grant, done }) {
       )}
       {step === 0 && (
         <div className="tiles">
-          {!v.plans.length && (
+          {!v.plans.length && !v.pendingSizes?.length && (
             <article>
               <Cloud />
               <h3>Belum ada paket aktif</h3>Harga dan kapasitas sedang
               disiapkan.
             </article>
           )}
+          {v.pendingSizes?.map((s, i) => (
+            <article key={i}>
+              <Cloud />
+              <h3>
+                {s.ram_mb / 1024} GB · {s.vcpu} vCPU
+              </h3>
+              <p>{s.disk_gb} GB disk · Harga dan durasi belum ditetapkan</p>
+              <button disabled>Belum tersedia untuk dibeli</button>
+            </article>
+          ))}
           {v.plans.map((p) => {
             const o = v.options.find((x) => x.plan === p.id);
             return (

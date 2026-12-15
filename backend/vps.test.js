@@ -262,6 +262,152 @@ test("VPS transactions and HTTP provider", async (t) => {
     1,
   );
   assert.equal((await query("select balance from users"))[0].balance, "6000");
+  await t.test(
+    "Civo token connects and discovers selectable sizes without inventing prices",
+    async () => {
+      const { connectCivo, sync } = await import("./src/vps/accounts.js");
+      const { allowed } = await import("./src/vps/pricing.js");
+      const initial = (
+        await query("select count(*)::int n from provider_accounts")
+      )[0].n;
+      const provider = {
+        validateCredentials: async () => ({
+          regions: [
+            { code: "A", name: "One", available: true },
+            { code: "X", name: "Full", available: false },
+          ],
+          quota: { instance_count: 2, cpu_core: 4, ram_mb: 4096, disk_gb: 50 },
+        }),
+        listSizes: async () => [
+          { slug: "new-size", ram: 1536, cpu: 2, disk: 30 },
+        ],
+        network: async () => "net",
+        listImages: async () => [{ image: "image", name: "Ubuntu" }],
+      };
+      await assert.rejects(
+        connectCivo("bad-token", 1, () => ({
+          ...provider,
+          validateCredentials: async () => {
+            throw Error("invalid");
+          },
+        })),
+      );
+      assert.equal(
+        (await query("select count(*)::int n from provider_accounts"))[0].n,
+        initial,
+      );
+      const result = await connectCivo(
+        "synthetic-valid-token",
+        1,
+        () => provider,
+      );
+      const repeat = await connectCivo(
+        "synthetic-valid-token",
+        1,
+        () => provider,
+      );
+      assert.equal(repeat.id, result.id);
+      assert.equal(
+        (await query("select count(*)::int n from provider_accounts"))[0].n,
+        initial + 1,
+      );
+      assert.equal(result.sizes, 1);
+      assert.equal(result.regions, 1);
+      const [a] = await query("select * from provider_accounts where id=$1", [
+        result.id,
+      ]);
+      assert.equal(a.status, "active");
+      assert.equal(a.auto_catalog, true);
+      assert.deepEqual(a.regions, ["A"]);
+      assert(!JSON.stringify(a).includes("synthetic-valid-token"));
+      assert.equal(
+        (
+          await query(
+            "select visible from vps_regions where account=$1 and code=$2",
+            [a.id, "A"],
+          )
+        )[0].visible,
+        true,
+      );
+      assert.equal(
+        (
+          await query("select visible from vps_images where account=$1", [a.id])
+        )[0].visible,
+        true,
+      );
+      assert.equal(
+        (
+          await query(
+            "select count(*)::int n from vps_plan_provider_map where account=$1",
+            [a.id],
+          )
+        )[0].n,
+        0,
+      );
+      const policy = { paused: false, margin: 500, budget: 1000, hourly: 5 };
+      const offer = {
+        auto_catalog: true,
+        cost: 5,
+        period: "month",
+        unit: "month",
+        price: 1,
+        account: a.id,
+        budget: 1000,
+        max_instances: 5,
+      };
+      assert(allowed(offer, policy, { rate: 16000 }, []));
+      assert(
+        !allowed(
+          { ...offer, auto_catalog: false },
+          policy,
+          { rate: 16000 },
+          [],
+        ),
+      );
+      assert(!allowed(offer, { ...policy, paused: true }, { rate: 16000 }, []));
+      assert(!allowed(offer, { ...policy, budget: 0 }, { rate: 16000 }, []));
+      provider.validateCredentials = async () => ({
+        regions: [{ code: "B", name: "Two", available: true }],
+        quota: { instance_count: 2 },
+      });
+      await sync(a, provider);
+      assert.deepEqual(
+        (
+          await query("select regions from provider_accounts where id=$1", [
+            a.id,
+          ])
+        )[0].regions,
+        ["B"],
+      );
+      assert.equal(
+        (
+          await query(
+            "select available from vps_regions where account=$1 and code=$2",
+            [a.id, "A"],
+          )
+        )[0].available,
+        false,
+      );
+      assert.equal(
+        (
+          await query(
+            "select available from vps_regions where account=$1 and code=$2",
+            [a.id, "B"],
+          )
+        )[0].available,
+        true,
+      );
+      const { app } = await import("./src/app.js");
+      const { default: request } = await import("supertest");
+      const catalog = await request(app).get("/api/catalog").expect(200);
+      assert(
+        catalog.body.pendingSizes.some(
+          (s) => s.ram_mb === 1536 && s.vcpu === 2,
+        ),
+      );
+      assert(!catalog.text.includes("synthetic-valid-token"));
+    },
+  );
   const { app } = await import("./src/app.js");
   const { default: request } = await import("supertest");
   const pass = randomUUID(),

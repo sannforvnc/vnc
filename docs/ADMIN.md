@@ -19,7 +19,15 @@ Pembeli membuka **Akun Cloud**, membayar lewat saldo atau QRIS lalu membuka **Ak
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:00b7ced29015546aab18ee77be0f74c25ee20df085c2b23f8e630ce929f7f769 -->
+
 ## VPS Cloud — tahap uji
+
+Untuk menghubungkan Civo dengan formulir sederhana, gunakan **Hubungkan Civo** seperti dijelaskan pada langkah 3. Langkah 1–2 menjelaskan metode pengaturan manual lanjutan.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 1. Masuk sebagai superadmin, buka **VPS Cloud**. Pastikan kunci master terpasang. Tambahkan akun Civo milik operator, label, kode region dipisahkan koma tanpa spasi, bobot, batas instance dan anggaran USD. Masukkan API key dan konfirmasi kata sandi admin. Uji koneksi, lihat kuota lalu sinkronkan. Akun lain hanya dapat diuji koneksinya. <!-- coderabbit-ai-generated:v1 -->
 
@@ -29,7 +37,13 @@ Pastikan akun yang dijual dapat dialihkan sesuai ketentuan penyedia; jelaskan st
 
 <!-- /coderabbit-ai-generated:v1 --> Pastikan izin reseller, ketentuan penggunaan, kuota, biaya IP dan komitmen tagihan terlebih dahulu.
 2. Pilih region, nama dan urutan publik, lalu image Ubuntu yang mendukung skrip awal dan fail2ban. Pilihan image berasal dari tiap region. Sinkronisasi harian; muat ulang halaman setelah sinkronisasi manual. Ukuran dipetakan berdasarkan RAM dan vCPU yang cocok. Jangan isi slug dari ingatan.
-3. Tetapkan kurs USD/IDR dengan sumber, batas belanja global, batas per akun dan per jam, kuota per pelanggan serta jumlah grant harian. Enam harga awal Rp5.000, Rp6.000, Rp7.000, Rp8.000, Rp10.000 dan Rp15.000 belum memiliki durasi. Pilih hari, minggu atau 30 hari untuk setiap paket. Masukkan biaya USD termasuk tambahan yang relevan, utamakan tarif per jam. Tarif bulanan dikonversi ke estimasi per jam dengan pembagi 730. Margin adalah markup atas biaya; cadangan anggaran memakai 744 jam per pesanan, bukan invoice asli provider. Cek biaya secara berkala termasuk saat kurs berubah. Pengecualian harga harus diberi alasan tertulis dan tercatat. Harga murah dapat merugi. Matikan jeda hanya setelah uji aktivasi, penghapusan dan rekonsiliasi akun uji.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f69b51c19e7111692e7a217e26f4fb8745d91e887fc9c573ea3e76d1bab99b3c -->
+
+3. **Hubungkan Civo** memeriksa token lalu menyinkronkan ukuran, lokasi, dan image Ubuntu yang tersedia. Akun Civo aktif yang sudah ada ikut menggunakan sinkronisasi otomatis. Data ukuran yang belum dipetakan ditampilkan sebagai belum tersedia untuk dibeli. Civo tidak mengembalikan harga jual IDR atau durasi dalam daftar ukuran; tetapkan keduanya secara akurat sebelum menjual. Untuk katalog otomatis, harga di bawah biaya tidak lagi diblokir oleh margin. Batas belanja global dan akun, kurs, kuota, dan tombol penghentian tetap berlaku; akun Civo baru dimulai dengan anggaran USD 0 dan penjualan tidak dibuka otomatis. Cadangan biaya memakai 744 jam per pesanan dan merupakan perkiraan. Harga murah dapat merugi; periksa tagihan provider. Matikan jeda hanya setelah uji aktivasi, penghapusan dan rekonsiliasi akun uji.
+
+<!-- /coderabbit-ai-generated:v1 -->
 4. Verifikasi kontak lewat kanal bantuan sebelum menandai akun terverifikasi. Batas awal tiga VPS. Pesanan pertama ≥16 GB dapat ditinjau sebelum pembuatan. **Buat VPS gratis** memilih penerima, paket, lokasi, OS, jenis akses, alasan dan durasi (kosong = tanpa batas). Kuota dan anggaran tetap terpakai. Cabut dengan Hapus. Hentikan semua provisioning memblokir penjualan dan pembuatan baru, tidak membatalkan permintaan yang sudah dikirim.
 5. Pelanggan memilih `/vps` lalu membayar via saldo atau QRIS dan melihat `/my-vps`. Akses awal: pengguna `zeta`, kata sandi acak atau SSH Ed25519. Ubah kata sandi SSH setelah login. Kata sandi awal bukan kata sandi terkini. Aksi tersedia: mulai, matikan, mulai ulang, firewall SSH/Web/RDP (port saja, tidak memasang layanan), perpanjang saldo setelah jendela aktivasi sebelum kedaluwarsa, hapus permanen dengan konfirmasi. Mematikan server tidak mengakhiri biaya. Hapus otomatis setelah lewat tenggang 24 jam. Tidak ada snapshot otomatis.
 6. Garansi aktivasi 10 menit sejak provider aktif dengan IP: pemeriksaan status dan keterjangkauan TCP 22 IPv4 pada IP pesanan yang cocok, bukan verifikasi password. Kegagalan provider yang terkonfirmasi saat aktivasi mengembalikan dana ke saldo; penolakan SSH saja dapat disebabkan konfigurasi pelanggan dan perlu pemeriksaan manual. Aksi **Lapor tidak bisa login** membuat laporan. Pantau laporan, tag `zeta-order-…`, pesanan tertunda dan anomali setiap hari. Periksa sumber daya yang belum cocok langsung di provider; sistem tidak menghapus yatim secara spekulatif. Bila ada penyalahgunaan, tangguhkan dari pesanan, simpan bukti dan hubungi provider. Pengawasan otomatis CPU/trafik dan tindakan abuse berbasis telemetri belum tersedia.
