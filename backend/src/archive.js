@@ -16,7 +16,7 @@ function fields(text) {
 const archiveError =
   "ZIP harus berisi tepat satu JAR MIDlet J2ME asli dan, jika ada, satu JAD pasangannya.";
 const dexError =
-  "Paket berisi DEX/APK Android. res.jar saja bukan game J2ME. Gunakan JAR MIDlet asli.";
+  "Paket berisi DEX/APK Android atau data J2ME Loader. pp.jar/res.jar saja bukan game J2ME. Gunakan JAR MIDlet asli.";
 
 async function scan(buffer, collect) {
   const names = new Set(),
@@ -93,6 +93,15 @@ async function unpack(bundle) {
       }));
   const jars = members(".jar"),
     jads = members(".jad");
+  if (!jars.length && contents.names.has("META-INF/MANIFEST.MF")) {
+    return [
+      {
+        ...bundle,
+        originalname: bundle.originalname.replace(/\.zip$/i, ".jar"),
+      },
+      undefined,
+    ];
+  }
   check(jars.length === 1 && jads.length <= 1, archiveError, 400);
   return [jars[0], jads[0]];
 }
@@ -121,7 +130,8 @@ export async function inspect(jar, jad) {
   const { names, files } = parsed;
   const manifest = fields(files.get("META-INF/MANIFEST.MF")?.toString() || "");
   valid(
-    manifest?.["MIDlet-Name"] &&
+    manifest["MIDlet-1"]?.split(",")[2]?.trim() &&
+      manifest?.["MIDlet-Name"] &&
       manifest["MIDlet-Vendor"] &&
       manifest["MIDlet-Version"] &&
       names.has(
@@ -145,6 +155,7 @@ export async function inspect(jar, jad) {
 export async function upload(owner, files, body) {
   let jar = files.jar?.[0],
     jad = files.jad?.[0];
+  check(!/\.(apk|dex)$/i.test(jar?.originalname || ""), dexError, 400);
   if (/\.zip$/i.test(jar?.originalname || "")) {
     check(!jad, "Untuk ZIP, sertakan JAD opsional di dalam arsip.", 400);
     [jar, jad] = await unpack(jar);

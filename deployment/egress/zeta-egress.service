@@ -1,0 +1,14 @@
+[Unit]
+Description=Restrict ZetaVNC game traffic
+Requires=docker.service
+After=docker.service ufw.service
+PartOf=docker.service
+Before=zetavnc.service zetavnc-worker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/libexec/zeta-egress --apply
+
+[Install]
+WantedBy=docker.service

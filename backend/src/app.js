@@ -21,7 +21,7 @@ import {
   quota,
   launch,
   access,
-  logs,
+  sessionDiagnosis,
   stop,
   deleteSession,
   disconnectExternal,
@@ -193,6 +193,7 @@ api.use((req, res, next) =>
   req.admin ? admin(req, res, next) : customer(req, res, next),
 );
 const gamesSql = `select g.*,v.meta,v.bytes,v.sha,v.created,(f.jad is not null) as jad from games g join game_versions v on v.id=g.current_id and v.game=g.id join game_files f on f.version=v.id`;
+const withDiagnosis = row => ({ ...row, diagnosis: sessionDiagnosis(row.id) });
 const runsSql = `select i.*,(select name from emulator_regions where id=i.region_id) region_name,(select json_build_object('cpu',cpu,'ram',ram,'sampled',sampled) from resource_usage where instance=i.id order by sampled desc limit 1) usage,(select created from saves where instance=i.id) as backup,g.name,g.id game from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game`;
 customer.get("/me", async ({ uid, account }, res) => {
   const [
@@ -246,7 +247,7 @@ customer.get("/me", async ({ uid, account }, res) => {
     regions: await listRegions(),
     games,
     profiles,
-    runs,
+    runs: runs.map(withDiagnosis),
     sub: plans[0],
     invoices,
     notes,
@@ -395,7 +396,7 @@ customer.post("/session", async ({ uid, body }, res) => {
     [key, uid],
   );
   check(r && r.state !== "Starting");
-  if (body.action === "logs") return res.json({ logs: await logs(key) });
+  if (body.action === "logs") return res.json({ logs: sessionDiagnosis(key) || "Belum ada gangguan jaringan yang terdeteksi." });
   const profile = body.action === "restart" && body.profile != null ? text.parse(body.profile) : null;
   if (profile) {
     check(r.ended, "Hentikan sesi sebelum mengganti profil.", 409);
@@ -440,7 +441,7 @@ admin.get("/me", async ({ account }, res) => {
         "select u.id,u.email,u.name,u.suspended,u.created,u.balance,host(u.vpn_ip) as vpn_ip,s.expires,s.slots from users u left join subscriptions s on s.uid=u.id order by u.id desc",
       ),
       packages: await query("select * from packages order by price"),
-      runs: await query(runsSql + " order by created desc limit 200"),
+      runs: (await query(runsSql + " order by created desc limit 200")).map(withDiagnosis),
       invoices: await query(
         "select * from invoices order by created desc limit 200",
       ),
@@ -599,7 +600,7 @@ admin.post("/games/category", async ({ body }, res) =>
 admin.post("/games/edit", async ({ body: b }, res) => {
   const updated = await query(
     `update games g set name=$2,description=$3,category=$4,current_id=$5,active=$6,
-     template_profile=coalesce($7,g.template_profile)
+     template_profile=coalesce($7,g.template_profile), needs_network=coalesce($8,g.needs_network)
      where g.id=$1 and g.owner is null
      and exists(select 1 from game_versions v where v.id=$5 and v.game=g.id)
      and ($7::text is null or exists(select 1 from emulator_profiles p where p.name=$7))
@@ -612,6 +613,7 @@ admin.post("/games/edit", async ({ body: b }, res) => {
       id.parse(b.current_id),
       z.boolean().parse(b.active),
       text.optional().parse(b.template_profile) ?? null,
+      z.boolean().optional().parse(b.needs_network) ?? null,
     ],
   );
   check(

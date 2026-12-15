@@ -1,8 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 
-export const limits = [
-  "--network",
-  "none",
+export const baseLimits = [
   "--read-only",
   "--tmpfs",
   "/tmp:size=64m,mode=1777",
@@ -15,6 +13,14 @@ export const limits = [
   "max-size=5m",
   "--log-opt",
   "max-file=2",
+];
+export const offlineLimits = ["--network", "none", ...baseLimits];
+export const gameLimits = [
+  "--network",
+  "zeta-game",
+  "--dns",
+  "1.1.1.1",
+  ...baseLimits,
 ];
 const name = /^zeta-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const names = (args) =>
@@ -60,25 +66,27 @@ export function workerAllows(a) {
     return (
       /^\d{2,3}$/.test(w) &&
       /^\d{2,3}$/.test(h) &&
-      equal(a, [
-        "run",
-        "-i",
-        "--name",
-        n,
-        ...limits,
-        "-v",
-        n + ":/save",
-        "zetavnc",
-        w,
-        h,
-      ])
+      [offlineLimits, gameLimits].some((limits) =>
+        equal(a, [
+          "run",
+          "-i",
+          "--name",
+          n,
+          ...limits,
+          "-v",
+          n + ":/save",
+          "zetavnc",
+          w,
+          h,
+        ]),
+      )
     );
   }
   if (
     equal(a.slice(0, 3), ["run", "--rm", "-i"]) &&
-    equal(a.slice(3, 3 + limits.length), limits)
+    equal(a.slice(3, 3 + offlineLimits.length), offlineLimits)
   ) {
-    const rest = a.slice(3 + limits.length),
+    const rest = a.slice(3 + offlineLimits.length),
       volume = rest[1]?.split(":")[0];
     return (
       name.test(volume) &&

@@ -162,6 +162,7 @@ with zipfile.ZipFile(sys.stdout.buffer, 'w', zipfile.ZIP_DEFLATED) as z:
     z.write('game/Orbit.jar', 'folder/Orbit.jar')
     z.write('game/Orbit.jad', 'folder/Orbit.jad')
     if sys.argv[1] == 'dex':
+        z.writestr('folder/pp.jar', b'not a midlet')
         z.writestr('folder/converted.dex', b'synthetic fixture')
     if sys.argv[1] == 'multi':
         z.write('game/Orbit.jar', 'Other.jar')
@@ -183,10 +184,20 @@ with zipfile.ZipFile(sys.stdout.buffer, 'w', zipfile.ZIP_DEFLATED) as z:
         (await other("me")).body.games.some((g) => g.id === saved.game),
         false,
       );
+      const renamed = await user("games")
+        .field("needs_network", "true")
+        .attach("jar", file.jar, "MOD_V3_jar.zip")
+        .expect(200);
+      const [copy] = await query(
+        "select jar, needs_network from game_files f join game_versions v on v.id=f.version join games g on g.id=v.game where f.version=$1",
+        [renamed.body.id],
+      );
+      assert.deepEqual(copy.jar, file.jar);
+      assert.equal(copy.needs_network, false);
       const bad = await user("games")
         .attach("jar", bundle("dex"), "Converted.zip")
         .expect(400);
-      assert.match(bad.body.error, /DEX\/APK/);
+      assert.match(bad.body.error, /DEX\/APK.*J2ME Loader.*JAR MIDlet asli/);
       await user("games").attach("jar", bundle("multi"), "Two.zip").expect(400);
       await user("games")
         .attach("jar", bundle("path"), "Traversal.zip")
@@ -209,6 +220,9 @@ with zipfile.ZipFile(sys.stdout.buffer, 'w', zipfile.ZIP_DEFLATED) as z:
     assert.notEqual(v1.id, v2.id);
     const [g] = (await admin("me")).body.games;
     assert.equal(g.current_id, v2.id);
+    assert.equal(g.needs_network, false);
+    await admin("games/edit", { ...g, needs_network: true }).expect(200);
+    assert.equal((await other("me")).body.games[0].needs_network, true);
     await admin("games/edit", { ...g, current_id: v1.id }).expect(200);
     assert.equal((await other("me")).body.games[0].current_id, v1.id);
     await user("games")
@@ -882,8 +896,11 @@ exit 1
             },
           },
         );
-      let worker;
+      let worker, runId;
+      const oldMode = process.env.GAME_NETWORK;
       try {
+        process.env.GAME_NETWORK = "restricted";
+        await query("update games set needs_network=true where id=$1", [game.id]);
         const invalid = connect(key, "x");
         await assert.rejects(once(invalid, "open"));
         worker = connect(key, region.token);
@@ -896,6 +913,7 @@ exit 1
           if (!workerAllows(args))
             return worker.send(JSON.stringify(["close", id, 1]));
           validCommands.push(args);
+          if (args[0] === "run") runId = id;
           if (args[0] !== "run") worker.send(JSON.stringify(["close", id, 0]));
         });
         worker.send(
@@ -925,8 +943,37 @@ exit 1
         await admin("instances", body).expect(503);
         await user("access", { id: started.id }).expect(403);
         await admin("access", { id: started.id }).expect(200);
+        assert.equal(validCommands.find((a) => a[0] === "run")[5], "none");
+        worker.send(
+          JSON.stringify([
+            "stderr",
+            runId,
+            Buffer.from("UnknownHostException: private.example").toString(
+              "base64",
+            ),
+          ]),
+        );
         await admin("stop", { id: started.id }).expect(200);
+        worker.send(
+          JSON.stringify(["status", 2 * 1024 ** 3, "DigitalOcean sgp1", true]),
+        );
         await admin("instances/restart", { id: started.id }).expect(200);
+        assert.equal(
+          validCommands.findLast((a) => a[0] === "run")[5],
+          "zeta-game",
+        );
+        worker.send(
+          JSON.stringify([
+            "stderr",
+            runId,
+            Buffer.from("SocketException: private.example").toString("base64"),
+          ]),
+        );
+        const result = (await admin("me")).body.runs.find(
+          (r) => r.id === started.id,
+        );
+        assert.match(result.diagnosis, /tidak bisa menjangkau/);
+        assert.doesNotMatch(result.diagnosis, /private.example/);
         await admin("instances/delete", { id: started.id }).expect(200);
         assert.equal(validCommands.filter((a) => a[0] === "run").length, 2);
         assert.deepEqual(validCommands.at(-1), [
@@ -939,6 +986,9 @@ exit 1
         const replay = connect(randomBytes(32).toString("hex"), region.token);
         await assert.rejects(once(replay, "open"));
       } finally {
+        if (oldMode === undefined) delete process.env.GAME_NETWORK;
+        else process.env.GAME_NETWORK=oldMode;
+        await query("update games set needs_network=false where id=$1", [game.id]);
         worker?.terminate();
         await new Promise((done) => server.close(done));
       }
@@ -1037,4 +1087,109 @@ test("two fingers, diagonal, overlapping fire and focus loss", () => {
     ["ArrowUp", false],
     ["Enter", false],
   ]);
+});
+
+test("exact worker session and RMS network policies", async () => {
+  const { workerAllows, gameLimits, offlineLimits } =
+    await import("./src/docker-command.js");
+  const n = "zeta-" + randomUUID();
+  const run = (flags) => [
+    "run",
+    "-i",
+    "--name",
+    n,
+    ...flags,
+    "-v",
+    n + ":/save",
+    "zetavnc",
+    "240",
+    "320",
+  ];
+  assert.deepEqual(gameLimits.slice(0, 4), [
+    "--network",
+    "zeta-game",
+    "--dns",
+    "1.1.1.1",
+  ]);
+  assert.deepEqual(offlineLimits.slice(0, 2), ["--network", "none"]);
+  assert.deepEqual(gameLimits.slice(4), offlineLimits.slice(2));
+  for (const flags of [gameLimits, offlineLimits])
+    assert.ok(workerAllows(run(flags)));
+  for (const extra of [
+    ["--privileged"],
+    ["--cap-add", "NET_ADMIN"],
+    ["-v", "/var/run/docker.sock:/docker.sock"],
+    ["--network", "host"],
+  ])
+    assert.ok(!workerAllows(run([...gameLimits, ...extra])));
+  for (const [from, to] of [
+    ["zeta-game", "host"],
+    ["1.1.1.1", "127.0.0.1"],
+    ["--read-only", "--privileged"],
+  ])
+    assert.ok(!workerAllows(run(gameLimits.map((x) => (x === from ? to : x)))));
+  for (const restore of [true, false]) {
+    const rms = (flags) => [
+      "run",
+      "--rm",
+      "-i",
+      ...flags,
+      "-v",
+      n + ":/save" + (restore ? "" : ":ro"),
+      "--entrypoint",
+      "tar",
+      "zetavnc",
+      ...(restore
+        ? ["-xf", "-", "--no-same-owner", "--no-same-permissions"]
+        : ["-cf", "-", "rms", "config"]),
+    ];
+    assert.ok(workerAllows(rms(offlineLimits)));
+    assert.ok(!workerAllows(rms(gameLimits)));
+  }
+});
+test("fail closed without bridge or firewall verification, and bounded late diagnostics", async () => {
+  const { networkReady, verifyEgress, observeOutput, diagnosis } =
+    await import("./src/egress.js");
+  assert.equal(await networkReady("none", async () => true), false);
+  assert.equal(
+    await networkReady("restricted", () =>
+      verifyEgress("/tmp/" + randomUUID()),
+    ),
+    false,
+  );
+  assert.equal(await networkReady("restricted", async () => false), false);
+  assert.equal(await networkReady("restricted", async () => true), true);
+  const item = { onlineAllowed: true };
+  const watch = observeOutput(item);
+  watch("startup".repeat(2000));
+  assert.equal(diagnosis(item), null);
+  watch("secret ConnectExcep");
+  watch("tion: sensitive data");
+  assert.match(diagnosis(item), /tidak bisa menjangkau/);
+  assert.doesNotMatch(diagnosis(item), /secret|sensitive/);
+  item.onlineAllowed = false;
+  assert.match(diagnosis(item), /belum diizinkan/);
+});
+test("dry-run prints isolated bridge and ordered filters without privileges", () => {
+  const rules = execFileSync(
+    "bash",
+    ["deployment/scripts/game-egress.sh", "--dry-run"],
+    { encoding: "utf8" },
+  );
+  assert.match(rules, /enable_icc=false/);
+  assert.match(rules, /--ipv6=false/);
+  for (const d of [
+    "169.254.0.0/16",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "25,465,587",
+    "--hashlimit-mode srcip",
+  ])
+    assert.ok(
+      rules.includes(d) && rules.indexOf(d) < rules.indexOf("-j ACCEPT"),
+    );
+  assert.match(rules, /-I DOCKER-USER 1 -i zeta-game -j ZETA-GAME/);
+  assert.match(rules, /-I INPUT 1 -i zeta-game -j DROP/);
 });

@@ -10,7 +10,13 @@
 
 ## Katalog starter
 
-Installer dan update ZetaVNC mengimpor 30 judul JAR/JAD resmi dari [J2ME Game Archive](https://github.com/agneay/j2me-100-games), dengan [lisensi MIT](../game/starter/LICENSE). Pengguna dengan slot tersedia bisa langsung masuk ke **Emulator → Buat sesi → Template siap pakai**. Semua game mulai dengan **Generic MIDP 2.0 (240×320)**. Gunakan D-Pad, OK, softkey, atau angka sesuai petunjuk game. Mode jaringan di dalam emulator tetap nonaktif.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:43dd3d3eeadbde079dfd3a1595b93cbcb96657317e3278b0205c20c6c07964b3 -->
+
+Installer dan update ZetaVNC mengimpor 30 judul JAR/JAD resmi dari [J2ME Game Archive](https://github.com/agneay/j2me-100-games), dengan [lisensi MIT](../game/starter/LICENSE). Pengguna dengan slot tersedia bisa langsung masuk ke **Emulator → Buat sesi → Template siap pakai**. Semua game mulai dengan **Generic MIDP 2.0 (240×320)**. Gunakan D-Pad, OK, softkey, atau angka sesuai petunjuk game. Template starter tetap memakai jaringan `none`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Aset rilis dipaketkan bersama repositori dan diverifikasi dengan SHA256 sebelum diimpor; server tidak mengunduh game satu per satu. Importer melewati judul publik dengan nama sama atau checksum JAR yang sudah ada. Nama, versi, profil, deskripsi dan status aktif yang diubah admin dipertahankan pada update berikutnya. Game pribadi tidak diubah. Untuk instalasi lokal, jalankan `npm run db` lalu `npm run seed:starter`.
 
@@ -34,11 +40,36 @@ Buka **Emulator → Buat sesi**. Pelanggan dengan paket aktif dan slot kosong da
 
 <!-- coderabbit-ai-generated-section:v1:82583ed59ad4dcfc0559e560ba40b7289b88e66b1a9fecdd638e686e5de6d064 -->
 
-- **Unggah JAR sendiri:** unggah JAR MIDlet J2ME asli, atau ZIP maksimal 8 MiB yang berisi tepat satu JAR dan paling banyak satu JAD pasangannya (64 KiB). APK dan DEX seperti `converted.dex` ditolak. File valid disimpan di koleksi pribadi. Jika FreeJ2ME gagal menjalankan game, coba JAR asli atau profil lain, atau buat sesi baru setelah mengganti versi.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:300cb86c55091f834d96db557ddd21eb093e2617484d034503f654323939ca50 -->
+
+- **Unggah JAR sendiri:** unggah JAR MIDlet J2ME asli, atau ZIP maksimal 8 MiB yang berisi tepat satu JAR dan paling banyak satu JAD pasangannya (64 KiB). ZIP yang sebenarnya JAR (manifest MIDlet dan kelas utama di dalam arsip) diproses sebagai JAR dengan pemeriksaan yang sama. Paket Android/J2ME Loader seperti `converted.dex` bersama `pp.jar` ditolak; gunakan JAR MIDlet asli. File valid disimpan di koleksi pribadi. Jika FreeJ2ME gagal menjalankan game, coba JAR asli atau profil lain, atau buat sesi baru setelah mengganti versi.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->- **File saya:** mulai sesi lain dengan JAR yang sudah disimpan, tanpa mengunggah lagi.
 
-Setelah emulator siap, pilih **Main di Web** atau **RealVNC Viewer** pada daftar sesi. Template menetapkan profil layar saja; kompatibilitas bergantung pada game. Emulator terisolasi dari jaringan; game yang membutuhkan akses ke server internet tidak bisa memakai mode online dari sesi ini.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a1d3ee2243fb9fed7f7b8918f3f45f05373a3996bcbaa7bc4163eb299cfff88c -->
+
+Setelah emulator siap, pilih **Main di Web** atau **RealVNC Viewer** pada daftar sesi.
+
+## Jaringan untuk game online
+
+`GAME_NETWORK=none` adalah bawaan. Instalasi dan pembaruan memasang `zeta-egress.service` dan soket pemeriksa. Untuk mengaktifkan jaringan terbatas:
+
+1. Pastikan Docker memakai iptables dengan `DOCKER-USER`, subnet `172.30.240.0/24` kosong, dan layanan `zeta-egress` aktif. Pada worker lama yang baru pertama kali menerima kode ini melalui updater versi lama, jalankan `cd /opt/zetavnc-worker && sudo bash deployment/scripts/setup-egress.sh` sekali setelah pembaruan.
+2. Periksa `sudo /usr/local/libexec/zeta-egress --check` pada setiap VPS (harus `OK`). Jika gagal, lihat `sudo journalctl -u zeta-egress` dan perbaiki konflik sebelum `sudo systemctl restart zeta-egress`. Pratinjau tanpa menulis aturan: `bash deployment/scripts/game-egress.sh --dry-run`.
+3. Setel `GAME_NETWORK=restricted` di `/opt/zetavnc/.env` dan di `/etc/zetavnc-worker.env` untuk setiap region yang diizinkan. Mulai ulang `zetavnc` di utama dan `zetavnc-worker` di region setelah sesi berhenti. Worker lama tanpa dukungan ini tetap offline untuk game.
+4. Di panel admin, edit game publik dan centang **Izinkan jaringan terbatas**. Migrasi 011 menandai template publik bernama persis **Ksatria Online** (tanpa membedakan kapital) yang sudah ada. Izin mengikuti game lintas versi, berlaku saat mulai sesi berikutnya. Untuk mencabut segera, hentikan sesi terkait.
+
+**Batas emulator:** pada revisi FreeJ2ME di atas, `javax.microedition.io.Connector.open` masih dikomentari. `openInputStream` untuk HTTP/socket dan `openDataInputStream` menghasilkan stream tiruan. `SocketConnection` dan `HttpConnection` berupa antarmuka. Konektivitas Docker tidak cukup untuk login game. Usulan patch terpisah: implementasikan ketiga overload `open`, adapter klien TCP dan HTTP dengan timeout, mode baca/tulis, stream data, status/header dan penutupan resource. Pertahankan `resource:`; uji MIDlet terhadap server uji dan mode offline sebelum mengubah pin.
+
+**Diagnosis jaringan** menampilkan indikasi kegagalan yang pernah tercatat selama sesi aktif, termasuk setelah menu terbuka. Ketiadaan pesan tidak membuktikan koneksi berhasil: game dapat menangkap pengecualian tanpa mencetaknya.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 
 <!-- /coderabbit-ai-generated:v1 -->

@@ -25,6 +25,8 @@ class WorkerUpdate(unittest.TestCase):
             git(main, "config", "user.name", "Test")
             source = main / "backend/src/region-worker.js"
             source.parent.mkdir(parents=True)
+            (main / "deployment/scripts").mkdir(parents=True)
+            (main / "deployment/scripts/setup-egress.sh").write_text("exit 0\n")
             source.write_text("// initial\n")
             git(main, "add", ".")
             git(main, "commit", "-m", "initial")

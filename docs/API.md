@@ -11,7 +11,13 @@ Semua rute HTTP menggunakan awalan `/api`. Format JSON kecuali upload multipart.
 
 - Pelanggan: POST `/games` (jar, jad opsional), `/favorite` (game, on), `/start` (game, profile), `/start/template` (game), `/session` (id, action stop/restart/logs), `/automation` (id, minutes, recover), `/access` (id), `/save` (id, restore), `/control` (game, config), `/support` (question), `/read`, `/profile` (name, theme, old dan password opsional). WebSocket `/vnc/:id` menggunakan cookie serta subprotokol binary.
 
-`POST /start/template` memulai sesi dari versi aktif game publik dengan profil dari katalog, dengan pemeriksaan masa sewa, kuota, dan kapasitas yang sama seperti `POST /start`. Untuk file pribadi, kirim JAR/JAD melalui `POST /games` dan pakai `game` dari respons saat memanggil `POST /start`. `GET /me` mengembalikan `sub.used` untuk jumlah slot paket yang sedang terpakai. Admin dapat mengatur `template_profile` melalui `POST /games/edit`; gunakan nama profil dari `GET /me`.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7edabee1540ca5694fc3c9f3524e7a30107f56de31d5ffddf09ead093074faa4 -->
+
+`POST /start/template` memulai sesi dari versi aktif game publik dengan profil dari katalog, dengan pemeriksaan masa sewa, kuota, dan kapasitas yang sama seperti `POST /start`. Untuk file pribadi, kirim JAR/JAD melalui `POST /games` dan pakai `game` dari respons saat memanggil `POST /start`. `GET /me` mengembalikan `sub.used` untuk jumlah slot paket yang sedang terpakai. Admin dapat mengatur `template_profile` melalui `POST /games/edit`; gunakan nama profil dari `GET /me`. `POST /games/edit` juga menerima boolean `needs_network` untuk game publik. `GET /me` menyertakan `runs[].diagnosis` (teks atau null); aksi `logs` hanya mengembalikan ringkasan diagnosis di field `logs`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 - Admin: POST `/packages`, `/users`, `/games/upload`, `/games/edit`, `/games/remove`, `/games/category`, `/roles`, `/admins`, `/presets`, `/notifications`, `/support`, `/stop`, `/check` dan `/backups`. Lihat validasi di backend/src/app.js dan formulir di frontend/src/App.jsx. Daftar pengelolaan terbaru dibatasi untuk invoice, audit dan sesi.

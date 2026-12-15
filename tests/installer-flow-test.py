@@ -73,7 +73,7 @@ class InstallerFlowTest(unittest.TestCase):
             script = script.replace('/etc/nginx/sites-', str(root / 'etc/nginx/sites-'))
             installer = app / 'deployment/scripts/install.sh'
             installer.write_text(script)
-            for name in ['emulator.sh', 'health-check.sh', 'publish-worker-release.sh']:
+            for name in ['emulator.sh', 'setup-egress.sh', 'health-check.sh', 'publish-worker-release.sh']:
                 (app / 'deployment/scripts' / name).write_text('#!/bin/bash\nexit 0\n')
                 (app / 'deployment/scripts' / name).chmod(0o755)
             bin_dir = root / 'bin'

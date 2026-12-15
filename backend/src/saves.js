@@ -1,5 +1,6 @@
 import { check, tx } from "./db.js";
-import { limits, spawnDocker } from "./runtime.js";
+import { offlineLimits } from "./docker-command.js";
+import { spawnDocker } from "./runtime.js";
 function archive(id, region, data) {
   return new Promise((resolve, reject) => {
     const p = spawnDocker(
@@ -8,7 +9,7 @@ function archive(id, region, data) {
         "run",
         "--rm",
         "-i",
-        ...limits,
+        ...offlineLimits,
         "-v",
         `zeta-${id}:/save${data ? "" : ":ro"}`,
         "--entrypoint",

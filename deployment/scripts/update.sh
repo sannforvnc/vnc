@@ -22,6 +22,7 @@ if [[ ${1:-} == --update-vpn ]]; then
     echo 'VPN belum siap; melanjutkan pembaruan portal web.' >&2
   fi
 fi
+bash deployment/scripts/setup-egress.sh
 systemctl restart zetavnc
 deployment/scripts/health-check.sh
 bash deployment/scripts/publish-worker-release.sh

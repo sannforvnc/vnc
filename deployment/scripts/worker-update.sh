@@ -44,6 +44,7 @@ git diff --quiet "$current" "$wanted" -- deployment/Dockerfile deployment/run.sh
 git merge --ff-only "$wanted"
 if [[ -d node_modules ]]; then mv node_modules "$stage/previous-deps"; fi
 mv "$stage/source/node_modules" node_modules
+bash deployment/scripts/setup-egress.sh
 systemctl start zetavnc-worker
 paused=0
 echo "Worker diperbarui ke $wanted."

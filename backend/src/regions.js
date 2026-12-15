@@ -156,7 +156,7 @@ function attach(id, socket, ip) {
           ? data
           : null;
       peer.lastStatus = Date.now();
-      peer.health = { free: ref };
+      peer.health = { free: ref, restricted: msg[3] === true };
       if (location !== recordedLocation) {
         recordedLocation = location;
         await query(

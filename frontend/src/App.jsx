@@ -590,6 +590,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                 (r.admin_owner ? " · Pribadi admin" : " · Pelanggan #" + r.uid)}
               {r.created_by_admin && " · Sesi gratis dari admin"}
             </p>
+            {r.diagnosis && <p role="status">{r.diagnosis}</p>}
             {(!admin || r.admin_owner === a.id) && r.state === "Online" && (
               <section className="play-options" aria-label="Pilih cara bermain">
                 <h4>Pilih cara bermain</h4>
@@ -689,7 +690,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                       }
                     >
                       <Terminal />
-                      Log
+                      Diagnosis jaringan
                     </button>
                   )}
                 </>
@@ -959,6 +960,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                           ...b,
                           id: g.id,
                           active: !!b.active,
+                          needs_network: !!b.needs_network,
                         }),
                       )}
                     >
@@ -1001,6 +1003,7 @@ function Content({ data: d, admin, act, plans, run, current: k, tell, load }) {
                         />{" "}
                         Aktif
                       </label>
+                      <label><input type="checkbox" name="needs_network" defaultChecked={g.needs_network} /> Izinkan jaringan terbatas (mulai sesi berikutnya)</label>
                       <button>Simpan</button>
                     </form>
                     {upload(g.id)}

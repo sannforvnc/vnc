@@ -62,7 +62,8 @@ if [[ -n $invite ]]; then
   mv -f "$work" "$config"
 fi
 unset invite key
-install -m 644 deployment/worker/zetavnc-worker{,-update}.service deployment/worker/zetavnc-worker-update.timer /etc/systemd/system/zetavnc-worker.service
+install -m 644 deployment/worker/zetavnc-worker{,-update}.service deployment/worker/zetavnc-worker-update.timer /etc/systemd/system/
+bash deployment/scripts/setup-egress.sh
 systemctl daemon-reload
 systemctl enable zetavnc-worker
 systemctl restart zetavnc-worker

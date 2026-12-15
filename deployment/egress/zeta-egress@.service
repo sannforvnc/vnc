@@ -1,0 +1,12 @@
+[Unit]
+Description=Verify ZetaVNC game firewall
+
+[Service]
+ExecStart=/usr/local/libexec/zeta-egress --check
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=6
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=full

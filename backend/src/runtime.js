@@ -4,7 +4,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { freemem } from "node:os";
 import { createServer } from "node:net";
 import { query, check, tx } from "./db.js";
-import { limits } from "./docker-command.js";
+import { networkReady, diagnosis, observeOutput } from "./egress.js";
+import { gameLimits, offlineLimits } from "./docker-command.js";
 import { regionHealth, remoteSpawn } from "./regions.js";
 import { workerPath } from "./worker-wire.js";
 import { vpnConfig, validVpnPeer, listenExternalVnc } from "./external-vnc.js";
@@ -18,7 +19,7 @@ const localDocker = async (...args) =>
 const live = new Map(),
   name = (id) => "zeta-" + id;
 export const quota = `select s.*,s.slots+coalesce((select sum(slots) from subscription_sessions where uid=s.uid and expires>now()),0)::int as quota from subscriptions s join users u on u.id=s.uid where s.uid=$1 and not u.suspended and s.expires>now()`;
-export { limits };
+export const sessionDiagnosis = id => diagnosis(live.get(id));
 export function spawnDocker(region, args, options) {
   return region ? remoteSpawn(region, args) : spawn("docker", args, options);
 }
@@ -267,16 +268,27 @@ export async function launch(uid, game, profile, previous, options) {
   };
   live.set(id, item);
   try {
-    const [{ jar }] = await query(
-      "select jar from game_files where version=$1",
+    const [{ jar, needs_network }] = await query(
+      "select f.jar,g.needs_network from game_files f join game_versions v on v.id=f.version join games g on g.id=v.game where f.version=$1",
       [row.version],
     );
+    item.requested = needs_network;
+    item.onlineAllowed =
+      needs_network &&
+      process.env.GAME_NETWORK === "restricted" &&
+      (row.region_id
+        ? regionHealth(row.region_id)?.restricted
+        : await networkReady());
+    if (needs_network && row.region_id && !item.onlineAllowed)
+      console.warn(
+        "Region tidak mengaktifkan jaringan game; fallback --network none.",
+      );
     const proc = spawnDocker(row.region_id, [
       "run",
       "-i",
       "--name",
       name(id),
-      ...limits,
+      ...(item.onlineAllowed ? gameLimits : offlineLimits),
       "-v",
       name(id) + ":/save",
       "zetavnc",
@@ -286,22 +298,12 @@ export async function launch(uid, game, profile, previous, options) {
     proc.stdin.on("error", () => {});
     proc.stdin.end(Buffer.concat([Buffer.from(item.key + "\n"), jar]));
     // FreeJ2ME can leave its AWT window open after reporting a load error.
-    // Keep only a bounded tail of the startup output; never return raw logs here.
-    let startup = "";
-    const gameError =
-      /(?:Couldn't load jar|Error Running Jar|Problem Constructing .* class:|Can't Find startApp Method)/;
-    const watchStartup = (chunk) => {
-      startup = (startup + chunk.toString()).slice(-4096);
-      if (gameError.test(startup)) item.gameFailed = true;
-      if (
-        /UnknownHostException|Network is unreachable|No route to host/i.test(
-          startup,
-        )
-      )
-        item.networkFailed = true;
-    };
-    proc.stdout.on("data", watchStartup);
-    proc.stderr.on("data", watchStartup);
+    proc.stdout.on("data", observeOutput(item));
+    proc.stderr.on("data", observeOutput(item));
+    proc.stderr.on("data", (b) => {
+      if (b.toString().includes("ZETA_EGRESS_OFFLINE"))
+        item.onlineAllowed = false;
+    });
     proc.on("error", () => (item.failed = true));
     proc.on("close", () => (item.failed = true));
     for (let n = 0; n < 20; n++) {
@@ -324,10 +326,6 @@ export async function launch(uid, game, profile, previous, options) {
     // x11vnc becomes ready before Java loads the MIDlet.
     await new Promise((resolve) => setTimeout(resolve, 1250));
     if (item.failed || item.gameFailed) throw Error("Runtime");
-    proc.stdout.removeListener("data", watchStartup);
-    proc.stderr.removeListener("data", watchStartup);
-    proc.stdout.resume();
-    proc.stderr.resume();
     check(live.get(id) === item);
     item.server = createServer((socket) => {
       try {
@@ -388,12 +386,11 @@ export async function launch(uid, game, profile, previous, options) {
     });
     check(
       false,
-      item.networkFailed
-        ? "Game mencoba tersambung ke server. Emulator ZetaVNC berjalan tanpa jaringan."
-        : item.gameFailed
+      ((item.networkFailed || item.connectorFailed) && diagnosis(item)) ||
+        (item.gameFailed
           ? "FreeJ2ME tidak dapat menjalankan game ini. Coba JAR MIDlet asli atau profil perangkat lain."
-          : "Emulator tidak dapat dimulai. Periksa file game dan layanan Docker.",
-      item.gameFailed || item.networkFailed ? 422 : 503,
+          : "Emulator tidak dapat dimulai. Periksa file game dan layanan Docker."),
+      item.gameFailed || item.networkFailed || item.connectorFailed ? 422 : 503,
     );
   }
 }
@@ -606,15 +603,6 @@ async function enforce() {
     }
   }
 }
-export async function logs(id) {
-  const [row] = await query(
-    "select region_id from emulator_instances where id=$1",
-    [id],
-  );
-  check(row, "Sesi tidak ditemukan", 404);
-  return dockerAt(row.region_id, "logs", "--tail", "50", name(id));
-}
-
 export function disconnectExternal(uid) {
   for (const item of live.values()) {
     if (item.uid !== uid) continue;

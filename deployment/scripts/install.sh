@@ -61,6 +61,7 @@ systemctl reload nginx
 ufw allow 'Nginx Full'
 ufw allow "${SSH_PORT:-22}/tcp"
 ufw --force enable
+bash deployment/scripts/setup-egress.sh
 certbot --nginx --redirect --keep-until-expiring -m admin@zeetasi.my.id --agree-tos -n -d zetavnc.zeetasi.my.id -d admin.zeetasi.my.id
 deployment/scripts/health-check.sh
 bash deployment/scripts/publish-worker-release.sh

@@ -4,6 +4,8 @@ import { monitor, sweep, upgrade } from "./runtime.js";
 import { query } from "./db.js";
 import { startPaymentPolling } from "./payment-poller.js";
 import { upgradeWorkers } from "./regions.js";
+import { networkReady } from "./egress.js";
+await networkReady();
 await sweep();
 setInterval(
   () => monitor().catch((e) => console.error("Monitor", e.code)),

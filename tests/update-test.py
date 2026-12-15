@@ -14,6 +14,7 @@ class UpdateTest(unittest.TestCase):
             root = Path(tmp)
             scripts = root / "deployment/scripts"
             scripts.mkdir(parents=True)
+            (scripts / "setup-egress.sh").write_text("exit 0\n")
             envfile = root / ".env"
             initial_env = "NODE_ENV=production\n"
             envfile.write_text(initial_env)

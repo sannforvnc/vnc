@@ -1,3 +1,4 @@
+import { networkReady } from "./egress.js";
 import { spawn } from "node:child_process";
 import { freemem } from "node:os";
 import { WebSocket } from "ws";
@@ -57,6 +58,7 @@ function failCommand(socket, id) {
   send(socket, ["close", id, 1]);
 }
 
+await networkReady();
 const location = await detectLocation();
 function connect() {
   const socket = new WebSocket(url, {
@@ -65,7 +67,13 @@ function connect() {
     handshakeTimeout: 5000,
   });
   const running = new Map();
-  const state = () => send(socket, ["status", freemem(), location]);
+  const state = () =>
+    send(socket, [
+      "status",
+      freemem(),
+      location,
+      process.env.GAME_NETWORK === "restricted",
+    ]);
   const timer = setInterval(state, 10000);
   let alive = Date.now();
   const watchdog = setInterval(() => {
@@ -94,7 +102,10 @@ function connect() {
     if (type === "open") {
       if (p || running.size >= 128 || !workerAllows(data))
         return failCommand(socket, id);
-      const child = spawn("docker", data);
+      const child =
+        data[0] === "run" && data[5] === "zeta-game"
+          ? spawn(process.execPath, ["backend/src/checked-run.js", ...data])
+          : spawn("docker", data);
       running.set(id, child);
       child.stdin.on("error", () => {});
       child.on("error", () =>
