@@ -41,7 +41,19 @@ Pastikan akun yang dijual dapat dialihkan sesuai ketentuan penyedia; jelaskan st
 
 <!-- coderabbit-ai-generated-section:v1:f69b51c19e7111692e7a217e26f4fb8745d91e887fc9c573ea3e76d1bab99b3c -->
 
-3. **Hubungkan Civo** memeriksa token lalu menyinkronkan ukuran, lokasi, dan image Ubuntu yang tersedia. Akun Civo aktif yang sudah ada ikut menggunakan sinkronisasi otomatis. Data ukuran yang belum dipetakan ditampilkan sebagai belum tersedia untuk dibeli. Civo tidak mengembalikan harga jual IDR atau durasi dalam daftar ukuran; tetapkan keduanya secara akurat sebelum menjual. Untuk katalog otomatis, harga di bawah biaya tidak lagi diblokir oleh margin. Batas belanja global dan akun, kurs, kuota, dan tombol penghentian tetap berlaku; akun Civo baru dimulai dengan anggaran USD 0 dan penjualan tidak dibuka otomatis. Cadangan biaya memakai 744 jam per pesanan dan merupakan perkiraan. Harga murah dapat merugi; periksa tagihan provider. Matikan jeda hanya setelah uji aktivasi, penghapusan dan rekonsiliasi akun uji.
+3. **Hubungkan Civo** memeriksa token lalu menyinkronkan ukuran, lokasi, dan image Ubuntu yang tersedia. Akun Civo aktif yang sudah ada ikut menggunakan sinkronisasi otomatis. Data ukuran yang belum dipetakan ditampilkan sebagai belum tersedia untuk dibeli. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:dd0e6b995fd5c8af1b9d013fe43bf8851fd85066454bc35147b7e8a7be261d18 -->
+
+Enam harga awal ditetapkan untuk 30 hari: 1 GB Rp5.000, 2 GB Rp6.000, 4 GB Rp7.000, 8 GB Rp8.000, 16 GB Rp10.000, dan 32 GB Rp15.000. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f12bc45ce9ed4871d578b48f390257d1f659432702c34e2746f1dae91b2f6fea -->
+
+Harga, nama, dan spesifikasi yang sudah diedit admin dipertahankan; satuan paket asli diubah menjadi 30 hari.
+
+<!-- /coderabbit-ai-generated:v1 --> Civo tidak mengembalikan harga jual IDR atau durasi dalam daftar ukuran; ukuran lain memerlukan harga sebelum dijual.
+
+<!-- /coderabbit-ai-generated:v1 --> Untuk katalog otomatis, harga di bawah biaya tidak lagi diblokir oleh margin. Batas belanja global dan akun, kurs, kuota, dan tombol penghentian tetap berlaku; akun Civo baru dimulai dengan anggaran USD 0 dan penjualan tidak dibuka otomatis. Cadangan biaya memakai 744 jam per pesanan dan merupakan perkiraan. Harga murah dapat merugi; periksa tagihan provider. Matikan jeda hanya setelah uji aktivasi, penghapusan dan rekonsiliasi akun uji.
 
 <!-- /coderabbit-ai-generated:v1 -->
 4. Verifikasi kontak lewat kanal bantuan sebelum menandai akun terverifikasi. Batas awal tiga VPS. Pesanan pertama ≥16 GB dapat ditinjau sebelum pembuatan. **Buat VPS gratis** memilih penerima, paket, lokasi, OS, jenis akses, alasan dan durasi (kosong = tanpa batas). Kuota dan anggaran tetap terpakai. Cabut dengan Hapus. Hentikan semua provisioning memblokir penjualan dan pembuatan baru, tidak membatalkan permintaan yang sudah dikirim.

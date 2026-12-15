@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { civo } from "./src/vps/providers/civo.js";
 const schema = "cloud_" + randomBytes(8).toString("hex");
 process.env.PGOPTIONS = "-c search_path=" + schema;
@@ -107,6 +108,49 @@ test("VPS transactions and HTTP provider", async (t) => {
     await pool.end();
   });
   execFileSync(process.execPath, ["backend/src/setup.js"]);
+  await t.test(
+    "original VPS prices use 30-day billing without overwriting customized plans",
+    async () => {
+      const plans = await query(
+        "select ram_mb, vcpu, price, unit, active from vps_plans order by ram_mb",
+      );
+      assert.deepEqual(
+        plans.map(({ ram_mb, vcpu, price, unit, active }) => [
+          ram_mb,
+          vcpu,
+          price,
+          unit,
+          active,
+        ]),
+        [
+          [1024, 1, 5000, "month", false],
+          [2048, 1, 6000, "month", false],
+          [4096, 2, 7000, "month", false],
+          [8192, 4, 8000, "month", false],
+          [16384, 4, 10000, "month", false],
+          [32768, 8, 15000, "month", false],
+        ],
+      );
+      const migration = readFileSync(
+        "database/migrations/023_vps_monthly_prices.sql",
+        "utf8",
+      );
+      await query(
+        "update vps_plans set unit='day' where id=1; update vps_plans set price=6001,unit='week' where id=2",
+      );
+      await query(migration);
+      assert.deepEqual(
+        await query(
+          "select id,price,unit from vps_plans where id in (1,2) order by id",
+        ),
+        [
+          { id: 1, price: 5000, unit: "month" },
+          { id: 2, price: 6001, unit: "week" },
+        ],
+      );
+      await query("update vps_plans set price=6000,unit='month' where id=2");
+    },
+  );
   await assert.rejects(
     civo(2, "wrong", transport).validateCredentials(),
     (e) => e.code === "kredensial" && !e.message.includes(token),
@@ -144,7 +188,18 @@ test("VPS transactions and HTTP provider", async (t) => {
   full = true;
   await assert.rejects(buy(), /Stok/);
   full = false;
+  await query(
+    "update vps_plans set unit='month' where id=1;update provider_accounts set auto_catalog=true where id=1",
+  );
   await Promise.all([buy(), buy()]);
+  assert.equal(
+    (await query("select days from vps_orders where id=$1", [b.requestId]))[0]
+      .days,
+    30,
+  );
+  await query(
+    "update vps_plans set unit='day' where id=1;update provider_accounts set auto_catalog=false where id=1",
+  );
   assert.equal((await query("select balance from users"))[0].balance, "1000");
   await assert.rejects(
     checkout(1, { ...b, requestId: randomUUID() }, null, make),
