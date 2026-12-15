@@ -1,0 +1,7 @@
+[Unit]
+Description=ZetaVNC Viewer source filter
+After=postgresql.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/zetavnc/deployment/scripts/viewer-filter.sh
+PrivateTmp=true

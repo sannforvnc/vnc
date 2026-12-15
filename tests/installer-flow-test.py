@@ -56,6 +56,7 @@ class InstallerFlowTest(unittest.TestCase):
             (app / 'deployment/scripts').mkdir(parents=True)
             shutil.copy(ROOT / '.env.example', app / '.env.example')
             shutil.copy(ROOT / 'deployment/scripts/gateway-env.sh', app / 'deployment/scripts/gateway-env.sh')
+            shutil.copy(ROOT / "deployment/scripts/cloud-key.sh", app / "deployment/scripts/cloud-key.sh")
             shutil.copytree(ROOT / 'deployment/systemd', app / 'deployment/systemd')
             shutil.copytree(ROOT / 'deployment/nginx', app / 'deployment/nginx')
             # Redirect OS checks and service files to the isolated tree. All external
@@ -109,6 +110,7 @@ exec /usr/bin/install "${args[@]}"
             config = app / '.env'
             self.assertEqual(config.stat().st_mode & 0o777, 0o640)
             before = config.read_bytes()
+            self.assertEqual(before.count(b"\nVPS_SECRET_KEY="), 1)
             env_check = dict(os.environ, EXPECTED=KEY)
             env_check.pop('GATEWAY_API_KEY', None)
             subprocess.run([shutil.which('node'), '--env-file='+str(config), '-e', 'if(process.env.GATEWAY_API_KEY!==process.env.EXPECTED)process.exit(1)'], env=env_check, check=True)

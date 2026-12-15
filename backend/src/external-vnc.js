@@ -197,6 +197,7 @@ export function securityResult(report) {
     }
   };
 }
+const activeByPeer = new Map();
 export async function listenPublicVnc(
   config,
   authorize,
@@ -236,12 +237,18 @@ export async function listenPublicVnc(
     if (!peers.has(peer) && peers.size >= 2048) return socket.destroy();
     const state = peers.get(peer) || {};
     peers.set(peer, state);
+    const active = activeByPeer.get(peer) || 0;
+    if (active >= 12) return socket.destroy();
     if (!attempt(state, now, 5) || !attempt(all, now, 30) || open >= 4)
       return socket.destroy();
     open++;
+    activeByPeer.set(peer, active + 1);
     const timer = setTimeout(() => socket.destroy(), 10000);
     socket.once("close", () => {
       open--;
+      const remaining = activeByPeer.get(peer) - 1;
+      if (remaining) activeByPeer.set(peer, remaining);
+      else activeByPeer.delete(peer);
       clearTimeout(timer);
     });
     socket.publicPeer = peer;

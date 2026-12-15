@@ -37,13 +37,15 @@ getent group zetavnc >/dev/null || groupadd --system zetavnc
 id zetavnc >/dev/null 2>&1 || useradd --system --gid zetavnc --create-home --shell /usr/sbin/nologin zetavnc
 runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname='zetavnc'" | grep -q 1 || runuser -u postgres -- createuser zetavnc
 runuser -u postgres -- psql -tAc "select 1 from pg_database where datname='zetavnc'" | grep -q 1 || runuser -u postgres -- createdb -O zetavnc zetavnc
-[[ -e .env ]] || install -o root -g zetavnc -m640 .env.example .env
+if [[ ! -e .env ]]; then
+  install -o root -g zetavnc -m640 .env.example .env
+  bash deployment/scripts/cloud-key.sh
+fi
 zeta_save_gateway .env
 install -d -o zetavnc -g zetavnc -m700 storage/backups
 npm ci
 npm run build
 deployment/scripts/emulator.sh
-bash deployment/scripts/cloud-key.sh
 runuser -u zetavnc -- npm run db
 runuser -u zetavnc -- npm run seed:starter
 if ! runuser -u zetavnc -- psql -d zetavnc -Atc 'select 1 from admins limit 1' | grep -q 1; then

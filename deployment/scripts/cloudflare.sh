@@ -7,6 +7,7 @@ sql(){ runuser -u zetavnc -- psql -XAtq -v ON_ERROR_STOP=1 zetavnc -c "$1"; }
 mode=${1:---sync}
 case $mode in
  --sync) desired=$(sql "select enabled from edge_policy where requested>coalesce(applied,'epoch') or (enabled and applied<now()-interval '1 day')")
+  if [[ -z $desired ]] && ! nft list table inet zeta_edge >/dev/null 2>&1;then desired=$(sql "select enabled from edge_policy where active");fi
   [[ -n $desired ]] || exit 0;;
  --dry-run) desired=t;;
  --off) desired=f; sql 'update edge_policy set enabled=false,requested=now()';;
@@ -38,6 +39,12 @@ PY
 fi
 if [[ $mode == --dry-run ]];then cat "$tmp/http" "$tmp/site"; exit 0; fi
 base=/etc/nginx/zetavnc-edge
+script=$(dirname "$0")/edge-filter.py
+python3 "$script" "$tmp/site" >"$tmp/filter"
+nft -c -f "$tmp/filter"
+if [[ $desired == t ]]; then
+  nginx -T 2>/dev/null | grep 'include /etc/nginx/zetavnc-edge/site/' >/dev/null || { echo 'Pasang include Nginx terlebih dahulu'; exit 1; }
+fi
 install -d "$base/http" "$base/site"
 for key in http site;do
  dest=$base/$key/cloudflare.conf
@@ -48,6 +55,11 @@ trap rollback ERR
 for key in http site;do install -m644 "$tmp/$key" "$base/$key/cloudflare.conf";done
 nginx -t
 systemctl reload nginx
+if ! nft -f "$tmp/filter"; then
+ rollback
+ systemctl reload nginx
+ exit 1
+fi
 trap - ERR
 [[ $desired == t || $desired == f ]]
 sql "update edge_policy set active='$desired',ranges=$count,applied=now() where enabled='$desired'"

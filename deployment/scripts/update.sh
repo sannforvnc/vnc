@@ -14,7 +14,6 @@ runuser -u zetavnc -- env PGDATABASE=zetavnc PGHOST=/var/run/postgresql PGUSER=z
 npm ci
 npm run build
 bash deployment/scripts/emulator.sh
-bash deployment/scripts/cloud-key.sh
 runuser -u zetavnc -- env -u DATABASE_URL npm run db
 runuser -u zetavnc -- env -u DATABASE_URL npm run seed:starter
 vpn_ok=1

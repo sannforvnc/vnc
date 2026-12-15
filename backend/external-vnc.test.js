@@ -182,3 +182,34 @@ test("public listener silent denial and fragmented SecurityResult lockout indepe
   now += 900000;
   assert.match(await exchange(port, "127.0.0.2"), /^RFB/);
 });
+test("concurrent Viewer limit is shared across listeners and released on close", async (t) => {
+  const sessions = [],
+    clients = [];
+  t.after(() => {
+    clients.forEach((c) => c.destroy());
+    sessions.forEach((s) => s.close());
+  });
+  for (let i = 0; i < 4; i++) {
+    const port = await reservePort();
+    sessions.push(
+      await listenPublicVnc(
+        { first: port, last: port, address: "127.0.0.1" },
+        () => true,
+        (s) => {
+          s.resume();
+          s.write("RFB");
+        },
+      ),
+    );
+    if (i === 3) {
+      assert.equal(await exchange(port, "127.0.0.5"), "");
+      clients[0].destroy();
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    for (let n = 0; n < (i === 3 ? 1 : 4); n++) {
+      const c = connect({ port, host: "127.0.0.1", localAddress: "127.0.0.5" });
+      clients.push(c);
+      assert.equal(String((await once(c, "data"))[0]), "RFB");
+    }
+  }
+});
