@@ -1159,6 +1159,9 @@ test("fail closed without bridge or firewall verification, and bounded late diag
   );
   assert.equal(await networkReady("restricted", async () => false), false);
   assert.equal(await networkReady("restricted", async () => true), true);
+  const reported = { onlineAllowed: true };
+  observeOutput(reported)("ZETA_CONNECTION_FAILED");
+  assert.match(diagnosis(reported), /tidak bisa menjangkau/);
   const item = { onlineAllowed: true };
   const watch = observeOutput(item);
   watch("startup".repeat(2000));

@@ -13,6 +13,14 @@ else
   git -C "$work/freej2me-$rev" checkout --detach "$rev"
   [[ $(git -C "$work/freej2me-$rev" rev-parse HEAD) == "$rev" ]]
 fi
+# Apply only after upstream verification. Checked exceptions do not change JVM descriptors.
+io="$work/freej2me-$rev/src/javax/microedition/io"
+cp freej2me/*.java "$io/"
+sed -i -E 's/\);[[:space:]]*$/) throws java.io.IOException;/' "$io"/{Connection,InputConnection,OutputConnection,SocketConnection}.java
+sed -i -E '/ (getDate|getExpiration|getLastModified|getHeaderField[A-Za-z]*|getResponse[A-Za-z]+|setRequest[A-Za-z]+)\(/s/\);[[:space:]]*$/) throws java.io.IOException;/' "$io/HttpConnection.java"
+# Ubuntu workers can also have a newer default JDK than the Java 17 container.
+jdk17="/usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)"
+if [[ -x $jdk17/bin/javac ]]; then export JAVA_HOME="$jdk17"; fi
 ant -f "$work/freej2me-$rev/build.xml"
 install -m644 "$work/freej2me-$rev/build/freej2me.jar" freej2me.jar
-docker build -t zetavnc .
+if [[ ${1:-} != --jar-only ]]; then docker build -t zetavnc .; fi

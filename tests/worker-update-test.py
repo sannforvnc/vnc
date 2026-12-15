@@ -27,12 +27,16 @@ class WorkerUpdate(unittest.TestCase):
             source.parent.mkdir(parents=True)
             (main / "deployment/scripts").mkdir(parents=True)
             (main / "deployment/scripts/setup-egress.sh").write_text("exit 0\n")
+            (main / "deployment/scripts/emulator.sh").write_text('echo rebuild >> "$TRACE"\n')
+            overlay = main / "deployment/freej2me/Connector.java"
+            overlay.parent.mkdir()
+            overlay.write_text("// original")
             source.write_text("// initial\n")
             git(main, "add", ".")
             git(main, "commit", "-m", "initial")
             initial = git(main, "rev-parse", "HEAD")
             subprocess.check_call(["git", "clone", "-q", main, worker])
-            source.write_text("// released\n")
+            overlay.write_text("// patched")
             git(main, "commit", "-am", "released")
             released = git(main, "rev-parse", "HEAD")
             source.write_text("// fetched, not deployed\n")
@@ -77,7 +81,7 @@ class WorkerUpdate(unittest.TestCase):
             self.assertEqual(git(worker, "rev-parse", "HEAD"), released)
             self.assertTrue((worker / "node_modules/ready").exists())
             self.assertEqual((tmp / "trace").read_text().splitlines(),
-                             ["stop zetavnc-worker", "start zetavnc-worker"])
+                             ["stop zetavnc-worker", "rebuild", "start zetavnc-worker"])
 
 
 if __name__ == "__main__":

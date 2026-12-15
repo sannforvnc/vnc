@@ -37,7 +37,7 @@ systemctl stop zetavnc-worker
 paused=1
 # No new sessions can arrive after disconnect. Recheck for a session that won the race.
 if ! idle; then echo 'Ada sesi aktif. Pembaruan ditunda.'; exit 0; fi
-git diff --quiet "$current" "$wanted" -- deployment/Dockerfile deployment/run.sh deployment/scripts/emulator.sh || (
+git diff --quiet "$current" "$wanted" -- deployment/Dockerfile deployment/run.sh deployment/freej2me deployment/scripts/emulator.sh || (
   cd "$stage/source"
   bash deployment/scripts/emulator.sh
 )

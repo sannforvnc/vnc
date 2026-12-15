@@ -1,5 +1,6 @@
 """Verify the installer falls back to the exact Git commit if archive download fails."""
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -23,17 +24,22 @@ class EmulatorDownloadTest(unittest.TestCase):
             git(source, 'config', 'user.name', 'Test')
             git(source, 'config', 'user.email', 'test@example.test')
             (source / 'build.xml').write_text('<project/>')
-            git(source, 'add', 'build.xml')
+            io = source / 'src/javax/microedition/io'
+            io.mkdir(parents=True)
+            for name in ['Connection', 'InputConnection', 'OutputConnection', 'SocketConnection', 'HttpConnection']:
+                (io / (name + '.java')).write_text('interface ' + name + ' {}')
+            git(source, 'add', '.')
             git(source, 'commit', '-m', 'fixture')
             revision = git(source, 'rev-parse', 'HEAD')
             app = root / 'app/deployment/scripts'
             app.mkdir(parents=True)
+            shutil.copytree(ROOT / 'deployment/freej2me', app.parent / 'freej2me')
             script = (ROOT / 'deployment/scripts/emulator.sh').read_text().replace(OLD, revision).replace('https://github.com/hex007/freej2me.git', str(source))
             (app / 'emulator.sh').write_text(script)
             fake = root / 'bin'
             fake.mkdir()
             (fake / 'curl').write_text('#!/bin/bash\nexit 22\n')
-            (fake / 'ant').write_text('#!/bin/bash\nmkdir -p "$(dirname "$2")/build"\nprintf jar > "$(dirname "$2")/build/freej2me.jar"\n')
+            (fake / 'ant').write_text('#!/bin/bash\ntest -f "$(dirname "$2")/src/javax/microedition/io/TcpClient.java" || exit 1\nmkdir -p "$(dirname "$2")/build"\nprintf jar > "$(dirname "$2")/build/freej2me.jar"\n')
             (fake / 'docker').write_text('#!/bin/bash\nexit 0\n')
             for f in fake.iterdir():
                 f.chmod(0o755)

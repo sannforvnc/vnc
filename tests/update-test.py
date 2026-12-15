@@ -15,6 +15,7 @@ class UpdateTest(unittest.TestCase):
             scripts = root / "deployment/scripts"
             scripts.mkdir(parents=True)
             (scripts / "setup-egress.sh").write_text("exit 0\n")
+            (scripts / "emulator.sh").write_text('echo emulator >> "$LOG"\nexit "${FAIL_IMAGE:-0}"\n')
             envfile = root / ".env"
             initial_env = "NODE_ENV=production\n"
             envfile.write_text(initial_env)
@@ -38,6 +39,12 @@ class UpdateTest(unittest.TestCase):
             self.assertLess(steps.index("npm run db"), steps.index("npm run seed:starter"))
             self.assertLess(steps.index("npm run seed:starter"), steps.index("restart zetavnc"))
             self.assertLess(steps.index("health"), steps.index("release"))
+            self.assertLess(steps.index("emulator"), steps.index("restart zetavnc"))
+            log.write_text("")
+            failed = subprocess.run(command, env=dict(env, FAIL_IMAGE="1"), capture_output=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertNotIn("restart zetavnc", log.read_text())
+            self.assertNotIn("release", log.read_text())
             self.assertEqual(envfile.read_text(), initial_env)
             log.write_text("")
             bad = subprocess.run(command, env=dict(env, FAIL_MIGRATION="1"), capture_output=True)

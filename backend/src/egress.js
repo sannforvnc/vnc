@@ -46,7 +46,7 @@ export function observeOutput(item) {
     )
       item.gameFailed = true;
     if (
-      /ConnectException|Connection refused|SocketException|UnknownHostException|Network is unreachable|No route to host/i.test(
+      /ZETA_CONNECTION_FAILED|ConnectException|Connection refused|SocketException|UnknownHostException|Network is unreachable|No route to host/i.test(
         text,
       )
     )

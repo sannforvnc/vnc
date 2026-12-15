@@ -65,7 +65,17 @@ Setelah emulator siap, pilih **Main di Web** atau **RealVNC Viewer** pada daftar
 3. Setel `GAME_NETWORK=restricted` di `/opt/zetavnc/.env` dan di `/etc/zetavnc-worker.env` untuk setiap region yang diizinkan. Mulai ulang `zetavnc` di utama dan `zetavnc-worker` di region setelah sesi berhenti. Worker lama tanpa dukungan ini tetap offline untuk game.
 4. Di panel admin, edit game publik dan centang **Izinkan jaringan terbatas**. Migrasi 011 menandai template publik bernama persis **Ksatria Online** (tanpa membedakan kapital) yang sudah ada. Izin mengikuti game lintas versi, berlaku saat mulai sesi berikutnya. Untuk mencabut segera, hentikan sesi terkait.
 
-**Batas emulator:** pada revisi FreeJ2ME di atas, `javax.microedition.io.Connector.open` masih dikomentari. `openInputStream` untuk HTTP/socket dan `openDataInputStream` menghasilkan stream tiruan. `SocketConnection` dan `HttpConnection` berupa antarmuka. Konektivitas Docker tidak cukup untuk login game. Usulan patch terpisah: implementasikan ketiga overload `open`, adapter klien TCP dan HTTP dengan timeout, mode baca/tulis, stream data, status/header dan penutupan resource. Pertahankan `resource:`; uji MIDlet terhadap server uji dan mode offline sebelum mengubah pin.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:aa37aeaf4223d2a890160013a1d8fc3b47f29c074d2e9389220c147fa8900b45 -->
+
+**Patch koneksi FreeJ2ME.** Setelah memverifikasi sumber, installer menerapkan `deployment/freej2me/` dan menambahkan deklarasi `IOException` pada antarmuka sebelum kompilasi. Image utama dibangun ulang saat update. Worker membangun ulang jika sumber patch, Dockerfile, peluncur, atau skrip build berubah. Hentikan sesi lama dan mulai lagi untuk memakai image baru. Jika nama game **KsatriaOnline** tanpa spasi, periksa izin secara manual di **Koleksi Game**: migrasi 011 tidak mengaktifkannya. Pembaruan tidak mengubah izin yang telah dipilih admin.
+
+`Connector.open` mendukung klien `socket://host:port` dan `http://` (GET, HEAD, POST), stream data dan opsi socket. Akses Siemens `resource:` tetap tersedia. Batas waktu koneksi 10 detik; baca HTTP 30 detik, baca TCP 30 detik bila MIDlet meminta timeout. HTTP mengembalikan status pengalihan ke MIDlet tanpa mengikuti URL baru. Belum ada HTTPS, UDP atau socket server. Diagnosis tidak menampilkan alamat atau data yang dikirim MIDlet. Koneksi transport belum membuktikan kompatibilitas protokol atau keberhasilan login.
+
+Uji dari root repo pada Linux menggunakan akun non-root dengan sudo, JDK 17, Ant, Python 3, iproute2, Xvfb dan xauth: `bash deployment/scripts/emulator.sh --jar-only` lalu `bash tests/connector-test.sh`. Tes menjalankan MIDlet dan server HTTP/TCP lokal dalam namespace jaringan terpisah dengan alamat dokumentasi `192.0.2.1`.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **Diagnosis jaringan** menampilkan indikasi kegagalan yang pernah tercatat selama sesi aktif, termasuk setelah menu terbuka. Ketiadaan pesan tidak membuktikan koneksi berhasil: game dapat menangkap pengecualian tanpa mencetaknya.
 
