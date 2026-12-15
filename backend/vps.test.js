@@ -129,6 +129,15 @@ test("VPS transactions and HTTP provider", async (t) => {
     terms: true,
   };
   const buy = () => checkout(1, b, null, make);
+  for (const sql of [
+    "update vps_policy set paused=true",
+    "update vps_policy set paused=false,budget=1",
+    "update vps_policy set budget=200,margin=300",
+  ]) {
+    await query(sql);
+    await assert.rejects(buy());
+  }
+  await query("update vps_policy set margin=20");
   quota = 0;
   await assert.rejects(buy(), /Stok/);
   quota = 3;

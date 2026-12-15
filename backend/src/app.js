@@ -1,3 +1,4 @@
+import { pricing } from "./vps/pricing.js";
 import { vps } from "./vps/routes.js";
 import { accounts } from "./vps/accounts.js";
 import { control, revokePeer, sweep } from "./runtime.js";
@@ -550,6 +551,7 @@ admin.use((req, res, next) => {
   next();
 });
 accounts(admin);
+pricing(admin);
 admin.post(
   "/cloud/action",
   rateLimit({ limit: 10, windowMs: 60000 }),

@@ -1,3 +1,4 @@
+import { allowed, quote, usage, fxRate } from "./pricing.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { query, tx, check } from "../db.js";
@@ -90,8 +91,11 @@ export async function checkout(uid, input, grant, make = provider) {
         ` and p.id=$1 and p.price=$2 and r.code=$3 and i.image=$4 order by -ln(greatest(random(),0.000001))/a.weight`,
       [b.plan, b.price, b.region, b.image],
     );
+    const fx = await fxRate(q),
+      used = await usage(q);
     let selected;
     for (const a of choices) {
+      if (!allowed(a, policy, fx, used)) continue;
       a.id = a.account;
       try {
         const p = make(a);
@@ -146,7 +150,7 @@ export async function checkout(uid, input, grant, make = provider) {
         grant?.aid,
         grant?.reason,
         price,
-        a.cost,
+        quote(a, fx, policy.margin).monthly,
         days,
         b.key,
         invoice,
