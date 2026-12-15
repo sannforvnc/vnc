@@ -1,3 +1,4 @@
+import { accounts } from "./vps/accounts.js";
 import { control, revokePeer, sweep } from "./runtime.js";
 import { pauseSchema } from "./afk.js";
 import { allowIp, ipStatus } from "./public-ips.js";
@@ -546,6 +547,7 @@ admin.use((req, res, next) => {
     });
   next();
 });
+accounts(admin);
 admin.get("/me", async ({ account }, res) => {
   const full = account.permissions.includes("*"),
     data = { account };

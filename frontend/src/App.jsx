@@ -1,3 +1,4 @@
+import CloudPanel from "./Cloud";
 import { GhostBanner } from "./Safety";
 import Appearance from "./Appearance";
 import { Presets, Options, normal } from "./Afk";
@@ -379,6 +380,7 @@ const routes = {
   monitoring: ["Server", Activity],
   "audit-logs": ["Audit", Receipt],
   backups: ["Cadangan", Server],
+  cloud: ["VPS Cloud", Cloud],
 };
 export default function App({ admin = false }) {
   const [plans, setPlans] = useState(),
@@ -455,6 +457,7 @@ export default function App({ admin = false }) {
             "settings",
             "audit-logs",
             "backups",
+            "cloud",
           ]
         : Object.keys(routes).slice(0, 10);
   return (
@@ -598,6 +601,7 @@ function Content({
         ["Sesi aktif", (s?.used ?? 0) + " / " + (s?.quota || 0)],
       ];
   if (!allowed) return <p>Hak akses tidak tersedia.</p>;
+  if (admin && k === "cloud") return <CloudPanel {...{ api, run, tell }} />;
   if (player)
     return (
       <Suspense fallback="Menghubungkan…">
