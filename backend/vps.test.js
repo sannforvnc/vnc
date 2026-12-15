@@ -191,3 +191,51 @@ test("VPS transactions and HTTP provider", async (t) => {
       .cost > 0,
   );
 });
+test("other cloud HTTP contracts and AWS SDK commands with synthetic credentials only", async (t) => {
+  const { other } = await import("./src/vps/providers/other.js");
+  let provider, received;
+  const mock = createServer(async (req, res) => {
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    received = JSON.parse(text);
+    const key = {
+      digitalocean: "droplet",
+      vultr: "instance",
+      hetzner: "server",
+    }[provider];
+    const data = { id: 17, status: "running" };
+    res.end(JSON.stringify(key ? { [key]: data } : data));
+  });
+  await new Promise((r) => mock.listen(0, "127.0.0.1", r));
+  t.after(() => mock.close());
+  const x = {
+    tag: "zeta-order-1",
+    slug: "test",
+    network: "net",
+    region: "id",
+    image: "12",
+    ssh_key_id: "1",
+    login_key: "public",
+    firewall_id: "34",
+    init: "fixture",
+    zone: "us-east-1a",
+  };
+  for (provider of ["digitalocean", "linode", "vultr", "hetzner"]) {
+    const p = other({ provider, id: 1 }, "fixture", (u, opt) =>
+      fetch(`http://127.0.0.1:${mock.address().port}` + u.pathname, opt),
+    );
+    assert.equal((await p.createServer(x)).status, "active");
+    assert.equal(received.region || received.location, x.region);
+    assert.equal(
+      received.size || received.plan || received.type || received.server_type,
+      x.slug,
+    );
+    await assert.rejects(p.getCapacity());
+  }
+  const p = other(
+    { provider: "lightsail", regions: ["us-east-1"] },
+    "{}",
+    (cmd) => cmd.input,
+  );
+  assert.equal((await p.createServer(x)).bundleId, x.slug);
+});

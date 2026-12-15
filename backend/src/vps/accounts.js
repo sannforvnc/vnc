@@ -1,10 +1,12 @@
+import { names, other } from "./providers/other.js";
 import argon2 from "argon2";
 import { z } from "zod";
 import { check, query, tx } from "../db.js";
 import { seal, unseal } from "./crypto.js";
 import { civo } from "./providers/civo.js";
 export function provider(a) {
-  check(a.provider === "civo");
+  if (a.provider !== "civo")
+    return other(a, unseal(a.secret, "provider:" + a.id));
   return civo(a.id, unseal(a.secret, "provider:" + a.id));
 }
 export const positive = z.coerce.number().int().positive().max(1000000000),
@@ -74,6 +76,8 @@ export function accounts(admin) {
     const b = z
       .object({
         id: positive.optional(),
+        provider: z.enum(names).default("civo"),
+        accessKeyId: z.string().max(128).optional(),
         label,
         token: z.string().trim().max(500).optional(),
         password: z.string().max(256),
@@ -88,14 +92,31 @@ export function accounts(admin) {
     const [user] = await query("select hash from admins where id=$1", [uid]);
     check(await argon2.verify(user.hash, b.password), "Verifikasi gagal");
     const a = b.id ? await account(b.id) : null;
+    check(!a || a.provider === b.provider);
+    check(
+      !b.active || b.provider === "civo",
+      "Penjualan provider ini belum dibuka",
+      409,
+    );
+    if (b.provider === "lightsail" && b.token) check(b.accessKeyId);
     check(a || b.token, "Isi token", 400);
     if (b.token) check(/^\S{12,}$/.test(b.token), "Token tidak valid", 400);
     const id =
       a?.id ||
       (await query("select nextval('provider_accounts_id_seq')::int id"))[0].id;
-    const secret = b.token ? seal(b.token, "provider:" + id) : a.secret;
+    const secret = b.token
+      ? seal(
+          b.provider === "lightsail"
+            ? JSON.stringify({
+                accessKeyId: b.accessKeyId,
+                secretAccessKey: b.token,
+              })
+            : b.token,
+          "provider:" + id,
+        )
+      : a.secret;
     await query(
-      `insert into provider_accounts(id,label,provider,secret,mask,status,weight,max_instances,budget,regions) values($1,$2,'civo',$3,$4,$5,$6,$7,$8,$9) on conflict(id) do update set label=$2,secret=$3,mask=$4,status=$5,weight=$6,max_instances=$7,budget=$8,regions=$9,synced=null,quota=null`,
+      `insert into provider_accounts(id,label,provider,secret,mask,status,weight,max_instances,budget,regions) values($1,$2,$10,$3,$4,$5,$6,$7,$8,$9) on conflict(id) do update set label=$2,secret=$3,mask=$4,status=$5,weight=$6,max_instances=$7,budget=$8,regions=$9,synced=null,quota=null`,
       [
         id,
         b.label,
@@ -106,6 +127,7 @@ export function accounts(admin) {
         b.max_instances,
         b.budget,
         b.regions.split(","),
+        b.provider,
       ],
     );
     res.json({ id });
@@ -113,6 +135,7 @@ export function accounts(admin) {
   for (const action of ["test", "sync"])
     admin.post("/cloud/" + action, async ({ body }, res) => {
       const a = await account(body.id);
+      check(action === "test" || a.provider === "civo");
       res.json(
         action === "test"
           ? await provider(a).validateCredentials()

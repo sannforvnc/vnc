@@ -10,6 +10,7 @@
     "test": "node --test backend/test.js backend/external-vnc.test.js backend/vps.test.js"
   },
   "dependencies": {
+    "@aws-sdk/client-lightsail": "^3.1190.0",
     "@fontsource-variable/plus-jakarta-sans": "^5.3.1",
     "@novnc/novnc": "^1.7.0",
     "@tailwindcss/vite": "^4.3.5",

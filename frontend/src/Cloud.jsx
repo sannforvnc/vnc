@@ -1,6 +1,7 @@
 import Pricing from "./Pricing";
 import React, { useEffect, useState } from "react";
 export default function Cloud({ api, run, tell }) {
+  const [provider, choose] = useState("civo");
   const [rows, set] = useState([]),
     [edit, select] = useState({}),
     [info, show] = useState();
@@ -22,17 +23,47 @@ export default function Cloud({ api, run, tell }) {
           run(async () => {
             await api("cloud/accounts", {
               ...b,
+              provider,
               id: edit.id,
               active: f.elements.active.checked,
             });
             f.reset();
             select({});
+            choose("civo");
             await load();
             tell("Akun tersimpan. Sinkronkan katalog.");
           });
         }}
       >
-        <h3>Civo · {edit.label || "Tambah akun"}</h3>
+        <h3>{edit.label || "Tambah akun"}</h3>
+        <label>
+          Provider
+          <select
+            disabled={!!edit.id}
+            value={provider}
+            onChange={(e) => choose(e.target.value)}
+          >
+            {[
+              "civo",
+              "digitalocean",
+              "linode",
+              "vultr",
+              "hetzner",
+              "lightsail",
+            ].map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+        </label>
+        {provider !== "civo" && (
+          <p>Hanya untuk tes koneksi. Penjualan belum tersedia.</p>
+        )}
+        {provider === "lightsail" && (
+          <label>
+            Access key ID
+            <input name="accessKeyId" autoComplete="off" />
+          </label>
+        )}
         {Object.entries({
           label: "Nama akun",
           regions: "Kode region, pisahkan dengan koma",
@@ -50,7 +81,8 @@ export default function Cloud({ api, run, tell }) {
           </label>
         ))}
         <label>
-          API key {edit.mask}
+          {provider === "lightsail" ? "Secret access key" : "API key / token"}{" "}
+          {edit.mask}
           <input
             type="password"
             name="token"
@@ -71,6 +103,7 @@ export default function Cloud({ api, run, tell }) {
           <input
             type="checkbox"
             name="active"
+            disabled={provider !== "civo"}
             defaultChecked={edit.status === "active"}
           />
           Aktif
@@ -80,15 +113,22 @@ export default function Cloud({ api, run, tell }) {
       {rows.map((a) => (
         <article className="card" key={a.id}>
           <h3>
-            {a.label} · {a.mask}
+            {a.provider} #{a.id} · {a.label} · {a.mask}
           </h3>
           <p>
             {a.status === "active" ? "Aktif" : "Nonaktif"} ·{" "}
             {a.regions.join(", ")} · Sisa kuota{" "}
             {a.quota?.instance_count ?? "belum diperiksa"}
           </p>
-          <button onClick={() => select(a)}>Ubah</button>
-          {["test", "sync"].map((k) => (
+          <button
+            onClick={() => {
+              select(a);
+              choose(a.provider);
+            }}
+          >
+            Ubah
+          </button>
+          {(a.provider === "civo" ? ["test", "sync"] : ["test"]).map((k) => (
             <button
               key={k}
               onClick={() =>
@@ -105,8 +145,8 @@ export default function Cloud({ api, run, tell }) {
       ))}
       {info && (
         <p>
-          Koneksi berhasil · {info.quota.instance_count} slot ·{" "}
-          {info.regions.map((x) => x.code).join(", ")} · Komputasi Ubuntu
+          Koneksi berhasil · {info.quota.instance_count ?? "belum diketahui"}{" "}
+          slot · {info.regions.map((x) => x.code).join(", ")}
         </p>
       )}
     </section>
