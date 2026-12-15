@@ -4,17 +4,23 @@
 
 <!-- coderabbit-ai-generated-section:v1:e15ac3078bfe22228236a601d4fbef2e0d03137f5868a9937676c058643b927a -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:33ccac89b6c5643f72e938a1c07a0dea65d976c665c7c3d71634e3bc3aca9e29 -->
+
 # FreeJ2ME dan kontrol
 
 ## Input, Viewer publik dan AFK
 
-Viewer `public` lewat gateway utama adalah alternatif opsional untuk langkah VPN di atas. Lihat [panduan klien](CLIENT-SETUP.md) dan [risiko jaringan](SECURITY.md). Izin Viewer terpisah dari `GAME_NETWORK=restricted` serta izin keluar per game. Akses Viewer tidak mengaktifkan internet MIDlet.
+Viewer `public` lewat gateway utama adalah alternatif opsional untuk langkah VPN. Lihat [panduan klien](CLIENT-SETUP.md) dan [risiko jaringan](SECURITY.md). Izin Viewer terpisah dari `GAME_NETWORK=restricted` serta izin keluar per game. Akses Viewer tidak mengaktifkan internet MIDlet.
 
 `deployment/freej2me/input.patch` diterapkan setelah verifikasi sumber yang dipin. Ekstensi GPLv3 atau lebih baru ada di `deployment/freej2me/lcdui/`; pertahankan lisensi dan sediakan sumber yang sesuai bila mendistribusikan hasil modifikasi. Repo hanya memuat patch dan sumber ekstensi, bukan biner emulator. Input standar TextBox/Form ditangani langsung karena FreeJ2ME menggambar komponen sendiri. UI Canvas kustom dapat memerlukan pemetaan game. Agen mengirim fokus lewat status yang dipoll sekitar satu detik. Hanya kategori teks dari drawString/drawChars disimpan di ring sementara. Untuk font bitmap gunakan penanda khusus sesi: koordinat kiri atas 3×3 dan RGB; minimal lima piksel cocok. Hindari warna latar umum.
 
 Normal tidak mengirim tombol. Kill memutar urutan 5 (OK) dan 1–3 (skill), jeda acak 300–900 ms. Revive menekan OK saat dialog terdeteksi dengan batas per jam. Relog mencoba OK, turun sebanyak slot−1 dan OK; arti slot 1–3 adalah asumsi. Hanya gunakan bila game dapat masuk dengan RMS sendiri. Percobaan menunggu 10 detik hingga 5 menit. Hitungan adalah tindakan yang dicoba, bukan bukti karakter berhasil masuk. Deteksi heuristik dapat salah. Otomatisasi dapat melanggar aturan server dan akun menjadi tanggung jawab pengguna.
 
-Pilih Fitur sebelum mulai atau ubah di Player → AFK. Paket utama menentukan kuota AFK. Jadwal Naga/Garuda/Global adalah contoh, bukan jadwal resmi. Admin dapat mengubahnya di Administrasi. Pilihan disalin ke sesi; jendela dapat melintasi tengah malam. Saat jeda, input otomatis dan restart terjadwal ditunda. Setelah tiga pemeriksaan agen gagal atau layar diam sesuai batas, pengawas memakai jalur restart sesi dengan volume sama (maksimum tiga pemulihan AFK per jam). Sambungkan kembali Viewer. Status Perlu perhatian menghentikan input hingga pengaturan diterapkan kembali. Tidak ada Up Item.
+Pilih Fitur sebelum mulai atau ubah di Player → AFK. Paket utama menentukan kuota AFK. Jadwal Naga/Garuda/Global adalah contoh, bukan jadwal resmi. Admin dapat mengubahnya di Administrasi. Pilihan disalin ke sesi; jendela dapat melintasi tengah malam. Saat jeda, input otomatis dan restart terjadwal ditunda. Jika layar diam melewati batas dan agen masih merespons, pengawas memulai ulang JVM dalam kontainer yang sama tanpa menutup Viewer. Jika agen tidak merespons setelah tiga pemeriksaan dan tidak mengonfirmasi restart, pengawas memulihkan sesi dengan volume RMS yang sama. Buka kembali detail Viewer setelah pemulihan sesi. Batasnya tiga pemulihan AFK per jam. Status Perlu perhatian menghentikan input hingga pengaturan diterapkan kembali. Tidak ada Up Item.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
