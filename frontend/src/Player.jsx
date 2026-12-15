@@ -1,3 +1,6 @@
+import { grab } from "./drag";
+import { Recorder, LayoutCode, Switcher } from "./PlayerTools";
+import { GhostBanner, RouteRecorder } from "./Safety";
 import { Afk } from "./Afk";
 import { KeyboardInput, sendChar, TextEntry } from "./TextEntry";
 import { touch } from "./touch";
@@ -86,6 +89,9 @@ function preset(i) {
 }
 export default function Player({
   player: p,
+  sessions = [],
+  switchTo,
+  soon,
   close,
   api,
   tell,
@@ -93,25 +99,57 @@ export default function Player({
   globalPresets,
   persistControls = true,
 }) {
+  const prefix = `zeta:${p.accountKey}:${p.game}:`,
+    sessionKey = "view:" + p.accountKey + ":" + p.id;
+  const orientation = () =>
+    window.screen.orientation?.type?.split("-")[0] ||
+    (innerWidth > innerHeight ? "landscape" : "portrait");
+  const [overlays, visible] = useState(true);
+  const [side, rotate] = useState(orientation),
+    [locked, lock] = useState(localStorage.getItem(prefix + "lock") === "true"),
+    [snap, grid] = useState(false),
+    [auto, hide] = useState(false),
+    [bar, display] = useState(true),
+    [pad, keypad] = useState(false),
+    [hand, handed] = useState(
+      () => localStorage.getItem(prefix + "hand") || "center",
+    ),
+    [vibrate, buzz] = useState(false),
+    [quality, qualitySet] = useState(1),
+    [ping, latency] = useState(),
+    [fps, rate] = useState(0);
+  const sheet = useRef(),
+    idle = useRef(),
+    start = useRef(),
+    rec = useRef(),
+    changing = useRef(false),
+    prefs = JSON.parse(sessionStorage.getItem(sessionKey) || "{}");
+  const readLayout = (side) =>
+    JSON.parse(localStorage.getItem(prefix + side) || "null");
   const [config, set] = useState(
-      initial || globalPresets.find((g) => g.is_default)?.config || preset(0),
+      readLayout(side)?.config ||
+        initial ||
+        globalPresets.find((g) => g.is_default)?.config ||
+        preset(0),
     ),
     [selected, select] = useState(0),
     [editing, edit] = useState(false),
     [show, toggle] = useState(true),
-    [fit, scale] = useState(true),
-    [zoom, setZoom] = useState(1),
-    [typing, type] = useState(false),
+    [fit, scale] = useState(prefs.fit ?? true),
+    [zoom, setZoom] = useState(prefs.zoom || 1),
+    [typing, type] = useState(prefs.typing || false),
     [status, statusSet] = useState("Menghubungkan…"),
-    [pos, move] = useState({ right: 6, bottom: 6 });
+    [pos, move] = useState(readLayout(side)?.pos || { x: 94, y: 97 });
   const screen = useRef(),
     rfb = useRef(),
-    drag = useRef(),
     pending = useRef(Promise.resolve()),
     timer = useRef(),
     last = useRef(),
     inputs = useRef(
-      inputState((code, down) => rfb.current?.sendKey(keys[code], code, down)),
+      inputState((code, down) => {
+        if (down) rec.current?.(code);
+        rfb.current?.sendKey(keys[code], code, down);
+      }),
     ).current;
   const b = config.buttons[selected];
   function change(c) {
@@ -141,33 +179,168 @@ export default function Player({
     if (save) change(c);
     else set(c);
   }
+  const view = useRef({});
+  view.current = { fit, quality };
+  function tune(r) {
+    if (!r) return;
+    r.scaleViewport = view.current.fit;
+    r.qualityLevel = [3, 6, 9][view.current.quality];
+    r.compressionLevel = [9, 5, 2][view.current.quality];
+  }
+  function resetFit() {
+    setZoom(1);
+    scale(true);
+  }
+  function reveal() {
+    display(true);
+    clearTimeout(idle.current);
+    if (auto && !editing && !typing && !document.querySelector("dialog[open]"))
+      idle.current = setTimeout(() => display(false), 3000);
+  }
   useEffect(() => {
-    const r = (rfb.current = new RFB(
-      screen.current,
-      `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/vnc/${p.id}`,
-      { wsProtocols: ["binary"], credentials: { password: p.password } },
-    ));
-    r.scaleViewport = true;
-    r.addEventListener("connect", () => statusSet("Online"));
-    r.addEventListener("disconnect", () => {
+    reveal();
+    return () => clearTimeout(idle.current);
+  }, [auto, editing, typing]);
+  useEffect(() => {
+    tune(rfb.current);
+    sessionStorage.setItem(sessionKey, JSON.stringify({ fit, zoom, typing }));
+  }, [fit, zoom, typing, quality]);
+  useEffect(() => {
+    const flip = () => {
+      const next = orientation();
+      if (next === side) return;
       inputs.clear();
-      statusSet("Terputus");
+      flush();
+      rotate(next);
+      select(0);
+      set(readLayout(next)?.config || initial || preset(0));
+      move(readLayout(next)?.pos || { x: 94, y: 97 });
+      resetFit();
+    };
+    window.addEventListener("resize", flip);
+    window.screen.orientation?.addEventListener("change", flip);
+    return () => {
+      window.removeEventListener("resize", flip);
+      window.screen.orientation?.removeEventListener("change", flip);
+    };
+  }, [side]);
+  useEffect(() => {
+    if (!b) return;
+    localStorage.setItem(prefix + side, JSON.stringify({ config, pos }));
+    localStorage.setItem(prefix + "lock", locked);
+  }, [config, pos, side, locked]);
+  async function choose(target) {
+    if (changing.current || target.id === p.id) return;
+    changing.current = true;
+    sheet.current.close();
+    inputs.clear();
+    flush();
+    statusSet("Beralih…");
+    const r = rfb.current;
+    const done = new Promise((resolve) => {
+      if (!r) return resolve();
+      r.addEventListener("disconnect", resolve, { once: true });
+      setTimeout(resolve, 1200);
     });
+    r?.disconnect();
+    await done;
+    switchTo({ ...target, accountKey: p.accountKey, password: undefined });
+  }
+  useEffect(() => {
+    localStorage.setItem("lastSession:" + p.accountKey, p.id);
+    let disposed = false,
+      retry,
+      attempt = 0,
+      frames = 0;
+    function later() {
+      if (disposed || changing.current) return;
+      inputs.clear();
+      visible(true);
+      statusSet("Terputus · mencoba lagi…");
+      display(true);
+      retry = setTimeout(
+        () => connect(),
+        Math.min(15000, 500 * 2 ** attempt++),
+      );
+    }
+    async function connect(password) {
+      try {
+        password ??= (await api("access", { id: p.id })).password;
+        if (disposed || changing.current) return;
+        const r = (rfb.current = new RFB(
+          screen.current,
+          `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/vnc/${p.id}`,
+          { wsProtocols: ["binary"], credentials: { password } },
+        ));
+        tune(r);
+        // Count completed noVNC display updates, without copying the framebuffer.
+        const d = r._display;
+        if (d?.flip) {
+          const flip = d.flip.bind(d);
+          d.flip = (...args) => {
+            frames++;
+            return flip(...args);
+          };
+        }
+        r.addEventListener("connect", () => {
+          attempt = 0;
+          statusSet("Online");
+        });
+        r.addEventListener("disconnect", () => {
+          if (rfb.current === r) {
+            rfb.current = null;
+            later();
+          }
+        });
+      } catch {
+        later();
+      }
+    }
+    connect(p.password);
+    const meter = setInterval(() => {
+      rate(frames);
+      frames = 0;
+    }, 1000);
     window.addEventListener("blur", inputs.clear);
     document.addEventListener("visibilitychange", inputs.clear);
     return () => {
+      disposed = true;
+      clearTimeout(retry);
+      clearInterval(meter);
       inputs.clear();
       window.removeEventListener("blur", inputs.clear);
       document.removeEventListener("visibilitychange", inputs.clear);
       flush();
-      r.disconnect();
+      rfb.current?.disconnect();
+      rfb.current = null;
+      window.screen.orientation?.unlock?.();
     };
   }, []);
   const pref = "touch:" + p.accountKey;
   const [track, setTrack] = useState(
     () => localStorage.getItem(pref) === "track",
   );
-  useEffect(() => touch(screen.current, track), [track]);
+  useEffect(
+    () =>
+      touch(screen.current, track, {
+        zoom: (z) => {
+          scale(true);
+          setZoom((x) => Math.max(1, Math.min(3, x * z)));
+        },
+        fit: () => {
+          setZoom(1);
+          scale((v) => !v);
+        },
+        overlay: () => {
+          inputs.clear();
+          visible((v) => !v);
+          display(true);
+          edit(false);
+          type(false);
+        },
+      }),
+    [track],
+  );
   const [agent, setAgent] = useState(null);
   useEffect(() => {
     let timer,
@@ -175,8 +348,10 @@ export default function Player({
       focus = false;
     async function poll() {
       try {
+        const t = performance.now();
         const state = await api(`sessions/${p.id}/status`);
         if (done) return;
+        latency(Math.round(performance.now() - t));
         setAgent(state);
         if (state.focus !== undefined && focus !== state.focus) {
           focus = state.focus;
@@ -195,31 +370,25 @@ export default function Player({
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     if (editing) {
+      if (!e.isPrimary) return;
       select(i);
+      grab(e, locked, snap, (point) =>
+        change({
+          ...config,
+          buttons: config.buttons.map((v, j) =>
+            i === j ? { ...v, ...point } : v,
+          ),
+        }),
+      );
       return;
     }
+    if (vibrate) navigator.vibrate?.(12);
     inputs.update(e.pointerId, [config.buttons[i].code]);
   }
   function slide(e, i) {
     if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
     const rect = e.currentTarget.getBoundingClientRect();
-    if (editing) {
-      const box = e.currentTarget.parentElement.getBoundingClientRect();
-      patch(
-        {
-          x: Math.max(
-            5,
-            Math.min(95, (100 * (e.clientX - box.left)) / box.width),
-          ),
-          y: Math.max(
-            8,
-            Math.min(92, (100 * (e.clientY - box.top)) / box.height),
-          ),
-        },
-        false,
-      );
-      return;
-    }
+    if (editing) return;
     if (i > 4) return;
     const x = e.clientX - rect.left - rect.width / 2,
       y = e.clientY - rect.top - rect.height / 2,
@@ -244,12 +413,51 @@ export default function Player({
   }
   function release(e) {
     inputs.update(e.pointerId, []);
-    if (editing) change(config);
   }
   return (
-    <div className="player">
-      <div className="row">
+    <div
+      className="player"
+      data-hand={hand}
+      data-overlays={overlays}
+      onPointerDownCapture={(e) => {
+        if (bar) reveal();
+        start.current = e.target.closest(".pad,.float,.editor,button")
+          ? null
+          : [e.clientX, e.clientY];
+      }}
+      onPointerUpCapture={(e) => {
+        if (!start.current) return;
+        const [x, y] = start.current;
+        if (
+          ((x < 16 && e.clientX - x > 70) ||
+            (x > innerWidth - 16 && x - e.clientX > 70)) &&
+          Math.abs(e.clientY - y) < 45
+        )
+          sheet.current.showModal();
+        if (y < 24 && e.clientY - y > 50) {
+          visible(true);
+          reveal();
+        }
+      }}
+    >
+      {!bar && (
+        <button className="reveal" onClick={reveal}>
+          ⌄
+        </button>
+      )}
+      <div className="row tools" data-open={bar} onScroll={reveal}>
         <span>{status}</span>
+        <Switcher {...{ sessions, soon, choose }} current={p.id} open={sheet} />
+        <button
+          onClick={() => {
+            keypad(!pad);
+            toggle(pad);
+            type(false);
+            edit(false);
+          }}
+        >
+          Keypad J2ME
+        </button>
         <button
           title="Layar penuh"
           onClick={() =>
@@ -263,7 +471,7 @@ export default function Player({
         <button
           onClick={() => {
             setZoom(1);
-            rfb.current.scaleViewport = !fit;
+
             scale(!fit);
           }}
         >
@@ -284,6 +492,8 @@ export default function Player({
           title="Kontrol"
           onClick={() => {
             inputs.clear();
+            keypad(false);
+            type(false);
             edit(!editing);
             toggle(true);
           }}
@@ -328,17 +538,73 @@ export default function Player({
         <Afk state={agent} id={p.id} api={api} tell={tell} />
         <TextEntry
           send={async (text, enter) => {
+            const client = rfb.current;
             for (const c of text) {
-              sendChar(rfb.current, c);
+              if (!client || rfb.current !== client) throw Error();
+              sendChar(client, c);
               await new Promise((r) => setTimeout(r, 22));
             }
-            if (enter) sendChar(rfb.current, "Enter");
+            if (enter && client && rfb.current === client)
+              sendChar(client, "Enter");
           }}
         />
+        <RouteRecorder
+          recorder={rec}
+          api={api}
+          id={p.id}
+          state={agent}
+          tell={tell}
+        />
+        <Recorder screen={screen} tell={tell} />
+        <button onClick={() => hide(!auto)}>
+          Auto-sembunyi {auto ? "aktif" : "mati"}
+        </button>
+        <button onClick={() => buzz(!vibrate)}>
+          Getar {vibrate ? "aktif" : "mati"}
+        </button>
+        <select
+          aria-label="Kualitas VNC"
+          value={quality}
+          onChange={(e) => qualitySet(+e.target.value)}
+        >
+          {["Hemat data", "Normal", "Tajam"].map((l, i) => (
+            <option key={l} value={i}>
+              {l}
+            </option>
+          ))}
+        </select>
+        <span title="Waktu respons portal">
+          {ping ?? "–"} ms · {fps} FPS
+        </span>
+        {window.screen.orientation?.lock && (
+          <button
+            onClick={async () => {
+              try {
+                if (!document.fullscreenElement)
+                  await document.querySelector(".player").requestFullscreen();
+                await window.screen.orientation.lock(side);
+              } catch {
+                tell("Kunci orientasi tidak tersedia");
+              }
+            }}
+          >
+            Kunci orientasi
+          </button>
+        )}
         <button title="Putus koneksi" onClick={close}>
           <Power />
         </button>
       </div>
+      <GhostBanner
+        id={p.id}
+        api={api}
+        state={agent}
+        tell={tell}
+        open={() => {
+          type(true);
+          toggle(false);
+        }}
+      />
       {typing && <KeyboardInput rfb={rfb} />}
       <div className="viewport">
         <div
@@ -347,15 +613,65 @@ export default function Player({
           style={{ width: zoom * 100 + "%", height: zoom * 100 + "%" }}
         />
       </div>
-      {show && (
+      {pad && !typing && (
+        <div className="keygrid">
+          {[
+            "1",
+            "2",
+            "3",
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "*",
+            "0",
+            "#",
+            "L",
+            "↑",
+            "R",
+            "←",
+            "OK",
+            "→",
+            "Back",
+            "↓",
+            "Fire",
+          ].map((k, i) => (
+            <button
+              key={k}
+              onClick={() => {
+                if (vibrate) navigator.vibrate?.(12);
+                const code =
+                  [
+                    "KeyQ",
+                    "ArrowUp",
+                    "KeyW",
+                    "ArrowLeft",
+                    "Enter",
+                    "ArrowRight",
+                    "Escape",
+                    "ArrowDown",
+                    "Enter",
+                  ][i - 12] || "Digit" + k;
+                rec.current?.(code);
+                rfb.current?.sendKey(keys[code] ?? k.charCodeAt(), code);
+              }}
+            >
+              {k}
+            </button>
+          ))}
+        </div>
+      )}
+      {show && !pad && (
         <div className="pad">
           {config.buttons.map((v, i) => (
             <button
               className={editing && selected === i ? "selected" : ""}
               key={i}
               style={{
-                left: v.x + "%",
-                top: v.y + "%",
+                left: `clamp(${Math.max(24, v.size / 2)}px, ${v.x}%, 100% - ${Math.max(24, v.size / 2)}px)`,
+                top: `clamp(${Math.max(24, v.size / 2)}px, ${v.y}%, 100% - ${Math.max(24, v.size / 2)}px)`,
                 width: v.size,
                 height: v.size,
                 borderRadius: v.round ? "50%" : 8,
@@ -376,6 +692,44 @@ export default function Player({
       )}
       {editing && (
         <article className="editor">
+          <button aria-pressed={locked} onClick={() => lock(!locked)}>
+            Kunci tata letak {locked ? "aktif" : "mati"}
+          </button>
+          <button onClick={() => grid(!snap)}>
+            Grid {snap ? "aktif" : "mati"}
+          </button>
+          <button
+            onClick={() => {
+              select(0);
+              change(preset(0));
+              move({ x: 94, y: 97 });
+              handed("center");
+              localStorage.removeItem(prefix + "hand");
+            }}
+          >
+            Reset posisi
+          </button>
+          <select
+            aria-label="Gaya bermain"
+            value={hand}
+            onChange={(e) => {
+              handed(e.target.value);
+              localStorage.setItem(prefix + "hand", e.target.value);
+            }}
+          >
+            <option value="center">Dua tangan</option>
+            <option value="left">Satu tangan kiri</option>
+            <option value="right">Satu tangan kanan</option>
+          </select>
+          <LayoutCode
+            config={config}
+            keys={keys}
+            tell={tell}
+            change={(c) => {
+              select(0);
+              change(c);
+            }}
+          />
           <select
             onChange={(e) => {
               select(0);
@@ -500,7 +854,9 @@ export default function Player({
               type="range"
               min="0"
               max="9"
-              onChange={(e) => (rfb.current.qualityLevel = +e.target.value)}
+              onChange={(e) => {
+                if (rfb.current) rfb.current.qualityLevel = +e.target.value;
+              }}
             />
           </label>
           <p>
@@ -518,43 +874,28 @@ export default function Player({
           </button>
         </article>
       )}
-      <button
-        className="float primary"
-        style={pos}
-        aria-label="Gamepad"
-        onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId);
-          drag.current = [e.clientX, e.clientY];
-        }}
-        onPointerMove={(e) => {
-          if (
-            e.currentTarget.hasPointerCapture(e.pointerId) &&
-            Math.hypot(
-              e.clientX - drag.current[0],
-              e.clientY - drag.current[1],
-            ) > 5
-          )
-            move({
-              right: Math.max(0, innerWidth - e.clientX - 25),
-              bottom: Math.max(0, innerHeight - e.clientY - 25),
-            });
-        }}
-        onClick={(e) => {
-          if (
-            !e.detail ||
-            Math.hypot(
-              e.clientX - drag.current[0],
-              e.clientY - drag.current[1],
-            ) < 6
-          ) {
-            inputs.clear();
-            edit(false);
-            toggle(!show);
-          }
-        }}
-      >
-        <Plus />
-      </button>
+      <div className="safe-drag">
+        <button
+          className="float primary"
+          style={{
+            left: `clamp(24px, ${pos.x}%, 100% - 24px)`,
+            top: `clamp(24px, ${pos.y}%, 100% - 24px)`,
+          }}
+          aria-label="Gamepad"
+          onPointerDown={(e) => grab(e, locked, snap, move, flipPad)}
+          onClick={(e) => {
+            if (!e.detail) flipPad();
+          }}
+        >
+          <Plus />
+        </button>
+      </div>
     </div>
   );
+  function flipPad() {
+    inputs.clear();
+    edit(false);
+    keypad(false);
+    toggle(!show);
+  }
 }

@@ -15,7 +15,6 @@
 }
 .player button {
   padding: 10px;
-  touch-action: none;
   user-select: none;
 }
 .viewport {
@@ -30,7 +29,6 @@
   width: min(100%, 440px);
   height: 250px;
   flex: none;
-  touch-action: none;
 }
 .pad button {
   position: absolute;
@@ -211,4 +209,185 @@
 }
 .player .row button:hover {
   color: inherit;
+}
+.player {
+  overflow: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  overscroll-behavior: none;
+}
+.player button,
+.player .pad button {
+  min-width: 48px;
+  min-height: 48px;
+}
+.player .pad button,
+.player .float {
+  touch-action: none;
+  transition: none;
+}
+.player .tools,
+.echo .row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  touch-action: pan-x;
+  justify-content: flex-start;
+  scrollbar-width: none;
+}
+.tools select {
+  min-width: 144px;
+}
+.player .tools > span {
+  white-space: nowrap;
+  width: auto;
+}
+.tools[data-open="false"] {
+  display: none;
+}
+.reveal {
+  position: absolute;
+  top: env(safe-area-inset-top);
+  right: 12px;
+  z-index: 3;
+}
+.safe-drag {
+  position: absolute;
+  inset: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+  pointer-events: none;
+}
+.safe-drag .float,
+.safe-drag .float:hover,
+.safe-drag .float:active {
+  position: absolute;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  height: 48px;
+}
+.player .echo {
+  width: 100%;
+  grid-column: 1/-1;
+  flex: none;
+  background: #111c32;
+}
+.echo .row button {
+  flex: none;
+}
+.echo-line {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+}
+.echo-line output {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: pre;
+  padding: 10px;
+  background: #060a1a;
+  border-radius: 14px;
+  text-align: right;
+  direction: ltr;
+}
+.player .keygrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  width: min(100%, 340px);
+  max-height: 44dvh;
+  overflow: auto;
+  flex: none;
+}
+.player .keygrid button {
+  padding: 3px;
+  touch-action: manipulation;
+}
+.player[data-hand="left"] :is(.pad, .keygrid) {
+  align-self: flex-start;
+  width: min(100%, 324px);
+}
+.player[data-hand="right"] :is(.pad, .keygrid) {
+  align-self: flex-end;
+  width: min(100%, 324px);
+}
+.player .session-choice {
+  display: flex;
+  width: 100%;
+  margin-block: 8px;
+  white-space: normal;
+}
+.ghost {
+  background: #941b32;
+  color: white;
+  padding: 8px;
+  border-radius: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  grid-column: 1/-1;
+  max-height: 28dvh;
+  overflow: auto;
+  flex: none;
+}
+.ghost button {
+  color: white;
+  background: #540c21;
+}
+.player .editor {
+  width: 100%;
+  background: #101932;
+  flex: none;
+}
+.player .viewport {
+  min-height: 0;
+}
+.player .row button {
+  white-space: nowrap;
+}
+@media (orientation: landscape) and (max-height: 620px) {
+  .player .keygrid {
+    max-height: 75dvh;
+  }
+  .player:has(.keygrid) .viewport {
+    grid-column: 1;
+  }
+  .player .pad {
+    overflow: auto;
+    min-height: 240px;
+  }
+  .player:has(.editor) {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  .player:has(.typing) {
+    display: flex;
+  }
+  .player .editor {
+    max-height: 26dvh;
+  }
+}
+.player[data-overlays="false"]
+  :is(.tools, .safe-drag, .keygrid, .pad, .echo, .reveal) {
+  display: none;
+}
+.player[data-overlays="false"] .viewport {
+  grid-column: 1/-1;
+  grid-row: 1/-1;
+}
+.player .tools:has(dialog[open]) {
+  display: flex;
+}
+.player dialog {
+  max-height: 85dvh;
+  overflow: auto;
+}
+.player .row dialog button {
+  white-space: normal;
+}
+.player .pad button {
+  padding: 0;
+}
+.player .editor button {
+  color: white;
 }

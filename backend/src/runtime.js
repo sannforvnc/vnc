@@ -304,6 +304,7 @@ export async function launch(uid, game, profile, previous, options) {
     region: row.region_id,
     vpnGeneration: 0,
     afk: afkSchema.parse(row.afk),
+    adminOwner: row.admin_owner,
     activity: row.activity,
     missing: 0,
     agent: agentChannel(() =>
@@ -642,8 +643,18 @@ async function enforce() {
         );
       }
     }
-    const pause = item && item.afk.mode !== "normal" && paused(item.afk.pause);
-    if (pause && item.failed && recover && retries < 3) continue;
+    const pause =
+      item &&
+      (item.activity.ghostSince ||
+        (item.afk.mode !== "normal" && paused(item.afk.pause)));
+    if (
+      pause &&
+      !item.activity.ghostSince &&
+      item.failed &&
+      recover &&
+      retries < 3
+    )
+      continue;
     if (item?.stuck && !pause) {
       const a = item.activity;
       a.restarts = (a.restarts || []).filter((t) => Date.now() - t < 3600000);
@@ -663,6 +674,10 @@ async function enforce() {
     // A dead agent falls through to the existing container recovery path.
     if (item?.stuck && !pause && !item.failed && !item.closed) {
       const reply = await item.agent.send({ restart: true }).catch(() => null);
+      if (reply?.ghost) {
+        item.stuck = false;
+        continue;
+      }
       if (reply?.restarting) {
         item.stuck = false;
         item.status = null;
@@ -769,6 +784,26 @@ export async function control(owner, id, admin, action, body) {
       item.typing = false;
     }
   }
+  if (action === "resume") {
+    check(
+      item.activity.ghostSince && item.activity.canResume,
+      "Tunggu hingga dialog hantu hilang",
+      409,
+    );
+    check(
+      (await item.agent.send({ resume: true })).ok,
+      "Dialog hantu masih terlihat",
+      409,
+    );
+    delete item.activity.ghostSince;
+    delete item.activity.urgent;
+    delete item.activity.canResume;
+    if (item.status) item.status.ghost = false;
+    await query("update emulator_instances set activity=$2 where id=$1", [
+      id,
+      item.activity,
+    ]);
+  }
   if (action === "afk") {
     const cfg = afkSchema.parse(body);
     await tx(async (q) => {
@@ -780,6 +815,8 @@ export async function control(owner, id, admin, action, body) {
         [id, cfg],
       );
     });
+    if (item.afk.route !== cfg.route || item.afk.mode !== cfg.mode)
+      delete item.activity.travel;
     item.afk = cfg;
     item.activity.reason = null;
     item.activity.tries = 0;
@@ -793,6 +830,11 @@ export async function control(owner, id, admin, action, body) {
   item.watching = Date.now() + 4000;
   const { revives, relogs, restartCount, reason } = item.activity;
   return {
+    ghostSince: item.activity.ghostSince,
+    urgent: item.activity.urgent,
+    canResume: item.activity.canResume,
+    hp: item.status?.hp,
+    mp: item.status?.mp,
     ready: !!item.status,
     focus: item.status?.focus,
     config: item.afk,

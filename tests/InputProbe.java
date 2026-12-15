@@ -14,6 +14,10 @@ public class InputProbe extends MIDlet implements CommandListener {
                 g.fillRect(0,0,getWidth(),getHeight());
                 g.setColor(0xffffff);
                 g.drawString("Tap to edit",10,70,0);
+                if (key == 51) g.drawString("HP 12/100 MP: 25/50",10,110,0);
+                if (key == 52) g.drawString("Item habis",10,110,0);
+                if (key == 54) g.drawString("Hantu! Masukkan kode delapan angka",10,110,0);
+                if (key == 55) g.drawString("Zona 3",10,110,0);
                 if (key == 49) g.drawString("Mau revive langsung",10,110,0);
                 if (key == 50) g.drawChars("Reconnecting".toCharArray(),0,12,10,110,0);
             }

@@ -10,7 +10,26 @@
 
 # FreeJ2ME dan kontrol
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:672ec38dba95741fd6a07292baca06dc7d13b8d7a447fc0760717517f6285723 -->
+
 ## Input, Viewer publik dan AFK
+
+### Player di HP
+
+Seret tombol + dari titik yang disentuh. Dalam editor, tahan 250 ms atau geser lebih dari 8 piksel. Kunci tata letak untuk mencegah perpindahan. Posisi dibedakan menurut akun, game dan orientasi di perangkat ini. Kode berbagi hanya untuk tata letak. Geser dari tepi untuk membuka Sesi; berpindah memutus Viewer web lama, sementara emulator tetap berjalan. Cubit untuk zoom, geser dua jari untuk menggeser tampilan, ketuk dua kali untuk Fit/1:1 dan ketuk tiga jari untuk overlay. Pratinjau keyboard lokal bukan konfirmasi penerimaan oleh game. Sembunyikan teks saat mengetik sandi. Rekaman maksimal 30 detik bisa memuat informasi di layar; unduh hanya jika aman. Ping mengukur portal dan FPS memperkirakan pembaruan tampilan VNC.
+
+### Peringatan dan pemulihan AFK
+
+Ghost Alert mengenali kata seperti hantu, ghost, kode atau delapan angka pada teks yang digambar. Agen mengunci tombol otomatis dan pemulihan. Buka layar, tangani dialog sendiri, lalu pilih Lanjutkan setelah teks baru tampil dan kolom kehilangan fokus. Jika layar statis, buka kembali layar permainan agar digambar ulang. Peringatan meningkat setelah 3 menit secara default. Kata umum bisa memicu alarm keliru; font gambar bisa tidak terbaca. Tidak ada pembacaan atau pengiriman kode otomatis.
+
+Notifikasi Telegram opsional: di .env server isi TELEGRAM_BOT_TOKEN dan TELEGRAM_USER_123 untuk pelanggan ID 123 atau TELEGRAM_ADMIN_1 untuk sesi pribadi admin ID 1, dengan ID chat privat yang sudah diverifikasi. Mulai percakapan dengan bot lebih dulu dan restart layanan setelah konfigurasi. Hanya pesan status dikirim. Periksa banner panel jika pengiriman gagal.
+
+Atur ambang HP/MP, tombol angka, cooldown, batas per jam dan batas percobaan di AFK. Gunakan teks berlabel seperti HP 12/100 atau kalibrasi posisi, lebar dan warna RGB bar horizontal pada resolusi game. Tanpa pembacaan yang cocok, agen tidak menekan item. Item habis, percobaan gagal atau batas penggunaan menghentikan hunt. Dalam mode Normal rekam rute melalui gamepad atau keypad dari titik acuan, lalu pilih rute di AFK. Maksimal lima rute per sesi, masing-masing 100 ketukan dengan jeda 60–30000 ms; durasi menahan tombol tidak direkam. Nama zona harus cocok dengan teks yang digambar game. Setelah revive atau relog, agen mencoba rute dan berhenti jika tujuan tidak terbaca setelah batas percobaan. Uji dengan game dan resolusi yang dipakai sebelum ditinggal.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Viewer `public` lewat gateway utama adalah alternatif opsional untuk langkah VPN. Lihat [panduan klien](CLIENT-SETUP.md) dan [risiko jaringan](SECURITY.md). Izin Viewer terpisah dari `GAME_NETWORK=restricted` serta izin keluar per game. Akses Viewer tidak mengaktifkan internet MIDlet.
 

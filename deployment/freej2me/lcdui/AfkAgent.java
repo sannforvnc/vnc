@@ -12,11 +12,61 @@ import org.recompile.mobile.Mobile;
 public final class AfkAgent extends Thread {
     private static final Pattern SIGNAL = Pattern.compile("revive|hồi sinh|reconnecting|disconnect|login|log in|đăng nhập",Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE);
     private static final Pattern TYPE = Pattern.compile("\\{\"type\":\"([A-Za-z0-9+/=]{1,1068})\",\"enter\":(true|false)\\}");
-    private static final Pattern KEY = Pattern.compile("\\{\"key\":(4[89]|5[0-7]|-5|-2|-1)\\}");
+    private static final Pattern KEY = Pattern.compile("\\{\"key\":(4[89]|5[0-7]|-[1-5])\\}");
     private static final Pattern SAMPLE = Pattern.compile("\\{\"sample\":\"(\\d{1,3}),(\\d{1,3}),([0-9a-fA-F]{6}),(revive|disconnect|login)\"\\}");
     // Ring of classifications only: never keep arbitrary game strings or credentials.
     private static final String[] recent = new String[16];
     private static final long[] timestamps = new long[16];
+    private static final int FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+    private static final Pattern GHOST = Pattern.compile("\\b(hantu|ghost|kode|kodekan|delapan[ -]*angka|8[ -]*(angka|digit))\\b", FLAGS);
+    private static final Pattern EMPTY = Pattern.compile("(item|potion|ramuan|obat).{0,12}(habis|kosong)|out of (items|potions)", FLAGS);
+    private static final Pattern STAT = Pattern.compile("\\b(HP|MP)\\s*[:=]?\\s*(\\d{1,9})\\s*/\\s*(\\d{1,9})(?!\\d)", FLAGS);
+    private static final Pattern ZONE = Pattern.compile("\\{\"zone\":\"([A-Za-z0-9+/=]{0,256})\"\\}");
+    private static final Pattern BAR = Pattern.compile("\\{\"bar\":\"(hp|mp),(\\d{1,3}),(\\d{1,3}),(\\d{1,3}),([0-9a-fA-F]{6})\"\\}");
+    private static final int[][] bars=new int[2][];
+    private static int percent(int i,java.awt.image.BufferedImage image){
+        if(fresh(seen[i]))return values[i];
+        int[] bar=bars[i];
+        if(bar==null||bar[2]<10||bar[0]+bar[2]>image.getWidth()||bar[1]>=image.getHeight())return -1;
+        int count=0;
+        for(int x=0;x<bar[2];x++)if((image.getRGB(bar[0]+x,bar[1])&0xffffff)==bar[3])count++;
+        // No matching color may be another screen. Never consume on a guess.
+        return count==0?-1:100*count/bar[2];
+    }
+    private static String zone="";
+    private static long ghostAt, drawnAt, emptyAt, zoneAt;
+    private static boolean blocked;
+    private static final int[] values={-1,-1};
+    private static final long[] seen=new long[2];
+    private static final long SECOND=1000000000L;
+    static synchronized void monitor(String text) {
+        long now=System.nanoTime();
+        if(GHOST.matcher(text).find()){blocked=true;ghostAt=now;return;}
+        if(!text.isBlank()) drawnAt=now;
+        if(EMPTY.matcher(text).find())emptyAt=now;
+        if(!zone.isEmpty() && text.trim().equalsIgnoreCase(zone))zoneAt=now;
+        Matcher m=STAT.matcher(text);
+        while(m.find()) {
+            int i=m.group(1).equalsIgnoreCase("HP")?0:1;
+            int value=Integer.parseInt(m.group(2)),max=Integer.parseInt(m.group(3));
+            if(max>0 && value<=max){values[i]=(int)(100L*value/max);seen[i]=now;}
+        }
+    }
+    private static boolean fresh(long time){return time!=0 && System.nanoTime()-time<2*SECOND;}
+    private static synchronized boolean clearScreen(){return blocked && !fresh(ghostAt) && drawnAt>ghostAt+SECOND && !TextInput.focused();}
+    private static synchronized String readings(java.awt.image.BufferedImage image){
+        return ",\"ghost\":"+blocked+",\"clear\":"+clearScreen()+",\"empty\":"+fresh(emptyAt)+",\"arrived\":"+fresh(zoneAt)+
+            ",\"hp\":"+percent(0,image)+",\"mp\":"+percent(1,image);
+    }
+    private static synchronized boolean guarded(){return blocked;}
+    private static synchronized String resumeInputs(){
+        if(blocked && !clearScreen())return "{\"ok\":false}";
+        blocked=false;return "{\"ok\":true}";
+    }
+    private static synchronized String target(String raw){
+        zone=new String(Base64.getDecoder().decode(raw),StandardCharsets.UTF_8);zoneAt=0;
+        return "{\"ok\":true}";
+    }
     private static int cursor;
     static synchronized String currentSignal() {
         long now = System.nanoTime();
@@ -35,6 +85,7 @@ public final class AfkAgent extends Thread {
         classify(s);
     }
     static synchronized void classify(String s) {
+        monitor(s);
         Matcher m=SIGNAL.matcher(s);
         if (!m.find()) return;
         String word=m.group().toLowerCase(java.util.Locale.ROOT);
@@ -58,6 +109,7 @@ public final class AfkAgent extends Thread {
                         line.append((char)b);
                     }
                     if (line.toString().equals("{\"restart\":true}")) {
+                        if(guarded()){out.println("{\"ghost\":true}");continue;}
                         out.println("{\"restarting\":true}");
                         System.exit(75);
                     }
@@ -67,6 +119,14 @@ public final class AfkAgent extends Thread {
         } catch(IOException e) { System.err.println("Agent unavailable"); }
     }
     static String command(String json) throws Exception {
+        if(json.equals("{\"resume\":true}"))return resumeInputs();
+        Matcher bar=BAR.matcher(json);
+        if(bar.matches()){
+            bars[bar.group(1).equals("hp")?0:1]=new int[]{Integer.parseInt(bar.group(2)),Integer.parseInt(bar.group(3)),Integer.parseInt(bar.group(4)),Integer.parseInt(bar.group(5),16)};
+            return "{\"ok\":true}";
+        }
+        Matcher targetZone=ZONE.matcher(json);
+        if(targetZone.matches())return target(targetZone.group(1));
         Matcher sample=SAMPLE.matcher(json);
         if (json.equals("{\"status\":true}") || sample.matches()) {
             java.awt.image.BufferedImage image=Mobile.getPlatform().getLCD();
@@ -81,12 +141,14 @@ public final class AfkAgent extends Thread {
             }
             int hash=1;
             for(int y=0;y<image.getHeight();y+=8) for(int x=0;x<image.getWidth();x+=8) hash=31*hash+image.getRGB(x,y);
-            return "{\"focus\":"+TextInput.focused()+",\"frame\":"+hash+",\"signal\":\""+detected+"\"}";
+            return "{\"focus\":"+TextInput.focused()+",\"frame\":"+hash+",\"signal\":\""+detected+"\""+readings(image)+"}";
         }
         Matcher key=KEY.matcher(json), type=TYPE.matcher(json);
         if(key.matches()) {
             int k=Integer.parseInt(key.group(1));
-            queue(()->{if(!TextInput.focused()) press(k);});
+            boolean[] sent={false};
+            queue(()->{if(!guarded()&&!TextInput.focused()){press(k);sent[0]=true;}});
+            if(!sent[0])return guarded()?"{\"ghost\":true}":"{\"ok\":false}";
         } else if(type.matches()) {
             String text=new String(Base64.getDecoder().decode(type.group(1)),StandardCharsets.UTF_8);
             if(text.isEmpty() || text.length()>200 || text.codePoints().anyMatch(Character::isISOControl)) throw new IOException();

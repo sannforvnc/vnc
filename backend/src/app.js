@@ -232,6 +232,11 @@ api.get("/sessions/:id/status", async (req, res) =>
     await control(req.uid, uuid.parse(req.params.id), req.admin, "status"),
   ),
 );
+api.post("/sessions/:id/resume", async (req, res) =>
+  res.json(
+    await control(req.uid, uuid.parse(req.params.id), req.admin, "resume"),
+  ),
+);
 api.post("/sessions/:id/afk", async (req, res) =>
   res.json(
     await control(

@@ -1,3 +1,4 @@
+import { RecoveryOptions } from "./Safety";
 import React, { useState, useEffect } from "react";
 export const normal = {
   mode: "normal",
@@ -87,6 +88,7 @@ export function Options({ value: c, onChange: set, api }) {
             Otomatisasi dapat melanggar aturan server. Risiko akun ditanggung
             pengguna.
           </p>
+          <RecoveryOptions c={c} change={change} />
           <label>
             Urutan tombol (5 = OK, 1–3 = skill)
             <input
@@ -264,27 +266,35 @@ export function Afk({ state: s, id, api, tell }) {
       <dialog ref={ref}>
         <h3>AFK Assistant</h3>
         <p role="status">
-          {s?.reason
-            ? "Perlu perhatian: " + s.reason
-            : !s?.config
-              ? "Menunggu agen"
-              : s.config.mode === "normal"
-                ? "Normal"
-                : !s.ready
-                  ? "Menunggu agen"
-                  : s.action === "pause"
-                    ? "Jeda terjadwal"
-                    : `Auto berjalan: ${s.config.mode === "relog" ? "Revive + Relog " + s.config.slot : s.config.mode} · ${s.action || "Mulai"}${s.config.pause ? " · MT " + s.config.pause.start_time + " " + s.config.pause.zone : ""}`}
+          {s?.ghostSince
+            ? "Jeda · Hantu muncul"
+            : s?.reason
+              ? "Perlu perhatian: " + s.reason
+              : !s?.config
+                ? "Menunggu agen"
+                : s.config.mode === "normal"
+                  ? "Normal"
+                  : !s.ready
+                    ? "Menunggu agen"
+                    : s.action === "pause"
+                      ? "Jeda terjadwal"
+                      : `Auto berjalan: ${s.config.mode === "relog" ? "Revive + Relog " + s.config.slot : s.config.mode} · ${s.action || "Mulai"}${s.config.pause ? " · MT " + s.config.pause.start_time + " " + s.config.pause.zone : ""}`}
         </p>
         <p>
           Revive {s?.revives || 0} · Relog {s?.relogs || 0} · Restart{" "}
           {s?.restartCount || 0}
         </p>
+        <p>
+          HP {s?.hp >= 0 ? s.hp + "%" : "—"} · MP{" "}
+          {s?.mp >= 0 ? s.mp + "%" : "—"}
+        </p>
         {cfg && <Options api={api} value={cfg} onChange={set} />}
         <button className="primary" onClick={() => apply(cfg)}>
           Simpan / Start Auto
         </button>
-        <button onClick={() => apply(normal)}>Stop Auto</button>
+        <button onClick={() => apply({ ...s?.config, mode: "normal" })}>
+          Stop Auto
+        </button>
         <button onClick={() => ref.current.close()}>Tutup</button>
       </dialog>
     </>

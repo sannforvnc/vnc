@@ -4,7 +4,7 @@ read -r key
 printf "%s\n" "$key" >/tmp/key
 cat >/tmp/game.jar
 sleep .5
-x11vnc -display :55 -localhost -rfbport 5900 -passwdfile /tmp/key -forever -shared -add_keysyms -clear_keys -noxdamage -quiet &
+x11vnc -display :55 -localhost -rfbport 5900 -passwdfile /tmp/key -forever -shared -add_keysyms -clear_keys -noscr -noxdamage -threads -defer 5 -wait 3 -nonap -sb 0 -quiet &
 websockify 127.0.0.1:6080 127.0.0.1:5900 &
 # Keep X, VNC and the RMS volume alive during a supervised JVM restart.
 window=$SECONDS

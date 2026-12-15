@@ -1386,3 +1386,59 @@ test("only loopback proxy may provide a forwarded IP", () => {
     app.set("trust proxy", live);
   }
 });
+
+import { ghost, heal, travel, warning } from "./src/assistant.js";
+test("Ghost interrupts every automation and notifies once until manual release", () => {
+  const alerts = [],
+    now = Date.now();
+  for (const mode of ["kill", "revive", "relog"]) {
+    const c = afkSchema.parse({ mode }),
+      a = { travel: { index: 0 } };
+    assert.ok(ghost(c, a, { ghost: true }, now, (m) => alerts.push(m)));
+    for (const signal of ["revive", "disconnect", "login", ""])
+      assert.equal(decide(c, a, { signal, hp: 1 }, now), "ghost");
+    assert.ok(
+      ghost(c, a, { ghost: true, clear: true }, now + 200000, (m) =>
+        alerts.push(m),
+      ),
+    );
+    assert.equal(a.urgent, true);
+    assert.equal(a.canResume, true);
+    assert.equal(decide(c, a, { signal: "" }, now + 300000), "ghost");
+  }
+  assert.deepEqual(alerts, [warning, warning, warning]);
+});
+test("health cooldown, attempts, empty items, quotas and verified travel", () => {
+  const rule = { threshold: 25, key: 49, cooldown: 10, limit: 3, attempts: 2 },
+    c = afkSchema.parse({
+      mode: "revive",
+      hp: rule,
+      mp: { ...rule, limit: 1 },
+      routes: [{ name: "A", zone: "Zona 3", steps: [{ key: -2, wait: 100 }] }],
+      route: "A",
+      routeAttempts: 1,
+    }),
+    a = {},
+    now = Date.now();
+  assert.equal(heal(c, a, { hp: 10 }, now), "hp");
+  assert.equal(heal(c, a, { hp: 10 }, now + 1000), "wait");
+  assert.equal(heal(c, a, { hp: 10 }, now + 11000), "hp");
+  assert.equal(heal(c, a, { hp: 10 }, now + 22000), "attention");
+  assert.match(a.reason, /HP kritis/);
+  const b = {};
+  assert.equal(heal(c, b, { mp: 20 }, now), "mp");
+  assert.equal(heal(c, b, { mp: 20 }, now + 12000), "attention");
+  assert.equal(heal(c, {}, { empty: true }, now), "attention");
+  const trip = { travel: { at: now, index: 0, failures: 0 } };
+  assert.equal(travel(c, trip, {}, now), "route");
+  assert.equal(trip.travel.key, -2);
+  assert.equal(travel(c, structuredClone(trip), {}, now + 5000), "attention");
+  assert.equal(travel(c, trip, { arrived: true }, now + 1000), "hunt");
+  assert.equal(trip.travel, undefined);
+  assert.throws(() =>
+    afkSchema.parse({
+      ...c,
+      routes: [{ name: "A", zone: "X", steps: [{ key: 99, wait: 5 }] }],
+    }),
+  );
+});

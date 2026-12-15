@@ -1,3 +1,4 @@
+import { GhostBanner } from "./Safety";
 import Appearance from "./Appearance";
 import { Presets, Options, normal } from "./Afk";
 import RegionSetup from "./RegionSetup.jsx";
@@ -601,6 +602,14 @@ function Content({
     return (
       <Suspense fallback="Menghubungkan…">
         <Player
+          key={player.id}
+          sessions={runs.filter(
+            (r) =>
+              (!admin || r.admin_owner === a.id) &&
+              (!r.ended || r.state === "Error"),
+          )}
+          switchTo={play}
+          soon={s && Date.parse(s.expires) - Date.now() < 86400000}
           {...{ player, api, tell }}
           globalPresets={d.presets || []}
           initial={d.configs?.find((c) => c.game === player.game)?.config}
@@ -641,6 +650,23 @@ function Content({
                 {r.activity.restartCount || 0}
               </p>
             )}
+            {(!admin || r.admin_owner === a.id) && r.state === "Online" && (
+              <GhostBanner
+                state={r.activity}
+                api={api}
+                tell={tell}
+                id={r.id}
+                open={() =>
+                  act("access", { id: r.id }, (info) =>
+                    play({
+                      ...r,
+                      ...info,
+                      accountKey: (admin ? "admin" : "user") + a.id,
+                    }),
+                  )
+                }
+              />
+            )}
             {r.activity?.reason && <p>Perlu perhatian: {r.activity.reason}</p>}
             {r.diagnosis && <p role="status">{r.diagnosis}</p>}
             {(!admin || r.admin_owner === a.id) && r.state === "Online" && (
@@ -659,6 +685,11 @@ function Content({
                   }
                 >
                   <Play /> Main di Web
+                  {localStorage.getItem(
+                    "lastSession:" + (admin ? "admin" : "user") + a.id,
+                  ) === r.id
+                    ? " · Terakhir"
+                    : ""}
                 </button>
                 <p>
                   Langsung di browser dengan gamepad virtual. Tanpa VPN atau

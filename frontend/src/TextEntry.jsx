@@ -10,13 +10,44 @@ const special = {
   ArrowRight: 65363,
 };
 export function sendChar(r, c) {
+  if (!r) return;
   const cp = c.codePointAt(0);
   if (special[c]) return r.sendKey(special[c], c);
   if (cp < 32) return;
   r.sendKey(cp < 128 ? cp : 0x01000000 + cp);
 }
 export function KeyboardInput({ rfb }) {
-  const input = useRef();
+  const input = useRef(),
+    echo = useRef([]),
+    caret = useRef(0);
+  const [hidden, mask] = useState(true),
+    [preview, setPreview] = useState("");
+  function emit(c) {
+    sendChar(rfb.current, c);
+    let pos = caret.current,
+      chars = echo.current;
+    if (c === "Enter" || c === "Tab") {
+      chars.length = 0;
+      pos = 0;
+    } else if (c === "Backspace") {
+      if (pos) chars.splice(--pos, 1);
+    } else if (c === "Delete") chars.splice(pos, 1);
+    else if (c === "ArrowLeft") pos = Math.max(0, pos - 1);
+    else if (c === "ArrowRight") pos = Math.min(chars.length, pos + 1);
+    else if (!special[c]) chars.splice(pos++, 0, c);
+    if (chars.length > 200) {
+      chars.shift();
+      pos = Math.max(0, pos - 1);
+    }
+    caret.current = pos;
+    setPreview(chars.join(""));
+  }
+  function clear() {
+    echo.current = [];
+    caret.current = 0;
+    setPreview("");
+    mask(true);
+  }
   useEffect(() => {
     const el = input.current;
     let composing = false,
@@ -26,7 +57,7 @@ export function KeyboardInput({ rfb }) {
       el.setSelectionRange(1, 1);
     }
     function send(text) {
-      for (const c of text) sendChar(rfb.current, c);
+      for (const c of text) emit(c);
       reset();
     }
     function before(e) {
@@ -39,7 +70,7 @@ export function KeyboardInput({ rfb }) {
       }[e.inputType];
       if (key && e.cancelable) {
         e.preventDefault();
-        sendChar(rfb.current, key);
+        emit(key);
         reset();
       }
     }
@@ -51,10 +82,7 @@ export function KeyboardInput({ rfb }) {
         return;
       }
       if (e.inputType.startsWith("delete"))
-        sendChar(
-          rfb.current,
-          e.inputType.endsWith("Forward") ? "Delete" : "Backspace",
-        );
+        emit(e.inputType.endsWith("Forward") ? "Delete" : "Backspace");
       else send(e.data ?? el.value.replaceAll("\u200b", ""));
       reset();
     };
@@ -72,10 +100,11 @@ export function KeyboardInput({ rfb }) {
     el.onkeydown = (e) => {
       if (!composing && !e.isComposing && e.keyCode !== 229 && special[e.key]) {
         e.preventDefault();
-        sendChar(rfb.current, e.key);
+        emit(e.key);
         reset();
       }
     };
+    window.addEventListener("blur", clear);
     reset();
     el.focus({ preventScroll: true });
     const box = el.closest(".player"),
@@ -88,21 +117,64 @@ export function KeyboardInput({ rfb }) {
     v?.addEventListener("resize", resize);
     v?.addEventListener("scroll", resize);
     return () => {
+      window.removeEventListener("blur", clear);
       v?.removeEventListener("resize", resize);
       v?.removeEventListener("scroll", resize);
       box.style.height = box.style.top = "";
     };
   }, []);
   return (
-    <textarea
-      ref={input}
-      className="typing"
-      aria-label="Ketik ke emulator"
-      autoComplete="off"
-      autoCorrect="off"
-      autoCapitalize="off"
-      spellCheck={false}
-    />
+    <section className="echo" onMouseDown={(e) => e.preventDefault()}>
+      <div className="row">
+        {Object.entries({
+          Esc: 65307,
+          Tab: 65289,
+          Ctrl: 65507,
+          Alt: 65513,
+          "←": 65361,
+          "↑": 65362,
+          "↓": 65364,
+          "→": 65363,
+          ...Object.fromEntries(
+            Array.from({ length: 12 }, (_, i) => ["F" + (i + 1), 65470 + i]),
+          ),
+        }).map(([label, k]) => (
+          <button
+            key={label}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              rfb.current?.sendKey(k, label, true);
+            }}
+            onLostPointerCapture={() => rfb.current?.sendKey(k, label, false)}
+            onClick={(e) => {
+              if (!e.detail) rfb.current?.sendKey(k, label);
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="echo-line">
+        <output onClick={() => input.current.focus()}>
+          {(hidden ? "•".repeat([...preview].length) : preview) ||
+            "Ketik di sini"}
+        </output>
+        <button onClick={() => mask(!hidden)}>
+          {hidden ? "Lihat" : "Samarkan"}
+        </button>
+        <button onClick={() => emit("Backspace")}>Hapus</button>
+        <button onClick={() => emit("Enter")}>Enter</button>
+      </div>
+      <textarea
+        ref={input}
+        className="typing"
+        aria-label="Ketik ke emulator"
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+      />
+    </section>
   );
 }
 export function TextEntry({ send, label = "Ketik teks" }) {

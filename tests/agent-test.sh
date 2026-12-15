@@ -33,6 +33,28 @@ with socket.create_connection(('127.0.0.1',5901),timeout=3) as s:
         assert send(b'{"key":%d}'%key)['ok']
         time.sleep(.25)
         assert send(b'{"status":true}')['signal']==expected
+    assert send(b'{"bar":"hp,0,0,20,2956ab"}')['ok']
+    assert send(b'{"status":true}')['hp']==100
+    assert send(b'{"zone":"Wm9uYSAz"}')['ok']
+    for key,expected in [(51,{'hp':12,'mp':50}), (52,{'empty':True}), (55,{'arrived':True}), (54,{'ghost':True,'clear':False})]:
+        assert send(b'{"key":%d}'%key)['ok']
+        time.sleep(.2)
+        status=send(b'{"status":true}')
+        assert all(status[k]==v for k,v in expected.items()),status
+    assert not send(b'{"resume":true}')['ok']
+    for key in [53,49,-2,-4,50]:
+        assert send(b'{"key":%d}'%key)=={'ghost': True}
+    assert send(b'{"restart":true}')=={'ghost': True}
+    time.sleep(2.1)
+    # A static dialog cannot time out into automatic play.
+    assert not send(b'{"resume":true}')['ok']
+    # Explicit manual panel input changes the synthetic screen, but does not unlock automation.
+    assert send(b'{"type":"Nw==","enter":false}')['ok']
+    time.sleep(.3)
+    assert send(b'{"status":true}')['clear']
+    assert send(b'{"key":53}')=={'ghost': True}
+    assert send(b'{"resume":true}')['ok']
+    assert send(b'{"key":53}')['ok']
     s.sendall(b'{"invalid":1}\n')
     assert f.read(1)==b''
 PY
