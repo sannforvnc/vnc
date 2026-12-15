@@ -84,6 +84,9 @@ export async function checkout(uid, input, grant, make = provider) {
       check(
         prior.uid === uid &&
           prior.plan === b.plan &&
+          (grant
+            ? prior.aid === grant.aid && prior.days === grant.days
+            : prior.price === b.price) &&
           prior.region === b.region &&
           prior.image === b.image &&
           prior.source === (grant ? "admin_grant" : b.payment) &&

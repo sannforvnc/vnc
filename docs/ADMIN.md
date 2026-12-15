@@ -1,6 +1,23 @@
 <!-- coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:aadd047cea74ea7555c0c186f498def241bb62e599e1768abcc8d60062f1c57a -->
+
 # Administrasi ZetaVNC
+
+## VPS Cloud — tahap uji
+
+1. Masuk sebagai superadmin, buka **VPS Cloud**. Pastikan kunci master terpasang. Tambahkan akun Civo milik operator, label, kode region dipisahkan koma tanpa spasi, bobot, batas instance dan anggaran USD. Masukkan API key dan konfirmasi kata sandi admin. Uji koneksi, lihat kuota lalu sinkronkan. Akun lain hanya dapat diuji koneksinya. Jangan menjual akun provider atau mengandalkan kredit trial. Pastikan izin reseller, ketentuan penggunaan, kuota, biaya IP dan komitmen tagihan terlebih dahulu.
+2. Pilih region, nama dan urutan publik, lalu image Ubuntu yang mendukung skrip awal dan fail2ban. Pilihan image berasal dari tiap region. Sinkronisasi harian; muat ulang halaman setelah sinkronisasi manual. Ukuran dipetakan berdasarkan RAM dan vCPU yang cocok. Jangan isi slug dari ingatan.
+3. Tetapkan kurs USD/IDR dengan sumber, batas belanja global, batas per akun dan per jam, kuota per pelanggan serta jumlah grant harian. Enam harga awal Rp5.000, Rp6.000, Rp7.000, Rp8.000, Rp10.000 dan Rp15.000 belum memiliki durasi. Pilih hari, minggu atau 30 hari untuk setiap paket. Masukkan biaya USD termasuk tambahan yang relevan, utamakan tarif per jam. Tarif bulanan dikonversi ke estimasi per jam dengan pembagi 730. Margin adalah markup atas biaya; cadangan anggaran memakai 744 jam per pesanan, bukan invoice asli provider. Cek biaya secara berkala termasuk saat kurs berubah. Pengecualian harga harus diberi alasan tertulis dan tercatat. Harga murah dapat merugi. Matikan jeda hanya setelah uji aktivasi, penghapusan dan rekonsiliasi akun uji.
+4. Verifikasi kontak lewat kanal bantuan sebelum menandai akun terverifikasi. Batas awal tiga VPS. Pesanan pertama ≥16 GB dapat ditinjau sebelum pembuatan. **Buat VPS gratis** memilih penerima, paket, lokasi, OS, jenis akses, alasan dan durasi (kosong = tanpa batas). Kuota dan anggaran tetap terpakai. Cabut dengan Hapus. Hentikan semua provisioning memblokir penjualan dan pembuatan baru, tidak membatalkan permintaan yang sudah dikirim.
+5. Pelanggan memilih `/vps` lalu membayar via saldo atau QRIS dan melihat `/my-vps`. Akses awal: pengguna `zeta`, kata sandi acak atau SSH Ed25519. Ubah kata sandi SSH setelah login. Kata sandi awal bukan kata sandi terkini. Aksi tersedia: mulai, matikan, mulai ulang, firewall SSH/Web/RDP (port saja, tidak memasang layanan), perpanjang saldo setelah jendela aktivasi sebelum kedaluwarsa, hapus permanen dengan konfirmasi. Mematikan server tidak mengakhiri biaya. Hapus otomatis setelah lewat tenggang 24 jam. Tidak ada snapshot otomatis.
+6. Garansi aktivasi 10 menit sejak provider aktif dengan IP: pemeriksaan status dan keterjangkauan TCP 22 IPv4 pada IP pesanan yang cocok, bukan verifikasi password. Kegagalan provider yang terkonfirmasi saat aktivasi mengembalikan dana ke saldo; penolakan SSH saja dapat disebabkan konfigurasi pelanggan dan perlu pemeriksaan manual. Aksi **Lapor tidak bisa login** membuat laporan. Pantau laporan, tag `zeta-order-…`, pesanan tertunda dan anomali setiap hari. Periksa sumber daya yang belum cocok langsung di provider; sistem tidak menghapus yatim secara spekulatif. Bila ada penyalahgunaan, tangguhkan dari pesanan, simpan bukti dan hubungi provider. Pengawasan otomatis CPU/trafik dan tindakan abuse berbasis telemetri belum tersedia.
+
+Referensi operator: [Civo Instances](https://www.civo.com/api/instances), [quota](https://www.civo.com/api/quota), [VPC](https://www.civo.com/api/vpc), [harga](https://www.civo.com/pricing). DigitalOcean, Linode, Vultr, Hetzner dan AWS Lightsail belum dibuka untuk penjualan. Validasi ulang syarat reseller dan biaya saat berhenti untuk masing-masing sebelum membuka penjualan. Belum ada implementasi EC2, reinstall, reset password SSH, rDNS, resize dari panel, atau perpindahan otomatis setelah permintaan pembuatan yang ambigu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Masuk ke https://admin.zeetasi.my.id/login. Superadmin mengelola peran di Administrasi. Peran terbatas dapat mengakses modul games dan/atau support. Ubah izin dengan menyimpan nama peran yang sama. Operator tidak dapat memberikan akses atau melihat data pembayaran. Audit menampilkan 300 aktivitas terakhir, cari dengan tanggal ISO, aksi atau email lalu unduh CSV.
 

@@ -87,3 +87,27 @@ export function edge(admin) {
     res.json({ ok: true });
   });
 }
+// Shared across IPs and application restarts. Store only the hashed identity.
+export async function guardedLogin(key, authenticate) {
+  const [blocked] = await query(
+    "select 1 from login_limits where account_key=$1 and blocked_until>now()",
+    [key],
+  );
+  check(!blocked, "Terlalu banyak percobaan. Tunggu sebelum masuk lagi.", 429);
+  try {
+    await authenticate();
+  } catch (e) {
+    if (e.status === 401) {
+      const [attempt] = await query(
+        `insert into login_limits values($1,1,now(),null) on conflict(account_key) do update set failures=case when login_limits.updated<now()-interval '1 hour' then 1 else login_limits.failures+1 end,updated=now(),blocked_until=case when login_limits.updated>=now()-interval '1 hour' and login_limits.failures>=4 then now()+make_interval(secs=>least(900,30*power(2,least(login_limits.failures-4,5)))) end returning failures`,
+        [key],
+      );
+      if (attempt.failures === 5)
+        await query(
+          "insert into audit_logs(action) values('Peringatan: lima kegagalan login pada satu akun')",
+        );
+    }
+    throw e;
+  }
+  await query("delete from login_limits where account_key=$1", [key]);
+}

@@ -1,5 +1,5 @@
 import { factors, reset, requireFactor } from "./factors.js";
-import { protect, edge } from "./edge.js";
+import { protect, edge, guardedLogin } from "./edge.js";
 import { catalog, waitlist } from "./catalog.js";
 import { safety } from "./vps/safety.js";
 import { pricing } from "./vps/pricing.js";
@@ -168,18 +168,20 @@ api.post(
         [text.parse(req.body.name), email, await argon2.hash(password)],
       );
     } else {
-      [account] = await query(
-        admin
-          ? "select * from admins where email=$1"
-          : "select * from users where email=$1 and not suspended",
-        [email],
-      );
-      check(
-        account && (await argon2.verify(account.hash, password)),
-        "Email atau kata sandi salah",
-        401,
-      );
-      await requireFactor(admin, account.id, req.body.otp);
+      await guardedLogin(hash(`${admin}:${email}`), async () => {
+        [account] = await query(
+          admin
+            ? "select * from admins where email=$1"
+            : "select * from users where email=$1 and not suspended",
+          [email],
+        );
+        check(
+          account && (await argon2.verify(account.hash, password)),
+          "Email atau kata sandi salah",
+          401,
+        );
+        await requireFactor(admin, account.id, req.body.otp);
+      });
     }
     await query("delete from tokens where token=$1", [
       hash(req.cookies?.[admin ? "admin" : "customer"]),
@@ -616,7 +618,7 @@ admin.get("/me", async ({ account }, res) => {
         "select * from invoices order by created desc limit 200",
       ),
       audit: await query(
-        "select email,action,created from audit_logs join admins on admins.id=aid order by created desc limit 300",
+        "select coalesce(email,'Sistem') email,action,created from audit_logs left join admins on admins.id=aid order by created desc limit 300",
       ),
       system: {
         ram: 1 - os.freemem() / os.totalmem(),

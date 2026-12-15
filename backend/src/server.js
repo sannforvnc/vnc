@@ -32,6 +32,13 @@ setInterval(
 );
 setInterval(async () => {
   try {
+    await query(
+      "delete from login_limits where updated<now()-interval '1 hour'",
+    );
+    await query(
+      "delete from factors where not enabled and created<now()-interval '10 minutes'",
+    );
+    await query("delete from reset_codes where expires<now()");
     await query("delete from tokens where expires<now()");
     await query("delete from session_vnc_ips where expires<=now()");
     await query(

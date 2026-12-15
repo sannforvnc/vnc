@@ -4,7 +4,21 @@
 
 <!-- coderabbit-ai-generated-section:v1:95d1bda187fa79463ffbd2067506f91fef9b88cc835223d0b0f74999d05bf913 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a4047abf2dabd1ba7ce397a425c62f432049f2260c010b9cd2bdac8f37ca5f09 -->
+
 # Instalasi ZetaVNC
+
+## VPS Cloud dan perlindungan origin
+
+Instalasi baru membuat `VPS_SECRET_KEY` acak. Untuk instalasi lama jalankan `sudo bash deployment/scripts/cloud-key.sh` dari `/opt/zetavnc` setelah update, lalu `sudo systemctl restart zetavnc`. Skrip menambah kunci yang belum ada dan tidak mengganti kunci lama. Cadangkan kunci di luar VPS, terpisah dari dump. Jika memulihkan data lama, kembalikan kunci yang sesuai, jangan buat pengganti. `VPS_KEY_ID` default `v1`. Token provider diinput lewat admin. QRIS memakai `GATEWAY_API_KEY` yang sama dengan top up.
+
+Jalankan `npm ci`, `npm run db`, `npm run build` dan mulai ulang aplikasi bila memperbarui secara manual. Node 24, OpenSSL dan PostgreSQL diperlukan. Worker pembayaran dan VPS berjalan di proses web. Penjualan VPS nonaktif secara bawaan; lihat [ADMIN](ADMIN.md). Untuk HTTPS, WebSocket, DNS-only Viewer, Turnstile dan timer firewall baca [panduan Cloudflare](CLOUDFLARE.md) sebelum mengaktifkan proxy. Skrip update tidak mengganti virtual host dan sertifikat lama.
+
+Sediakan `age` dan pasang **kunci publik** penerima di `/etc/zetavnc/backup.agepub` (dapat dibaca pengguna layanan) agar backup portal, timer dan update memakai `.dump.age`. Tanpa berkas itu cadangan bawaan tetap berupa dump biasa. Simpan identitas privat di tempat terpisah. Untuk memulihkan ke database baru gunakan `BACKUP_IDENTITY_FILE=/lokasi/identitas bash deployment/scripts/restore.sh /lokasi/backup.dump.age nama_db_baru` sebagai operator PostgreSQL yang berhak membuat database. Dump lama tetap bisa dipulihkan. Uji restore sebelum mengandalkan backup.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Viewer langsung dan tampilan
 

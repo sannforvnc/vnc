@@ -283,6 +283,32 @@ test("VPS transactions and HTTP provider", async (t) => {
     };
   }
   await t.test(
+    "account cooldown persists across requests and increases after repeated failures",
+    async () => {
+      const { guardedLogin } = await import("./src/edge.js");
+      const fail = () => {
+        throw Object.assign(Error("denied"), { status: 401 });
+      };
+      for (let i = 0; i < 5; i++)
+        await assert.rejects(guardedLogin("fixture", fail), { status: 401 });
+      await assert.rejects(
+        guardedLogin("fixture", async () => {}),
+        { status: 429 },
+      );
+      await query(
+        "update login_limits set blocked_until=now()-interval '1 minute'",
+      );
+      await assert.rejects(guardedLogin("fixture", fail), { status: 401 });
+      assert(
+        (
+          await query(
+            "select 1 from login_limits where blocked_until>now()+interval '50 seconds'",
+          )
+        ).length,
+      );
+    },
+  );
+  await t.test(
     "TOTP setup, replay protection, one-use recovery and session revocation",
     async () => {
       const { otp } = await import("./src/factors.js");

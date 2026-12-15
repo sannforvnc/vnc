@@ -1,6 +1,20 @@
 <!-- coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b11155ad70fb7157cdecf498fbfe1b4528a565ddaca62517cddb251206cdb7fa -->
+
 # Batas keamanan ZetaVNC
+
+## Akses cloud dan akun
+
+Token provider dan kata sandi awal VPS menggunakan AES-256-GCM dengan IV acak dan konteks per objek. API admin hanya menunjukkan akhiran token. Kunci master `VPS_SECRET_KEY` 32 byte dalam base64; `VPS_KEY_ID` mengidentifikasi kunci aktif. Sebelum rotasi, simpan kunci lama dalam peta JSON `VPS_PREVIOUS_KEYS` menurut ID, pasang kunci baru dan ID baru bersama, lalu restart. Pertahankan kunci lama selama ada data atau backup yang membutuhkannya. Tidak ada enkripsi ulang otomatis. Lindungi `.env` dan akses Docker. Dump berisi ciphertext kolom rahasia tetapi masih memuat informasi pribadi; aktifkan backup age di INSTALL.
+
+Gunakan token khusus dengan hak minimum. Pisahkan akun produksi dan pengujian. Batasi akses Vultr ke IP egress portal. DO: gunakan scope droplet, image, SSH key dan tag sesuai operasi yang diizinkan. Linode: batasi PAT pada layanan yang dipakai. Lightsail: akun IAM khusus dengan hak baca region untuk tes, tanpa kredensial root. Jangan memberikan hak membuat server ke adapter yang tidak aktif. Civo: gunakan akun khusus dengan limit rendah dan jaringan khusus; firewall baru membatasi ingress ke SSH, egress TCP mengecualikan 25/465/587. Periksa aturan nyata dan isolasi jaringan sebelum menjual. Tidak ada jaminan pengendalian spam melalui protokol lain.
+
+Pengaturan akun → Verifikasi dua langkah: masukkan sandi, daftarkan kunci manual ke autentikator TOTP SHA-1 6 digit/30 detik, konfirmasi, simpan enam kode cadangan di luar portal. Kode cadangan disimpan sebagai hash. Reset via Telegram memerlukan bot dan `TELEGRAM_USER_<id>` atau `TELEGRAM_ADMIN_<id>` yang telah dipastikan milik pemilik akun (chat pribadi). Kode berlaku sekali selama 10 menit. Reset mencabut sesi dan tidak menghapus 2FA. Jangan menautkan grup. Lihat [Cloudflare](CLOUDFLARE.md) untuk Turnstile, origin dan batas proteksi Viewer.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 - Argon2id, cookie HttpOnly SameSite Strict dan Secure dalam produksi. Token acak disimpan sebagai hash SHA256, masa berlaku 12 jam. Akses menggunakan nama host dan tabel token admin/pelanggan terpisah secara logis. Pengaturan Origin ketat memerlukan Host yang dipertahankan reverse proxy. Batasi akses backend ke loopback.
 <!-- coderabbit-ai-generated:v1 -->
