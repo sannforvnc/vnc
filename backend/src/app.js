@@ -1,3 +1,4 @@
+import { vps } from "./vps/routes.js";
 import { accounts } from "./vps/accounts.js";
 import { control, revokePeer, sweep } from "./runtime.js";
 import { pauseSchema } from "./afk.js";
@@ -263,6 +264,7 @@ const withDiagnosis = (row) => ({
   diagnosis: sessionDiagnosis(row.id),
 });
 const runsSql = `select i.*,(select name from emulator_regions where id=i.region_id) region_name,(select json_build_object('cpu',cpu,'ram',ram,'sampled',sampled) from resource_usage where instance=i.id order by sampled desc limit 1) usage,(select created from saves where instance=i.id) as backup,g.name,g.id game from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game`;
+const cloudAction = vps(customer);
 customer.get("/me", async ({ uid, account }, res) => {
   const [
     games,
@@ -548,6 +550,11 @@ admin.use((req, res, next) => {
   next();
 });
 accounts(admin);
+admin.post(
+  "/cloud/action",
+  rateLimit({ limit: 10, windowMs: 60000 }),
+  cloudAction,
+);
 admin.get("/me", async ({ account }, res) => {
   const full = account.permissions.includes("*"),
     data = { account };

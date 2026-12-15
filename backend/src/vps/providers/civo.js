@@ -1,3 +1,4 @@
+import { compute } from "./compute.js";
 import { client, failure } from "./http.js";
 export function civo(id, token, transport) {
   const http = client(
@@ -30,7 +31,7 @@ export function civo(id, token, transport) {
         available: r.out_of_capacity === false,
       }));
   return {
-    call,
+    ...compute(call, http),
     getCapacity,
     listRegions,
     validateCredentials: async () => {

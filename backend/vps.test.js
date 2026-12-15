@@ -1,0 +1,160 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { execFileSync } from "node:child_process";
+import { civo } from "./src/vps/providers/civo.js";
+const schema = "cloud_" + randomBytes(8).toString("hex");
+process.env.PGOPTIONS = "-c search_path=" + schema;
+process.env.VPS_SECRET_KEY = randomBytes(32).toString("base64");
+const { query, pool, tx } = await import("./src/db.js"),
+  { sync } = await import("./src/vps/accounts.js"),
+  { checkout, refund } = await import("./src/vps/orders.js"),
+  { tick } = await import("./src/vps/worker.js"),
+  { seal, unseal } = await import("./src/vps/crypto.js");
+test("VPS transactions and HTTP provider", async (t) => {
+  const token = randomUUID(),
+    secret = seal(token, "provider:1");
+  assert(!JSON.stringify(secret).includes(token));
+  assert.throws(() => unseal(secret, "provider:2"));
+  let retry = true,
+    quota = 3,
+    full = false,
+    created = 0,
+    servers = [];
+  const mock = createServer(async (req, res) => {
+    const path = req.url.split("?")[0].slice(4);
+    if (req.headers.authorization !== "bearer " + token) {
+      res.writeHead(401);
+      return res.end(token);
+    }
+    if (retry) {
+      retry = false;
+      res.writeHead(429);
+      return res.end();
+    }
+    if (path === "instances" && req.method === "POST") {
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      const b = JSON.parse(raw);
+      created++;
+      servers.push({
+        id: randomUUID(),
+        tags: [b.tags],
+        status: "ACTIVE",
+        public_ip: "192.0.2.1",
+      });
+      return res.destroy();
+    }
+    const data = {
+      regions: [
+        {
+          name: "Test",
+          code: "T",
+          features: { iaas: true },
+          out_of_capacity: full,
+        },
+      ],
+      sizes: [
+        {
+          name: "small",
+          selectable: true,
+          ram_mb: 1024,
+          disk_gb: 25,
+          cpu_cores: 1,
+        },
+      ],
+      networks: [{ default: true, id: "net" }],
+      disk_images: [
+        {
+          state: "available",
+          id: "img",
+          distribution: "ubuntu",
+          version: "24.04",
+        },
+      ],
+      quota: {
+        instance_count_limit: quota,
+        instance_count_usage: 0,
+        cpu_core_limit: 4,
+        cpu_core_usage: 0,
+        ram_mb_limit: 8000,
+        ram_mb_usage: 0,
+        disk_gb_limit: 200,
+        disk_gb_usage: 0,
+      },
+      instances: { pages: 1, items: servers },
+      "vpc/firewalls": req.method === "POST" ? { id: "fw" } : [],
+      "vpc/firewalls/fw/rules": req.method === "POST" ? { id: "rule" } : [],
+    };
+    res.end(
+      JSON.stringify(
+        data[path] ?? servers.find((s) => "instances/" + s.id === path) ?? {},
+      ),
+    );
+  });
+  await new Promise((r) => mock.listen(0, "127.0.0.1", r));
+  const transport = (url, opts) =>
+    fetch(
+      "http://127.0.0.1:" + mock.address().port + url.pathname + url.search,
+      opts,
+    );
+  const make = () => civo(1, token, transport);
+  await query("create schema " + schema);
+  t.after(async () => {
+    mock.close();
+    await query("drop schema " + schema + " cascade");
+    await pool.end();
+  });
+  execFileSync(process.execPath, ["backend/src/setup.js"]);
+  await assert.rejects(
+    civo(2, "wrong", transport).validateCredentials(),
+    (e) => e.code === "kredensial" && !e.message.includes(token),
+  );
+  const [a] = await query(
+    `insert into provider_accounts(provider,label,secret,mask,status,max_instances,budget,regions) values('civo','A',$1,'****','active',3,100,'{T}') returning *`,
+    [secret],
+  );
+  await sync(a, make());
+  await query(
+    `insert into users(name,email,hash,balance,vps_verified) values('test','test','x',6000,true);update vps_policy set paused=false,budget=200;insert into fx_rates(rate,source) values(16000,'fixture');update vps_plans set active=true,unit='day' where id=1;insert into vps_plan_provider_map values(1,1,'small',5.43,'month',null);update vps_regions set visible=true;update vps_images set visible=true`,
+  );
+  const b = {
+    requestId: randomUUID(),
+    plan: 1,
+    price: 5000,
+    region: "T",
+    image: "img",
+    payment: "wallet",
+    terms: true,
+  };
+  const buy = () => checkout(1, b, null, make);
+  quota = 0;
+  await assert.rejects(buy(), /Stok/);
+  quota = 3;
+  full = true;
+  await assert.rejects(buy(), /Stok/);
+  full = false;
+  await Promise.all([buy(), buy()]);
+  assert.equal((await query("select balance from users"))[0].balance, "1000");
+  await assert.rejects(
+    checkout(1, { ...b, requestId: randomUUID() }, null, make),
+    /Saldo/,
+  );
+  for (let i = 0; i < 3; i++) {
+    await query("update jobs set due=now()");
+    await tick(make);
+  }
+  assert.equal(created, 1);
+  assert.equal(
+    (await query("select status from vps_orders"))[0].status,
+    "active",
+  );
+  servers.push({ id: "orphan", tags: ["zeta-order-untracked"] });
+  await query("insert into jobs(kind,target) values('reconcile','1')");
+  await tick(make);
+  assert.equal((await query("select * from vps_orphans")).length, 1);
+  await query("update vps_orders set status='warranty'");
+  await Promise.all([1, 2].map(() => tx((q) => refund(q, b.requestId))));
+  assert.equal((await query("select balance from users"))[0].balance, "6000");
+});

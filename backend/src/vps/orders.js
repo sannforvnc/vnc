@@ -1,0 +1,173 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { z } from "zod";
+import { query, tx, check } from "../db.js";
+import { move } from "../wallet.js";
+import { provider, positive } from "./accounts.js";
+import { seal } from "./crypto.js";
+export const orderSchema = z.object({
+  requestId: z.uuid(),
+  plan: positive,
+  price: positive,
+  region: z.string().max(64),
+  image: z.string().max(128),
+  key: z
+    .string()
+    .regex(/^ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI[A-Za-z0-9+/]{43}$/)
+    .optional(),
+  terms: z.literal(true),
+  payment: z.enum(["wallet", "qris"]),
+});
+export const offers = `select p.id plan,p.name,p.price,p.unit,p.ram_mb,p.vcpu,s.disk_gb,s.slug,r.account,r.code region,r.name location,i.image,i.name os,m.cost,m.period,a.secret,a.provider,a.weight,a.max_instances,a.budget,m.override_reason from vps_plans p join vps_plan_provider_map m on p.id=m.plan join provider_accounts a on a.id=m.account join vps_sizes s on s.account=a.id and s.slug=m.slug and s.ram_mb=p.ram_mb and s.vcpu=p.vcpu join vps_regions r on r.account=a.id join vps_images i on i.account=a.id and i.region=r.code where a.status='active' and a.synced>now()-interval '26 hours' and r.code=any(a.regions) and r.visible and r.available and i.available and i.visible and s.available and p.active and p.unit is not null`;
+export const event = (q, id, text) =>
+  q("insert into vps_events(order_id,event) values($1,$2)", [id, text]);
+export const job = (q, kind, target) =>
+  q("insert into jobs(kind,target) values($1,$2) on conflict do nothing", [
+    kind,
+    target,
+  ]);
+export async function paid(q, id) {
+  const [o] = await q(
+    "update vps_orders set status='paid' where id=$1 and status in ('pending','review') returning *",
+    [id],
+  );
+  check(o);
+  await job(q, "create", id);
+  await event(q, id, "Siap diproses");
+}
+export async function refund(q, id) {
+  const [o] = await q(
+    "update vps_orders set status='refunded' where id=$1 and status in ('paid','review','provisioning','failed','warranty') returning *",
+    [id],
+  );
+  if (!o) return;
+  if (o.price)
+    await move(q, {
+      uid: o.uid,
+      vpsOrder: id,
+      kind: "refund",
+      delta: o.price,
+      note: "Pengembalian VPS",
+    });
+  await event(q, id, "Aktivasi gagal");
+  await q("insert into notifications(uid,message) values($1,$2)", [
+    o.uid,
+    o.price
+      ? "Aktivasi VPS gagal. Dana dikembalikan ke saldo."
+      : "Aktivasi VPS gratis gagal.",
+  ]);
+}
+export async function checkout(uid, input, grant, make = provider) {
+  const b = orderSchema.parse(input);
+  return tx(async (q) => {
+    const [policy] = await q("select * from vps_policy for update");
+    const [user] = await q(
+      "select vps_verified,suspended from users where id=$1 for update",
+      [uid],
+    );
+    check(
+      user && !user.suspended && user.vps_verified,
+      "Verifikasi akun melalui bantuan terlebih dahulu",
+    );
+    const [prior] = await q("select * from vps_orders where id=$1", [
+      b.requestId,
+    ]);
+    if (prior) {
+      check(
+        prior.uid === uid &&
+          prior.plan === b.plan &&
+          prior.region === b.region &&
+          prior.image === b.image &&
+          prior.source === (grant ? "admin_grant" : b.payment) &&
+          prior.login_key === (b.key || null),
+        "ID transaksi telah digunakan",
+        409,
+      );
+      return { id: prior.id, invoice: prior.invoice };
+    }
+    check(!policy.paused, "Penjualan VPS dijeda", 409);
+    const choices = await q(
+      offers +
+        ` and p.id=$1 and p.price=$2 and r.code=$3 and i.image=$4 order by -ln(greatest(random(),0.000001))/a.weight`,
+      [b.plan, b.price, b.region, b.image],
+    );
+    let selected;
+    for (const a of choices) {
+      a.id = a.account;
+      try {
+        const p = make(a);
+        const caps = await p.getCapacity(a.region);
+        if (
+          !(await p.listRegions()).some(
+            (x) => x.code === a.region && x.available,
+          )
+        )
+          continue;
+        const [pending] = await q(
+          `select count(*) n,coalesce(sum(p.ram_mb),0) ram,coalesce(sum(p.vcpu),0) cpu,coalesce(sum(s.disk_gb),0) disk from vps_orders o join vps_plans p on p.id=o.plan join vps_sizes s on s.account=o.account and o.slug=s.slug where o.account=$1 and o.status in ('pending','paid','review','provisioning')`,
+          [a.account],
+        );
+        if (
+          caps.instance_count <= +pending.n ||
+          caps.ram_mb < a.ram_mb + Number(pending.ram) ||
+          caps.cpu_core < a.vcpu + Number(pending.cpu) ||
+          caps.disk_gb < a.disk_gb + Number(pending.disk)
+        )
+          continue;
+        selected = a;
+        break;
+      } catch (e) {
+        if (!e.status) throw e;
+      }
+    }
+    check(selected, "Stok habis atau kuota belum terkonfirmasi", 409);
+    const a = selected,
+      id = b.requestId,
+      source = grant ? "admin_grant" : b.payment,
+      invoice = source === "qris" ? randomUUID() : null,
+      price = grant ? 0 : a.price;
+    const days = grant ? grant.days : { day: 1, week: 7, month: 30 }[a.unit];
+    if (invoice)
+      await q("insert into invoices(id,uid,kind,plan) values($1,$2,'vps',$3)", [
+        invoice,
+        uid,
+        { price, name: "VPS " + a.name, order: id },
+      ]);
+    await q(
+      `insert into vps_orders(id,uid,plan,account,region,image,slug,source,aid,reason,status,price,cost,days,login_key,invoice,terms_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',$11,$12,$13,$14,$15,now())`,
+      [
+        id,
+        uid,
+        b.plan,
+        a.account,
+        a.region,
+        a.image,
+        a.slug,
+        source,
+        grant?.aid,
+        grant?.reason,
+        price,
+        a.cost,
+        days,
+        b.key,
+        invoice,
+      ],
+    );
+    const password = b.key
+      ? null
+      : seal(randomBytes(24).toString("base64url"), "server:" + id);
+    await q(
+      `insert into vps_instances(id,provider_account,region,tag,status,password,username) values($1,$2,$3,$4,'waiting',$5,'zeta')`,
+      [id, a.account, a.region, "zeta-order-" + id, password],
+    );
+    if (source === "wallet")
+      await move(q, {
+        uid,
+        vpsOrder: id,
+        kind: "vps",
+        delta: -price,
+        note: a.name,
+      });
+    if (!invoice) await paid(q, id);
+    return { id, invoice, issue: !!invoice, price };
+  });
+}

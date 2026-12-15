@@ -1,3 +1,4 @@
+import { paid } from "./vps/orders.js";
 import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 import { query, tx, grant, check } from "./db.js";
 import { settleTopup } from "./wallet.js";
@@ -43,6 +44,9 @@ async function createInvoice(uid, pid, plan, kind, send) {
     "insert into invoices(id,uid,pid,plan,kind) values($1,$2,$3,$4,$5)",
     [id, uid, pid, plan, kind],
   );
+  return issueInvoice(id, plan, send);
+}
+export async function issueInvoice(id, plan, send = gateway) {
   try {
     const { data: d } = await send("create-qris", {
       order_id: id,
@@ -138,6 +142,7 @@ export async function reconcile(id, uid, send = gateway, event) {
         t.paid_at,
       ]);
       if (locked.kind === "topup") await settleTopup(q, locked);
+      else if (locked.kind === "vps") await paid(q, locked.plan.order);
       else await grant(q, i.uid, i.plan, t.paid_at);
     }
     await q(

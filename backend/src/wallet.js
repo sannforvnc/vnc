@@ -14,7 +14,7 @@ async function lockWallet(q, uid, allowSuspended = false) {
   return user.balance;
 }
 
-async function move(
+export async function move(
   q,
   {
     requestId = randomUUID(),
@@ -22,6 +22,7 @@ async function move(
     kind,
     delta,
     invoice = null,
+    vpsOrder = null,
     pid = null,
     aid = null,
     note,
@@ -33,8 +34,19 @@ async function move(
   );
   check(user, "Saldo tidak cukup", 409);
   const [entry] = await q(
-    "insert into wallet_entries(id,uid,kind,amount,balance_after,invoice,pid,aid,note) values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning *",
-    [requestId, uid, kind, delta, user.balance, invoice, pid, aid, note],
+    "insert into wallet_entries(id,uid,kind,amount,balance_after,invoice,pid,aid,note,vps_order) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning *",
+    [
+      requestId,
+      uid,
+      kind,
+      delta,
+      user.balance,
+      invoice,
+      pid,
+      aid,
+      note,
+      vpsOrder,
+    ],
   );
   return entry;
 }
