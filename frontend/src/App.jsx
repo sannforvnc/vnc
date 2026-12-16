@@ -118,7 +118,6 @@ function Plans({
   buy,
   label = "Pilih Paket",
   extra,
-  blocked,
   title = "Pilih durasi bermainmu",
   sectionId = "paket",
 }) {
@@ -141,17 +140,8 @@ function Plans({
             <Gem i={i} />
             <h3>{p.days} Hari</h3>
             <strong>{money(p.price)}</strong>
-            <p>
-              {p.slots} {p.addon ? "slot tambahan" : "slot sesi bersamaan"}
-            </p>
-            {p.addon && (
-              <p>
-                Memerlukan paket utama aktif. Masa aktif paket utama tidak
-                bertambah.
-              </p>
-            )}
+            <p>{p.slots} slot sesi bersamaan</p>
             <button
-              disabled={blocked?.(p)}
               className={p.days === 7 ? "primary" : ""}
               onClick={() => buy(p)}
             >
@@ -1010,7 +1000,6 @@ function Content({
             ...b,
             id: p.id,
             active: !!b.active,
-            addon: !!b.addon,
           }),
         )}
       >
@@ -1037,10 +1026,6 @@ function Content({
           />
         </label>
         <label>
-          <input type="checkbox" name="addon" defaultChecked={p.addon} /> Sesi
-          tambahan
-        </label>
-        <label>
           <input type="checkbox" name="active" defaultChecked={p.active} />{" "}
           Aktif
         </label>
@@ -1063,7 +1048,7 @@ function Content({
         {!admin && (
           <div className="row">
             <a
-              href={s ? "/packages#paket-utama" : "/packages"}
+              href={s ? "/packages#paket" : "/packages"}
               className="btn primary"
             >
               {s ? "Perpanjang masa aktif" : "Pilih Paket"}
@@ -1338,12 +1323,8 @@ function Content({
     );
   function confirmPackage(p, method) {
     const currentExtra = s ? s.quota - s.slots : 0;
-    const quotaAfter = p.addon
-      ? (s?.quota ?? 0) + p.slots
-      : p.slots + currentExtra;
-    const details = p.addon
-      ? `Menambah ${p.slots} slot selama ${p.days} hari tanpa memperpanjang paket utama.`
-      : `Paket utama berlaku ${p.days} hari${s ? " tambahan" : ""}, dengan ${p.slots} slot sesi bersamaan.`;
+    const quotaAfter = p.slots + currentExtra;
+    const details = `Paket berlaku ${p.days} hari${s ? " tambahan" : ""}, dengan ${p.slots} slot sesi bersamaan.`;
     const full =
       s && s.used >= quotaAfter
         ? " Semua slot setelah pembelian masih terpakai. Hentikan sesi aktif untuk membuka slot."
@@ -1377,7 +1358,7 @@ function Content({
           <p>
             {s
               ? `Paket aktif: ${s.name} · ${s.used} / ${s.quota} slot terpakai`
-              : "Belum ada paket utama yang aktif."}
+              : "Belum ada paket yang aktif."}
           </p>
           {s && (
             <>
@@ -1400,68 +1381,39 @@ function Content({
             Top up saldo
           </a>
         </article>
-        {[
-          {
-            addon: false,
-            sectionId: "paket-utama",
-            title: "Paket utama · tambah masa aktif",
-          },
-          {
-            addon: true,
-            sectionId: "sesi-tambahan",
-            title: "Sesi tambahan · tambah slot saja",
-          },
-        ].map(({ addon, sectionId, title }) => {
-          const availablePlans = plans?.filter(
-            (p) => Boolean(p.addon) === addon,
-          );
-          if (addon && !availablePlans?.length) return null;
-          return (
-            <Plans
-              key={sectionId}
-              sectionId={sectionId}
-              title={title}
-              plans={availablePlans}
-              label={
-                addon
-                  ? "Beli slot dengan saldo"
-                  : s
-                    ? "Perpanjang dengan saldo"
-                    : "Beli dengan saldo"
-              }
-              blocked={(p) => p.addon && !s}
-              buy={(p) => {
-                if (BigInt(balance) < BigInt(p.price))
-                  return tell("Saldo belum cukup. Top up di menu Pembayaran.");
-                if (confirmPackage(p, "saldo"))
-                  act("wallet/buy", {
-                    id: p.id,
-                    price: p.price,
-                    requestId: crypto.randomUUID(),
-                  });
-              }}
-              extra={
-                d.qr
-                  ? (p) => (
-                      <button
-                        disabled={p.addon && !s}
-                        onClick={() => {
-                          if (confirmPackage(p, "QRIS"))
-                            act("purchase", { id: p.id }, () => go("payments"));
-                        }}
-                      >
-                        {addon
-                          ? "Bayar slot lewat QRIS"
-                          : s
-                            ? "Perpanjang lewat QRIS"
-                            : "Bayar langsung QRIS"}
-                      </button>
-                    )
-                  : null
-              }
-            />
-          );
-        })}
+        <Plans
+          plans={plans}
+          title={
+            s
+              ? "Perpanjang atau ganti paket"
+              : "Pilih paket dan langsung aktif setelah bayar"
+          }
+          label={s ? "Perpanjang dengan saldo" : "Beli dengan saldo"}
+          buy={(p) => {
+            if (BigInt(balance) < BigInt(p.price))
+              return tell("Saldo belum cukup. Top up di menu Pembayaran.");
+            if (confirmPackage(p, "saldo"))
+              act("wallet/buy", {
+                id: p.id,
+                price: p.price,
+                requestId: crypto.randomUUID(),
+              });
+          }}
+          extra={
+            d.qr
+              ? (p) => (
+                  <button
+                    onClick={() => {
+                      if (confirmPackage(p, "QRIS"))
+                        act("purchase", { id: p.id }, () => go("payments"));
+                    }}
+                  >
+                    {s ? "Perpanjang lewat QRIS" : "Bayar langsung QRIS"}
+                  </button>
+                )
+              : null
+          }
+        />
       </>
     );
   if (k === "payments")

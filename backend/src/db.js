@@ -28,17 +28,8 @@ export async function tx(fn) {
 export function check(ok, message = "Akses ditolak", status = 403) {
   if (!ok) throw Object.assign(new Error(message), { status });
 }
-// Validate before collecting payment. A QRIS invoice already issued must still
-// settle if the main subscription expires while payment is being confirmed.
-export async function checkPackageEligibility(q, uid, plan) {
-  if (!plan.addon) return;
-  const [base] = await q(
-    "select uid from subscriptions where uid=$1 and expires>statement_timestamp() and slots>0",
-    [uid],
-  );
-  check(base, "Aktifkan paket utama sebelum membeli sesi tambahan.", 409);
-}
 export async function grant(q, uid, plan, date) {
+  // Only pre-migration QRIS invoice snapshots still carry add-on terms.
   if (plan.addon)
     await q(
       `insert into subscription_sessions(uid,expires,slots) values($1,$2::timestamptz+make_interval(days=>$3),$4)`,
@@ -51,6 +42,8 @@ export async function grant(q, uid, plan, date) {
     );
   await q("insert into notifications(uid,message) values($1,$2)", [
     uid,
-    `Paket ${plan.name} aktif selama ${plan.days} hari.`,
+    plan.addon
+      ? `Slot tambahan ${plan.name} tercatat sesuai ketentuan invoice lama.`
+      : `Paket ${plan.name}: ${plan.days} hari ditambahkan, ${plan.slots} slot paket tersedia.`,
   ]);
 }

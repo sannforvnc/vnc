@@ -32,7 +32,13 @@ Rujukan: https://zeetasi.qzz.io/docs. Isi `GATEWAY_API_KEY` di `.env` pada serve
 
 POST `/purchase` membuat order UUID dan snapshot paket, lalu memanggil `/create-qris`. Backend memeriksa invoice melalui `/check-payment` saat layanan mulai dan sekitar setiap menit setelah putaran sebelumnya selesai, hingga 20 invoice per putaran. Invoice tertunda atau tidak pasti tetap diperiksa setelah layanan hidup kembali. Invoice `EXPIRED` mendapat pemeriksaan terakhir setelah masa tenggang gateway 10 menit. Gangguan gateway akan dicoba ulang; antrean besar dapat menambah waktu tunggu. Pelanggan juga dapat memakai tombol Cek status.
 
-Aktivasi hanya terjadi setelah gateway menyatakan `paid: true`, status `PAID`, dan identitas invoice, mata uang, nominal serta transaksi cocok. Lock database dan unique constraint mencegah aktivasi ganda. Perpanjangan dihitung dari tanggal kedaluwarsa atau waktu pembayaran, mana yang lebih baru. Paket tambahan memerlukan sewa dasar aktif. Ketidakpastian pembuatan invoice ditandai UNKNOWN; jangan membuat pembayaran ulang sebelum memeriksa gateway.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:892450a41aa63dccb38467f50f9def39038138f55e6c5797d37cf16226567e9e -->
+
+Aktivasi hanya terjadi setelah gateway menyatakan `paid: true`, status `PAID`, dan identitas invoice, mata uang, nominal serta transaksi cocok. Lock database dan unique constraint mencegah aktivasi ganda. Perpanjangan dihitung dari tanggal kedaluwarsa atau waktu pembayaran, mana yang lebih baru. Pembelian paket baru langsung memberi masa aktif dan slot setelah pembayaran sah. Invoice sesi tambahan yang sudah diterbitkan sebelum perubahan tetap mengikuti snapshot ketentuan lama. Ketidakpastian pembuatan invoice ditandai UNKNOWN; jangan membuat pembayaran ulang sebelum memeriksa gateway.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Webhook adalah opsi tambahan: jika dipakai, isi `CALLBACK_SECRET` pada kedua sisi dan atur URL gateway ke `https://zetavnc.zeetasi.my.id/api/callback`. Handler memverifikasi HMAC dan tetap memeriksa status ke gateway. Pembayaran merchant nyata dan kontrak nominal dengan kode unik masih harus diuji.
 
@@ -49,7 +55,13 @@ Webhook adalah opsi tambahan: jika dipakai, isi `CALLBACK_SECRET` pada kedua sis
 
 <!-- coderabbit-ai-generated-section:v1:89e5f47ccaa67c908b0af9bc4c2877f9cc50fce65803b8c799aff1c11af46ac5 -->
 
-- Pelanggan: `POST /api/wallet/buy` menerima `id` paket, `price` yang ditampilkan portal, dan `requestId` UUID. Saldo didebit dan paket diaktifkan dalam satu transaksi; ID yang sama untuk transaksi yang sama mencegah pengulangan debit. Pembelian langsung lewat QRIS tetap tersedia. Pembelian sesi tambahan lewat saldo atau invoice QRIS baru ditolak bila paket utama tidak aktif. Invoice QRIS yang sudah dibuat tetap diselesaikan ketika pembayaran sah; slot tambahan hanya bisa digunakan selama paket utama dan sesi tambahan sama-sama aktif.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0088b6acd5c8f51902ea771926330aced90660e017b9ed56f2175056f6efdc1f -->
+
+- Pelanggan: `POST /api/wallet/buy` menerima `id` paket, `price` yang ditampilkan portal, dan `requestId` UUID. Saldo didebit dan paket diaktifkan dalam satu transaksi; ID yang sama untuk transaksi yang sama mencegah pengulangan debit. Pembelian langsung lewat QRIS tetap tersedia. Semua paket dapat dibeli tanpa langganan sebelumnya. Pembelian berikutnya menambah masa aktif dan menetapkan kuota paket sesuai pilihan baru. Slot lama dari transaksi sesi tambahan tetap berlaku sesuai syarat awalnya.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 - Superadmin: `POST /api/wallet/credit` menerima `id` pelanggan, `amount` rupiah dalam string (hingga 20 digit), `note`, dan `requestId` UUID. Mutasi menyimpan identitas admin, saldo akhir, dan catatan.

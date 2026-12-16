@@ -55,7 +55,6 @@ const plan = z.object({
   days: id.max(3650),
   slots: id.max(100),
   afk_slots: z.coerce.number().int().min(0).max(100).default(1),
-  addon: z.boolean(),
   active: z.boolean(),
 });
 const controls = z.object({
@@ -737,7 +736,7 @@ admin.post("/packages", async ({ body }, res) => {
         p.price,
         p.days,
         p.slots,
-        p.addon,
+        false,
         p.active,
         p.afk_slots,
         ...(body.id ? [id.parse(body.id)] : []),
@@ -753,7 +752,7 @@ admin.post("/users", async ({ body }, res) => {
         id.parse(body.pid),
       ]);
       check(p);
-      await grant(q, uid, p, new Date());
+      await grant(q, uid, { ...p, addon: false }, new Date());
     } else {
       await q("update users set suspended=$2 where id=$1", [
         uid,

@@ -19,55 +19,56 @@ test.after(async () => {
   await pool.end();
 });
 
-test("extra sessions require a base plan before payment", async () => {
-  const customer = request.agent(app);
-  const post = (path, body) =>
-    customer
-      .post("/api/" + path)
-      .set("Host", "customer.test")
-      .set("Origin", "http://customer.test")
-      .send(body);
-  await post("register", {
-    name: "Test Activation",
-    email: "activation@example.test",
-    password: randomUUID(),
-  }).expect(200);
-  await query("update users set balance=10000 where id=1");
-  const [{ id }] = await query(
-    "insert into packages(name,days,price,slots,addon) values('Sesi tambahan',2,1000,2,true) returning id",
+test("new purchases activate standalone rentals and old QRIS invoices retain their terms", async () => {
+  async function account(name) {
+    const customer = request.agent(app);
+    const post = (path, body) =>
+      customer
+        .post("/api/" + path)
+        .set("Host", "customer.test")
+        .set("Origin", "http://customer.test")
+        .send(body);
+    const email = name.toLowerCase() + "@example.test";
+    await post("register", { name, email, password: randomUUID() }).expect(200);
+    const [{ id: uid }] = await query(
+      "update users set balance=10000 where email=$1 returning id",
+      [email],
+    );
+    const me = async () =>
+      (await customer.get("/api/me").set("Host", "customer.test").expect(200))
+        .body;
+    return { uid, post, me };
+  }
+  const wallet = await account("Wallet");
+  const qris = await account("QRIS");
+  const legacy = await account("Legacy");
+  // Simulate an old catalog row, even if the data migration normalized existing rows.
+  const [plan] = await query(
+    "insert into packages(name,days,price,slots,addon) values('Promo 30',30,1000,2,true) returning *",
   );
-  const buy = { id, price: 1000, requestId: randomUUID() };
-  const me = async () =>
-    (await customer.get("/api/me").set("Host", "customer.test").expect(200))
-      .body;
-
-  await post("wallet/buy", buy).expect(409);
-  let contacted = false;
-  await assert.rejects(
-    purchase(1, id, async () => {
-      contacted = true;
-    }),
-    /Aktifkan paket utama/,
+  const buy = { id: plan.id, price: 1000, requestId: randomUUID() };
+  const { body: entry } = await wallet.post("wallet/buy", buy).expect(200);
+  await wallet.post("wallet/buy", buy).expect(200);
+  let me = await wallet.me();
+  assert.equal(me.wallet.balance, "9000");
+  assert.equal(me.sub.quota, 2);
+  const [{ expiry }] = await query(
+    "select $1::timestamptz+interval '30 days' as expiry",
+    [entry.created],
   );
-  assert.equal(contacted, false);
-  const before = await me();
-  assert.equal(before.wallet.balance, "10000");
-  assert.deepEqual(before.wallet.entries, []);
-  assert.deepEqual(before.invoices, []);
-  assert.equal(before.sub, undefined);
+  assert.equal(me.sub.expires, expiry.toISOString());
+  await wallet
+    .post("wallet/buy", { ...buy, requestId: randomUUID() })
+    .expect(200);
+  me = await wallet.me();
+  const [{ expiry: extended }] = await query(
+    "select $1::timestamptz+interval '30 days' as expiry",
+    [expiry],
+  );
+  assert.equal(me.sub.expires, extended.toISOString());
+  assert.equal(me.sub.quota, 2);
 
-  await post("wallet/buy", {
-    id: 1,
-    price: 3000,
-    requestId: randomUUID(),
-  }).expect(200);
-  await post("wallet/buy", buy).expect(200);
-  await post("wallet/buy", buy).expect(200);
-  assert.equal((await me()).sub.quota, 3);
-  assert.equal((await me()).wallet.balance, "6000");
-
-  const provider = randomUUID();
-  const details = (id, status) => ({
+  const details = (id, provider, status) => ({
     order_id: id,
     invoice_id: provider,
     currency: "IDR",
@@ -76,57 +77,68 @@ test("extra sessions require a base plan before payment", async () => {
     status,
     expires_at: new Date(Date.now() + 600000).toISOString(),
   });
-  const invoice = await purchase(1, id, async (_, { order_id }) => ({
-    data: details(order_id, "PENDING"),
-  }));
-  await query(
-    "update subscriptions set expires=now()-interval '1 second' where uid=1",
+  const provider = randomUUID();
+  const invoice = await purchase(
+    qris.uid,
+    plan.id,
+    async (_, { order_id }) => ({
+      data: details(order_id, provider, "PENDING"),
+    }),
   );
-  await post("wallet/buy", { ...buy, requestId: randomUUID() }).expect(409);
-  await post("wallet/buy", buy).expect(200);
-  const send = async () => ({
-    order_id: invoice.id,
+  const paidAt = new Date().toISOString();
+  const paid = (id, providerId) => async () => ({
+    order_id: id,
     status: "PAID",
     paid: true,
-    data: details(invoice.id, "PAID"),
-    transaction: {
-      transaction_id: "fixture-addon",
-      amount: 1001,
-      paid_at: new Date().toISOString(),
-    },
+    data: details(id, providerId, "PAID"),
+    transaction: { transaction_id: id, amount: 1001, paid_at: paidAt },
   });
-  await reconcile(invoice.id, 1, send);
-  await reconcile(invoice.id, 1, send);
+  assert.equal((await qris.me()).sub, undefined);
+  await reconcile(invoice.id, qris.uid, paid(invoice.id, provider));
+  await reconcile(invoice.id, qris.uid, paid(invoice.id, provider));
+  const purchased = await qris.me();
+  assert.equal(purchased.sub.quota, 2);
+  const [{ expiry: qrisExpiry }] = await query(
+    "select $1::timestamptz+interval '30 days' as expiry",
+    [paidAt],
+  );
+  assert.equal(purchased.sub.expires, qrisExpiry.toISOString());
+
+  const legacyInvoice = randomUUID();
+  const legacyProvider = randomUUID();
+  await query(
+    "insert into invoices(id, uid, pid, plan, kind, status, provider, total) values($1,$2,$3,$4,'package','PENDING',$5,1001)",
+    [legacyInvoice, legacy.uid, plan.id, plan, legacyProvider],
+  );
+  await reconcile(
+    legacyInvoice,
+    legacy.uid,
+    paid(legacyInvoice, legacyProvider),
+  );
+  assert.equal((await legacy.me()).sub, undefined);
   const missingTopup = randomUUID();
   await query(
     `insert into invoices(id,uid,kind,plan,status)
-     values($1,1,'topup','{"name":"Top up saldo","price":1000}','PAID')`,
-    [missingTopup],
+     values($1,$2,'topup','{"name":"Top up saldo","price":1000}','PAID')`,
+    [missingTopup, legacy.uid],
   );
   const report = JSON.parse(
     execFileSync(
       process.execPath,
-      ["backend/src/check-package-activation.js", "1"],
+      ["backend/src/check-package-activation.js", String(legacy.uid)],
       { encoding: "utf8" },
     ),
   );
   assert.equal(report.checks.addon_without_active_base, true);
-  assert.equal(report.quota, 0);
-  assert.equal(report.addons.length, 2);
-  assert.equal(report.invoices.find((i) => i.id === invoice.id).status, "PAID");
+  assert.equal(report.addons.length, 1);
   assert.deepEqual(report.checks.paid_topup_without_wallet_entry, [
     missingTopup,
   ]);
   assert.deepEqual(report.checks.paid_without_payment_record, [missingTopup]);
-  assert.equal(report.account.balance, "6000");
-  assert.equal((await me()).wallet.balance, "6000");
-
-  await post("wallet/buy", {
-    id: 1,
-    price: 3000,
-    requestId: randomUUID(),
-  }).expect(200);
-  assert.equal((await me()).sub.quota, 5);
+  assert.equal(
+    report.invoices.find((i) => i.id === legacyInvoice).status,
+    "PAID",
+  );
 });
 
 test("a daily plan extends by 30 and 60 days without allocating a second slot", async () => {
@@ -222,7 +234,7 @@ test("a daily plan extends by 30 and 60 days without allocating a second slot", 
     {
       status: 409,
       message:
-        "Kuota sesi paket penuh. Hentikan sesi aktif atau beli sesi tambahan.",
+        "Kuota sesi paket penuh. Hentikan sesi aktif atau pilih paket dengan lebih banyak slot.",
     },
   );
   await query("update emulator_instances set ended=now() where id=$1", [

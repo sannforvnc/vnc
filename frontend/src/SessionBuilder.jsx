@@ -120,7 +120,7 @@ export default function SessionBuilder({ data, request, reload }) {
             <>
               <p>
                 Paket aktif. Semua slot sedang dipakai. Hentikan sesi aktif atau
-                beli sesi tambahan untuk membuat sesi baru.
+                pilih paket dengan lebih banyak slot untuk membuat sesi baru.
               </p>
               <a className="btn" href="#daftar-sesi">
                 Lihat daftar sesi

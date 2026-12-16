@@ -25,6 +25,8 @@ class TaskReleaseTest(unittest.TestCase):
             (source / "tracked").write_text("before")
             scripts = source / "deployment/scripts"
             scripts.mkdir(parents=True)
+            (source / "backend/src").mkdir(parents=True)
+            (source / "backend/src/runtime.js").write_text("pg_advisory_xact_lock(8123)")
             (scripts / "backup.sh").write_text("#!/bin/bash\necho backup >> \"$LOG\"\nexit ${FAIL_BACKUP:-0}\n")
             (scripts / "backup.sh").chmod(0o755)
             git(source, "add", ".")
@@ -55,6 +57,12 @@ class TaskReleaseTest(unittest.TestCase):
             bindir.mkdir()
             (bindir / "runuser").write_text('#!/bin/bash\nshift 3\nexec "$@"\n')
             (bindir / "runuser").chmod(0o755)
+            (bindir / "psql").write_text(
+                '#!/bin/bash\nread -r lock; [[ $lock == *pg_try_advisory_lock* ]] || exit 2\n'
+                'echo "${LOCK_RESULT:-t}"\nread -r check; [[ $check == *emulator_instances* ]] || exit 3\n'
+                'echo "${ACTIVE_SESSIONS:-0}"\nwhile read -r line; do :; done\n'
+            )
+            (bindir / "psql").chmod(0o755)
             log = root / "log"
             env = dict(os.environ, PATH=str(bindir) + ":" + os.environ["PATH"], LOG=str(log))
             def run(sha, **extra):
@@ -68,6 +76,12 @@ class TaskReleaseTest(unittest.TestCase):
             (target / ".env").write_text("DATABASE_URL=custom\n")
             self.assertNotEqual(run(expected).returncode, 0)
             (target / ".env").write_text("NODE_ENV=production\n")
+            active = run(expected, ACTIVE_SESSIONS="1")
+            self.assertNotEqual(active.returncode, 0)
+            self.assertIn("1 sesi VNC aktif", active.stderr)
+            self.assertNotEqual(run(expected, LOCK_RESULT="f").returncode, 0)
+            self.assertFalse(log.exists())
+            self.assertEqual(git(target, "rev-parse", "HEAD"), base)
             self.assertNotEqual(run(expected, FAIL_BACKUP="1").returncode, 0)
             self.assertEqual(git(target, "rev-parse", "HEAD"), base)
             log.unlink()
