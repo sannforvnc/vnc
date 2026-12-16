@@ -1,82 +1,17 @@
 import React, { useState, useEffect } from "react";
-import { Cloud, Activity, ArrowUpRight, MapPin } from "lucide-react";
+import {
+  Cloud,
+  Activity,
+  ArrowUpRight,
+  MapPin,
+  Gamepad2,
+  Server,
+} from "lucide-react";
 import "./products.css";
 const money = (n) => "Rp" + n.toLocaleString("id-ID"),
   period = { day: "hari", week: "minggu", month: "30 hari" };
 const terms =
   "Garansi aktivasi 10 menit sejak siap. Laporkan kendala login dari VPS Saya. Jika penyediaan gagal, dana kembali ke saldo. Setelah 10 menit berlaku SLA provider. Dilarang mining, DDoS, pemindaian, spam, phishing dan konten ilegal. Pelanggaran dapat menyebabkan penangguhan. Cadangkan data sebelum masa sewa berakhir; server dihapus setelah tenggang 24 jam.";
-function Art({ game = false }) {
-  return (
-    <svg
-      className="productArt"
-      viewBox="0 0 300 160"
-      width="300"
-      height="160"
-      role="img"
-      aria-label={
-        game
-          ? "Konsol genggam dengan layar permainan"
-          : "Tiga lapis server cloud"
-      }
-    >
-      <g fill="none" stroke="currentColor" opacity=".25">
-        {[46, 64, 83, 104, 126].map((r) => (
-          <ellipse key={r} cx="150" cy="86" rx={r} ry={r * 0.49} />
-        ))}
-      </g>
-      <g stroke="#bfeaff" strokeWidth="2" strokeLinejoin="round">
-        {game ? (
-          <g transform="rotate(-12 150 80)">
-            <rect
-              x="70"
-              y="38"
-              width="160"
-              height="93"
-              rx="28"
-              fill="#385aca"
-            />
-            <rect
-              x="70"
-              y="30"
-              width="160"
-              height="93"
-              rx="28"
-              fill="#8aacff"
-            />
-            <rect
-              x="111"
-              y="41"
-              width="78"
-              height="70"
-              rx="10"
-              fill="#122450"
-            />
-            <path
-              fill="#44dfcd"
-              stroke="none"
-              d="M122 94V82h10V70h11v12h13V62h10v12h12v20z"
-            />
-            <path stroke="#192e63" strokeWidth="7" d="M80 76h22m-11-11v22" />
-            <circle fill="#2153aa" cx="202" cy="82" r="6" />
-            <circle fill="#2153aa" cx="215" cy="70" r="6" />
-          </g>
-        ) : (
-          [66, 40, 14].map((y, i) => (
-            <g key={y} transform={`translate(150 ${y})`}>
-              <path fill="#164278" d="M-74 28v18L0 76l74-30V28" />
-              <path
-                fill={["#4275d6", "#5996ef", "#74dedc"][i]}
-                d="M0 0l74 28L0 58l-74-30z"
-              />
-              <path d="M12 61l30-12" />
-              <circle cx="58" cy="43" r="3" fill="#58ffd2" />
-            </g>
-          ))
-        )}
-      </g>
-    </svg>
-  );
-}
 function useData(api, path, interval) {
   const [v, set] = useState(),
     [err, error] = useState("");
@@ -190,7 +125,7 @@ function Status({ api, full, run, tell }) {
 }
 export function Catalog({ path, Logo, ...props }) {
   return (
-    <main className="store">
+    <main className="store landing landing-catalog">
       <div className="between storeNav">
         <Logo />
         <a href="/j2me">Emulator</a>
@@ -224,51 +159,102 @@ export function Catalog({ path, Logo, ...props }) {
       ) : (
         <>
           <section className="intro">
-            <small>ZetaVNC &nbsp; / &nbsp; Katalog layanan</small>
+            <small>ZETAVNC / KATALOG LAYANAN</small>
             <h1>
-              Satu portal untuk
-              <br />
-              game dan server.
+              Game klasik dan server, <span>di satu tempat.</span>
             </h1>
             <p>
               Mainkan game Java di browser atau kelola server virtualmu sendiri.
+              Pilih layanan yang kamu butuhkan dan mulai dari sini.
             </p>
-          </section>
-          <div className="tiles duo">
-            {[true, false].map((g) => (
-              <a
-                className="product"
-                key={String(g)}
-                href={g ? "/j2me" : "/vps"}
-              >
-                <Art game={g} />
-                <h2>
-                  {g ? "Emulator J2ME" : "VPS Cloud"} <ArrowUpRight />
-                </h2>
-                <p>
-                  {g
-                    ? "Pilih game, unggah JAR, lalu main lewat web atau Viewer."
-                    : "Pilih RAM, lokasi, dan OS. Akses server lewat SSH."}
-                </p>
+            <div className="landing-actions">
+              <a className="btn primary" href="/register">
+                Mulai sekarang <ArrowUpRight />
               </a>
-            ))}
+              <a className="btn" href="#layanan">
+                Lihat layanan
+              </a>
+            </div>
+            <div className="landing-note">
+              Cloud emulator <span>·</span> VPS <span>·</span> Akun cloud
+            </div>
+          </section>
+          <div className="landing-chips" aria-label="Layanan ZetaVNC">
+            <a href="/j2me">Game Java</a>
+            <a href="/j2me">Emulator cloud</a>
+            <a href="/vps">VPS Cloud</a>
+            <a href="/cloud-accounts">Akun Cloud</a>
+            <a href="/status">Status server</a>
           </div>
-          <a className="product" href="/cloud-accounts">
-            <Cloud />
-            <h2>
-              Akun Cloud <ArrowUpRight />
-            </h2>
-            <p>
-              Pilih akun cloud dari stok admin dan bayar melalui QRIS atau
-              saldo.
-            </p>
-          </a>
+          <section className="landing-services" id="layanan">
+            <small>PILIH LAYANAN</small>
+            <h2>Semua yang kamu butuhkan</h2>
+            <div className="landing-products">
+              {[
+                [
+                  Gamepad2,
+                  "Emulator J2ME",
+                  "Game Java di cloud",
+                  "Pilih game, unggah JAR, lalu main lewat web atau Viewer.",
+                  "/j2me",
+                ],
+                [
+                  Server,
+                  "VPS Cloud",
+                  "Server virtual",
+                  "Pilih RAM, lokasi, dan OS. Akses server lewat SSH.",
+                  "/vps",
+                ],
+                [
+                  Cloud,
+                  "Akun Cloud",
+                  "Pilihan akun cloud",
+                  "Pilih akun cloud dari stok admin dan bayar melalui QRIS atau saldo.",
+                  "/cloud-accounts",
+                ],
+              ].map(([Icon, title, category, description, href]) => (
+                <a className="product" href={href} key={title}>
+                  <div className="product-heading">
+                    <span className="product-icon">
+                      <Icon />
+                    </span>
+                    <span>
+                      <strong>{title}</strong>
+                      <small>{category}</small>
+                    </span>
+                    <ArrowUpRight className="product-arrow" />
+                  </div>
+                  <p>{description}</p>
+                  <span className="product-link">
+                    Lihat layanan <span>→</span>
+                  </span>
+                </a>
+              ))}
+            </div>
+          </section>
           <Status {...props} />
-          <h2>Mengapa ZetaVNC?</h2>
-          <p>
-            Satu saldo untuk kedua produk, kapasitas region terlihat sebelum
-            memesan, dan bantuan dari dalam portal.
-          </p>
+          <section className="landing-about">
+            <small>SEMUA DALAM SATU PORTAL</small>
+            <h2>Lebih mudah untuk mulai.</h2>
+            <div className="landing-steps">
+              <div>
+                <b>1</b>
+                <h3>Pilih layanan</h3>
+                <p>Temukan emulator atau server sesuai kebutuhanmu.</p>
+              </div>
+              <div>
+                <b>2</b>
+                <h3>Bayar dengan mudah</h3>
+                <p>Gunakan saldo atau QRIS dari dalam portal.</p>
+              </div>
+              <div>
+                <b>3</b>
+                <h3>Siap digunakan</h3>
+                <p>Kelola layanan dan hubungi bantuan dari akunmu.</p>
+              </div>
+            </div>
+          </section>
+          <h2>Pertanyaan umum</h2>
           <details>
             <summary>Apakah perlu memasang aplikasi?</summary>Emulator bisa
             dimainkan langsung di browser. Untuk VPS, gunakan klien SSH.

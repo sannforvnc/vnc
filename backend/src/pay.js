@@ -1,7 +1,7 @@
 import { settleAccount } from "./account-sales.js";
 import { paid } from "./vps/orders.js";
 import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
-import { query, tx, grant, check } from "./db.js";
+import { query, tx, grant, check, checkPackageEligibility } from "./db.js";
 import { settleTopup } from "./wallet.js";
 export async function gateway(path, body) {
   check(process.env.GATEWAY_API_KEY, "QRIS belum tersedia", 503);
@@ -23,6 +23,7 @@ export async function purchase(uid, pid, send = gateway) {
     pid,
   ]);
   check(plan);
+  await checkPackageEligibility(query, uid, plan);
   return createInvoice(uid, pid, plan, "package", send);
 }
 export function topUp(uid, amount, send = gateway) {

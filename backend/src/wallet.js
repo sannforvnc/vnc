@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { check, grant, tx } from "./db.js";
+import { check, checkPackageEligibility, grant, tx } from "./db.js";
 
 async function lockWallet(q, uid, allowSuspended = false) {
   const [user] = await q(
@@ -87,6 +87,7 @@ export function buyWithBalance(uid, pid, requestId, expectedPrice) {
       "Harga paket berubah. Muat ulang halaman sebelum membeli.",
       409,
     );
+    await checkPackageEligibility(q, uid, plan);
     const entry = await move(q, {
       requestId,
       uid,

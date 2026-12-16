@@ -43,6 +43,7 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/plus-jakarta-sans";
 import "./style.css";
+import "./landing.css";
 import ViewerHelp from "./ViewerHelp";
 import SessionBuilder, { ProfileField, RegionField } from "./SessionBuilder";
 const Player = lazy(() => import("./Player"));
@@ -111,7 +112,7 @@ function Gem({ i }) {
     </svg>
   );
 }
-function Plans({ plans, buy, label = "Pilih Paket", extra }) {
+function Plans({ plans, buy, label = "Pilih Paket", extra, blocked }) {
   return (
     <section className="wrap plans" id="paket">
       <div className="eyebrow">PAKET SEWA</div>
@@ -134,7 +135,9 @@ function Plans({ plans, buy, label = "Pilih Paket", extra }) {
             <p>
               {p.slots} sesi {p.addon ? "tambahan" : "emulator"}
             </p>
+            {p.addon && <p>Memerlukan paket utama yang masih aktif.</p>}
             <button
+              disabled={blocked?.(p)}
               className={p.days === 7 ? "primary" : ""}
               onClick={() => buy(p)}
             >
@@ -151,7 +154,7 @@ function Plans({ plans, buy, label = "Pilih Paket", extra }) {
 function Home({ plans }) {
   const [open, set] = useState(false);
   return (
-    <>
+    <div className="landing landing-j2me">
       <header>
         <div className="wrap nav">
           <Logo />
@@ -288,7 +291,7 @@ function Home({ plans }) {
       <footer className="wrap">
         <Logo />© ZetaVNC
       </footer>
-    </>
+    </div>
   );
 }
 function Auth({ admin, run, tell }) {
@@ -489,7 +492,7 @@ export default function App({ admin = false }) {
       )}
       {home ? (
         path === "cloud-accounts" ? (
-          <main className="store">
+          <main className="store landing landing-catalog">
             <div className="storeNav between">
               <Logo />
               <a href="/">Beranda</a>
@@ -1315,6 +1318,12 @@ function Content({
       <>
         <article>
           <h3>Saldo: {money(balance)}</h3>
+          <p>
+            {s
+              ? `Paket aktif: ${s.name} · ${s.used} / ${s.quota} slot terpakai`
+              : "Belum ada paket utama yang aktif."}
+          </p>
+          {s && <a href="/emulators#buat-sesi">Buka sesi emulator</a>}
           <a className="btn" href="/payments">
             Top up saldo
           </a>
@@ -1322,6 +1331,7 @@ function Content({
         <Plans
           plans={plans}
           label="Beli dengan saldo"
+          blocked={(p) => p.addon && !s}
           buy={(p) => {
             if (BigInt(balance) < BigInt(p.price))
               return tell("Saldo belum cukup. Top up di menu Pembayaran.");
@@ -1340,6 +1350,7 @@ function Content({
             d.qr
               ? (p) => (
                   <button
+                    disabled={p.addon && !s}
                     onClick={() =>
                       act("purchase", { id: p.id }, () => go("payments"))
                     }

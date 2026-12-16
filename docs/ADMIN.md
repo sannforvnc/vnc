@@ -86,4 +86,21 @@ Server menampilkan RAM, disk, load dan uptime host. Pembayaran menampilkan invoi
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8f48c77904b1581a2713b760309b6fb9a648cfa2525e6eb72e3f2e707389874f -->
+
 Alias `/jar-manager` dan `/jad-manager` membuka koleksi, `/vnc` dan `/instances` membuka sesi, `/subscriptions` membuka pelanggan dan `/servers` membuka monitoring. Hubungi admin@zeetasi.my.id atau support@zeetasi.my.id, WhatsApp 085762554515.
+
+### Cek pembayaran dan aktivasi sesi
+
+Dari direktori aplikasi, jalankan sebagai pengguna layanan yang bisa membaca konfigurasi database (ganti `123` dengan ID pelanggan):
+
+```bash
+npm run check:activation -- 123
+```
+
+Skrip hanya membaca database. Hasilnya mencakup saldo, kuota saat ini, sesi tambahan, dan hingga 50 mutasi saldo serta 50 invoice terbaru untuk pembelian paket dan top up. `addon_without_active_base` berarti ada sesi tambahan yang belum kedaluwarsa, tetapi paket utama tidak aktif. Aktifkan paket utama untuk memakai sisa kuotanya selama sesi tambahan masih berlaku. `quota_full` berarti sesi yang masih berjalan sudah memakai seluruh kuota. Jika `paid_topup_without_wallet_entry` atau `paid_without_payment_record` berisi ID, cocokkan invoice dengan riwayat gateway dan database sebelum melakukan koreksi manual. Skrip tidak memutar ulang pembayaran atau menambah saldo.
+
+
+<!-- /coderabbit-ai-generated:v1 -->

@@ -45,7 +45,13 @@ Webhook adalah opsi tambahan: jika dipakai, isi `CALLBACK_SECRET` pada kedua sis
 ## Saldo dan sesi gratis
 
 - Pelanggan: `POST /api/wallet/topup` menerima `amount` (rupiah, Rp1–Rp10.000.000), membuat invoice QRIS, dan memakai verifikasi biasa. Saldo bertambah sesuai nominal top up yang diminta setelah pembayaran sah, tanpa memasukkan selisih kode unik. `GET /api/me` memuat saldo dan 50 transaksi terakhir.
-- Pelanggan: `POST /api/wallet/buy` menerima `id` paket, `price` yang ditampilkan portal, dan `requestId` UUID. Saldo didebit dan paket diaktifkan dalam satu transaksi; ID yang sama untuk transaksi yang sama mencegah pengulangan debit. Pembelian langsung lewat QRIS tetap tersedia.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:89e5f47ccaa67c908b0af9bc4c2877f9cc50fce65803b8c799aff1c11af46ac5 -->
+
+- Pelanggan: `POST /api/wallet/buy` menerima `id` paket, `price` yang ditampilkan portal, dan `requestId` UUID. Saldo didebit dan paket diaktifkan dalam satu transaksi; ID yang sama untuk transaksi yang sama mencegah pengulangan debit. Pembelian langsung lewat QRIS tetap tersedia. Pembelian sesi tambahan lewat saldo atau invoice QRIS baru ditolak bila paket utama tidak aktif. Invoice QRIS yang sudah dibuat tetap diselesaikan ketika pembayaran sah; slot tambahan hanya bisa digunakan selama paket utama dan sesi tambahan sama-sama aktif.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - Superadmin: `POST /api/wallet/credit` menerima `id` pelanggan, `amount` rupiah dalam string (hingga 20 digit), `note`, dan `requestId` UUID. Mutasi menyimpan identitas admin, saldo akhir, dan catatan.
 - Superadmin: `POST /api/instances` menerima `customer` (ID pelanggan atau `null` untuk admin sendiri), `game`, dan `profile`. Sesi tidak memotong saldo atau memakai kuota paket; batas kapasitas server tetap berlaku. Sesi milik admin dapat dimainkan lewat browser di panel admin. Sesi untuk pelanggan tampil di portal pelanggan dan dapat digunakan lewat Viewer jika WireGuard sudah siap.
 
