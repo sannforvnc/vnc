@@ -290,7 +290,8 @@ function Home({ plans }) {
         ))}
       </section>
       <footer className="wrap">
-        <Logo />© ZetaVNC
+        <Logo />
+        <a href="/tutorial/">Tutorial VNC</a>© ZetaVNC
       </footer>
     </div>
   );
@@ -563,6 +564,11 @@ export default function App({ admin = false }) {
                 {data.notes?.filter((n) => !n.seen).length || ""}
               </a>
             </div>
+            {!admin && current === "support" && (
+              <a className="btn" href="/tutorial/">
+                Tonton tutorial VNC
+              </a>
+            )}
             {current === (admin ? "settings" : "profile") && (
               <>
                 <Appearance />
