@@ -10,13 +10,16 @@ const { pool, query } = await import("./src/db.js");
 const { app } = await import("./src/app.js");
 const { purchase, reconcile } = await import("./src/pay.js");
 
-test("extra sessions require a base plan before payment", async (t) => {
+test.before(async () => {
   await query("create schema " + schema);
-  t.after(async () => {
-    await query("drop schema " + schema + " cascade");
-    await pool.end();
-  });
   execFileSync(process.execPath, ["backend/src/setup.js"]);
+});
+test.after(async () => {
+  await query("drop schema " + schema + " cascade");
+  await pool.end();
+});
+
+test("extra sessions require a base plan before payment", async () => {
   const customer = request.agent(app);
   const post = (path, body) =>
     customer
@@ -124,4 +127,107 @@ test("extra sessions require a base plan before payment", async (t) => {
     requestId: randomUUID(),
   }).expect(200);
   assert.equal((await me()).sub.quota, 5);
+});
+
+test("30 and 60 day plans activate and renew without allocating a second slot", async () => {
+  const customer = request.agent(app);
+  const post = (path, body) =>
+    customer
+      .post("/api/" + path)
+      .set("Host", "customer.test")
+      .set("Origin", "http://customer.test")
+      .send(body);
+  await post("register", {
+    name: "Long Term",
+    email: "long@example.test",
+    password: randomUUID(),
+  }).expect(200);
+  const [{ id: uid }] = await query(
+    "update users set balance=60000 where email='long@example.test' returning id",
+  );
+  execFileSync(process.execPath, ["backend/src/seed-starter.js"]);
+  const [{ id: game }] = await query(
+    "select id from games order by id limit 1",
+  );
+  const { reserveSession } = await import("./src/runtime.js");
+  const me = async () =>
+    (await customer.get("/api/me").set("Host", "customer.test").expect(200))
+      .body;
+
+  const purchase30 = { id: 4, price: 60000, requestId: randomUUID() };
+  await post("wallet/buy", purchase30).expect(200);
+  await post("wallet/buy", purchase30).expect(200);
+  const monthly = await me();
+  assert.equal(monthly.wallet.balance, "0");
+  assert.equal(monthly.sub.name, "Bulanan");
+  assert.equal(monthly.sub.quota, 1);
+  const [entry] = await query(
+    "select created from wallet_entries where id=$1",
+    [purchase30.requestId],
+  );
+  const [[{ expected: expires30 }], [{ expected: expires90 }]] =
+    await Promise.all(
+      [30, 90].map((days) =>
+        query("select $1::timestamptz+make_interval(days=>$2) as expected", [
+          entry.created,
+          days,
+        ]),
+      ),
+    );
+  assert.equal(monthly.sub.expires, expires30.toISOString());
+
+  const session = await reserveSession(uid, game, null, null, {
+    template: true,
+  });
+  assert.equal((await me()).sub.used, 1);
+
+  const provider = randomUUID();
+  const details = (id, status) => ({
+    order_id: id,
+    invoice_id: provider,
+    currency: "IDR",
+    amount: 110000,
+    payable_amount: 110001,
+    status,
+    expires_at: new Date(Date.now() + 600000).toISOString(),
+  });
+  const invoice = await purchase(uid, 5, async (_, { order_id }) => ({
+    data: details(order_id, "PENDING"),
+  }));
+  const confirmPayment = async () => ({
+    order_id: invoice.id,
+    status: "PAID",
+    paid: true,
+    data: details(invoice.id, "PAID"),
+    transaction: {
+      transaction_id: randomUUID(),
+      amount: 110001,
+      paid_at: new Date().toISOString(),
+    },
+  });
+  assert.deepEqual(await reconcile(invoice.id, uid, confirmPayment), {
+    status: "PAID",
+  });
+  assert.deepEqual(await reconcile(invoice.id, uid, confirmPayment), {
+    status: "PAID",
+  });
+  const renewed = await me();
+  assert.equal(renewed.sub.name, "Ekstra");
+  assert.equal(renewed.sub.expires, expires90.toISOString());
+  assert.equal(renewed.sub.quota, 1);
+  assert.equal(renewed.sub.used, 1);
+  await assert.rejects(
+    reserveSession(uid, game, null, null, { template: true }),
+    {
+      status: 409,
+      message:
+        "Kuota sesi paket penuh. Hentikan sesi aktif atau beli sesi tambahan.",
+    },
+  );
+  await query("update emulator_instances set ended=now() where id=$1", [
+    session.id,
+  ]);
+  assert.ok(
+    (await reserveSession(uid, game, null, null, { template: true })).id,
+  );
 });

@@ -218,11 +218,11 @@ export async function reserveSession(
     );
     if (!(existing?.created_by_admin || (!previous && creator))) {
       const [s] = await q(quota, [uid]);
+      check(s, "Paket utama belum aktif atau sudah kedaluwarsa.", 409);
       check(
-        s &&
-          runs.filter((r) => r.uid === uid && !r.created_by_admin).length <
-            s.quota,
-        "Masa sewa atau kuota tidak cukup",
+        runs.filter((r) => r.uid === uid && !r.created_by_admin).length <
+          s.quota,
+        "Kuota sesi paket penuh. Hentikan sesi aktif atau beli sesi tambahan.",
         409,
       );
     }

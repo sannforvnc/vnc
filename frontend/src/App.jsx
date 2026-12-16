@@ -134,7 +134,7 @@ function Plans({ plans, buy, label = "Pilih Paket", extra, blocked }) {
             <h3>{p.days} Hari</h3>
             <strong>{money(p.price)}</strong>
             <p>
-              {p.slots} sesi {p.addon ? "tambahan" : "emulator"}
+              {p.slots} {p.addon ? "slot tambahan" : "slot sesi bersamaan"}
             </p>
             {p.addon && <p>Memerlukan paket utama yang masih aktif.</p>}
             <button
@@ -1314,6 +1314,22 @@ function Content({
         {sessions(runs)}
       </>
     );
+  function confirmPackage(p, method) {
+    const currentExtra = s ? s.quota - s.slots : 0;
+    const quotaAfter = p.addon
+      ? (s?.quota ?? 0) + p.slots
+      : p.slots + currentExtra;
+    const details = p.addon
+      ? `Menambah ${p.slots} slot selama ${p.days} hari. Paket utama harus tetap aktif.`
+      : `Paket utama berlaku ${p.days} hari${s ? " tambahan" : ""}, dengan ${p.slots} slot sesi bersamaan.`;
+    const full =
+      s && s.used >= quotaAfter
+        ? " Semua slot setelah pembelian masih terpakai. Hentikan sesi aktif untuk membuka slot."
+        : "";
+    return confirm(
+      `Beli paket ${p.name} seharga ${money(p.price)} lewat ${method}?\n\n${details}${full}`,
+    );
+  }
   if (k === "packages")
     return admin ? (
       <>
@@ -1341,7 +1357,23 @@ function Content({
               ? `Paket aktif: ${s.name} · ${s.used} / ${s.quota} slot terpakai`
               : "Belum ada paket utama yang aktif."}
           </p>
-          {s && <a href="/emulators#buat-sesi">Buka sesi emulator</a>}
+          {s && (
+            <>
+              <p>Berlaku hingga {date(s.expires)}.</p>
+              <a
+                className="btn"
+                href={
+                  s.used >= s.quota
+                    ? "/emulators#daftar-sesi"
+                    : "/emulators#buat-sesi"
+                }
+              >
+                {s.used >= s.quota
+                  ? "Lihat sesi yang memakai slot"
+                  : "Buka sesi emulator"}
+              </a>
+            </>
+          )}
           <a className="btn" href="/payments">
             Top up saldo
           </a>
@@ -1353,11 +1385,7 @@ function Content({
           buy={(p) => {
             if (BigInt(balance) < BigInt(p.price))
               return tell("Saldo belum cukup. Top up di menu Pembayaran.");
-            if (
-              confirm(
-                `Beli paket ${p.name} seharga ${money(p.price)} dari saldo?`,
-              )
-            )
+            if (confirmPackage(p, "saldo"))
               act("wallet/buy", {
                 id: p.id,
                 price: p.price,
@@ -1369,9 +1397,10 @@ function Content({
               ? (p) => (
                   <button
                     disabled={p.addon && !s}
-                    onClick={() =>
-                      act("purchase", { id: p.id }, () => go("payments"))
-                    }
+                    onClick={() => {
+                      if (confirmPackage(p, "QRIS"))
+                        act("purchase", { id: p.id }, () => go("payments"));
+                    }}
                   >
                     Bayar langsung QRIS
                   </button>

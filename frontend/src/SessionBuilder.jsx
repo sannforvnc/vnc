@@ -117,9 +117,15 @@ export default function SessionBuilder({ data, request, reload }) {
             {available} dari {quota} slot paket tersedia.
           </p>
           {available === 0 && (
-            <p>
-              Hentikan sesi aktif atau tambah kuota sebelum membuat sesi baru.
-            </p>
+            <>
+              <p>
+                Paket aktif. Semua slot sedang dipakai. Hentikan sesi aktif atau
+                beli sesi tambahan untuk membuat sesi baru.
+              </p>
+              <a className="btn" href="#daftar-sesi">
+                Lihat daftar sesi
+              </a>
+            </>
           )}
         </>
       )}
