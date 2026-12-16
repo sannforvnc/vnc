@@ -44,6 +44,7 @@ import {
 import "@fontsource-variable/plus-jakarta-sans";
 import "./style.css";
 import "./landing.css";
+import "./portal.css";
 import ViewerHelp from "./ViewerHelp";
 import SessionBuilder, { ProfileField, RegionField } from "./SessionBuilder";
 const Player = lazy(() => import("./Player"));
@@ -301,7 +302,15 @@ function Auth({ admin, run, tell }) {
     <main className="auth">
       <article>
         <Logo />
+        <p className="auth-kicker">
+          {admin ? "PANEL ADMIN" : "PORTAL PELANGGAN"}
+        </p>
         <h2>{reg ? "Buat akun" : admin ? "Masuk admin" : "Selamat datang"}</h2>
+        <p className="auth-intro">
+          {reg
+            ? "Mulai kelola layananmu di ZetaVNC."
+            : "Masuk untuk melanjutkan ke akunmu."}
+        </p>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -514,8 +523,11 @@ export default function App({ admin = false }) {
         </div>
       ) : (
         <div className="shell">
-          <aside className={open ? "show" : ""}>
+          <aside className={open ? "show" : ""} id="portal-navigation">
             <Logo />
+            <p className="side-label">
+              {admin ? "PANEL ADMIN" : "MENU PELANGGAN"}
+            </p>
             {links.map((k) => {
               const [label, I] = routes[k];
               return (
@@ -536,11 +548,17 @@ export default function App({ admin = false }) {
           </aside>
           <main className="page">
             <div className="bar">
-              <button className="mobile" onClick={() => toggle(!open)}>
+              <button
+                className="mobile"
+                aria-label={open ? "Tutup menu" : "Buka menu"}
+                aria-expanded={open}
+                aria-controls="portal-navigation"
+                onClick={() => toggle(!open)}
+              >
                 <Menu />
               </button>
               <h2>{routes[current]?.[0] || "ZetaVNC"}</h2>
-              <a href="/notifications">
+              <a href="/notifications" aria-label="Notifikasi">
                 <Bell />
                 {data.notes?.filter((n) => !n.seen).length || ""}
               </a>

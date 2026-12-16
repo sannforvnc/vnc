@@ -1,0 +1,302 @@
+/* Portal palette: retain the device and account theme choices. */
+:root:root:root:has(:is(.auth, .shell, .loading)) {
+  --base: #191628;
+  --ink: #f9f5ff;
+  --muted: #c9c0d8;
+  --accent: #c0adff;
+  --thin: #ffffff10;
+  --glass: #29233c;
+  --thick: #241e37f2;
+  --solid: #29233c;
+  --border: #625675;
+  --spec: transparent;
+  --mesh: none;
+  --shadow: 0 4px 0 #100d1b;
+  --primary: #785af2;
+  --on-primary: #fff;
+  --success: #8be0b1;
+  --warning: #ffdb86;
+  --danger: #ffb4ab;
+  color-scheme: dark;
+}
+:root:root:root[data-scheme="light"]:has(:is(.auth, .shell, .loading)),
+:root:root:root[data-scheme="account"]:has([data-theme="Light Glass"]):has(
+    .shell
+  ) {
+  --base: #fff9ec;
+  --ink: #241f3d;
+  --muted: #5b5470;
+  --accent: #6042d7;
+  --thin: #f3e9d8;
+  --glass: #fffdf8;
+  --thick: #fffdf8f2;
+  --solid: #fffdf8;
+  --border: #e2d4b8;
+  --shadow: 0 4px 0 #e7d9bc;
+  --primary: #6c4ff2;
+  --success: #1d7850;
+  --warning: #885407;
+  --danger: #b52b32;
+  color-scheme: light;
+}
+:root:root:root[data-scheme="account"]:has([data-theme="Aurora Glass"]):has(
+    .shell
+  ) {
+  --base: #132b2c;
+  --glass: #203d3c;
+  --thick: #1a3535f2;
+  --solid: #203d3c;
+  --thin: #ffffff12;
+  --border: #527d73;
+  --accent: #95e6cd;
+  --primary: #217c6a;
+}
+:root:root:root[data-scheme="account"]:has([data-theme="Dark Minimal"]):has(
+    .shell
+  ) {
+  --base: #17171b;
+  --glass: #27272e;
+  --thick: #202027f2;
+  --solid: #27272e;
+  --border: #595963;
+  --accent: #d4c4ff;
+}
+:root:has(:is(.auth, .shell, .loading)) body {
+  background: var(--base);
+  color: var(--ink);
+}
+.auth,
+.loading,
+.shell {
+  background: transparent;
+}
+.auth {
+  padding: 24px 0;
+}
+.auth article,
+.shell aside,
+.shell .page article,
+.shell .page details,
+.shell .dock,
+.shell dialog {
+  border: 1.5px solid var(--border);
+  background: var(--glass);
+  box-shadow: var(--shadow);
+  border-radius: 20px;
+}
+.auth article {
+  width: min(90vw, 465px);
+  padding: clamp(24px, 5vw, 42px);
+}
+.auth .logo,
+.shell .logo {
+  color: var(--ink);
+}
+.auth .logo span,
+.shell .logo span {
+  color: #f16a5c;
+}
+.auth-kicker,
+.side-label {
+  color: var(--accent);
+  letter-spacing: 0.13em;
+  font-size: 11px;
+  font-weight: 800;
+}
+.auth-kicker {
+  margin: 36px 0 10px;
+}
+.auth h2 {
+  margin: 0 0 8px;
+}
+.auth-intro {
+  margin: 0 0 24px;
+}
+.auth form {
+  gap: 14px;
+}
+.auth details {
+  padding: 12px 0;
+}
+.auth article > a:last-child {
+  color: var(--accent);
+}
+.auth :is(input, textarea, select),
+.shell .page :is(input:not([type="checkbox"]), textarea, select) {
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--thin);
+  color: var(--ink);
+}
+.auth input::placeholder,
+.shell .page input::placeholder,
+.shell .page textarea::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+.auth option,
+.shell option {
+  background: var(--solid);
+  color: var(--ink);
+}
+.auth button,
+.shell :is(button, .btn):not(.player *) {
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  background: var(--thin);
+  color: var(--ink);
+  box-shadow: none;
+}
+.auth button.primary,
+.shell :is(button.primary, .btn.primary):not(.player *) {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 3px 3px 0 var(--ink);
+}
+.auth button:hover,
+.shell :is(button, .btn):not(.player *):hover {
+  border-color: var(--accent);
+}
+.auth button.primary:hover,
+.shell :is(button.primary, .btn.primary):not(.player *):hover {
+  color: var(--on-primary);
+}
+.shell aside {
+  background: var(--thick);
+  gap: 4px;
+  backdrop-filter: var(--blur);
+}
+.shell aside .logo {
+  margin-bottom: 12px;
+}
+.side-label {
+  margin: 0 14px 8px;
+}
+.shell aside a:not(.logo) {
+  min-height: 42px;
+  color: var(--muted);
+  border-radius: 12px;
+}
+.shell aside a:not(.logo):hover,
+.shell aside a.chosen {
+  background: var(--thin);
+  color: var(--accent);
+}
+.shell aside a.chosen {
+  border: 1px solid var(--border);
+}
+.shell aside > button {
+  margin-top: 16px;
+}
+.shell .page {
+  gap: 20px;
+}
+.shell .bar {
+  border-bottom: 2px solid var(--border);
+  padding-bottom: 14px;
+  gap: 10px;
+}
+.shell .bar h2 {
+  font-size: clamp(25px, 2.6vw, 34px);
+  letter-spacing: -0.04em;
+}
+.shell .bar a {
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--glass);
+  color: var(--accent);
+}
+.shell .page > h3 {
+  margin: 6px 0 -6px;
+}
+.shell .page .tiles article {
+  padding: 22px;
+}
+.shell .page .tiles article > p:first-child {
+  margin-top: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+.shell .page .tiles article h3 {
+  font-size: clamp(20px, 2.3vw, 28px);
+  margin-bottom: 0;
+}
+.shell .page .tiles article:nth-child(4n + 1) {
+  border-top: 4px solid #785af2;
+}
+.shell .page .tiles article:nth-child(4n + 2) {
+  border-top: 4px solid #ec6b5e;
+}
+.shell .page .tiles article:nth-child(4n + 3) {
+  border-top: 4px solid #d49d23;
+}
+.shell .page .tiles article:nth-child(4n + 4) {
+  border-top: 4px solid #3ca676;
+}
+.shell .page article article,
+.shell .page article details {
+  box-shadow: none;
+}
+.shell .page details {
+  padding: 16px 20px;
+}
+.shell .page small {
+  color: var(--accent);
+}
+.shell .page .plan.featured {
+  border-color: var(--accent);
+}
+.shell .page .tag {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.shell .dock {
+  background: var(--thick);
+  backdrop-filter: var(--blur);
+}
+.shell .dock a {
+  color: var(--muted);
+}
+.shell .dock a[aria-current] {
+  color: var(--accent);
+  background: var(--thin);
+}
+.shell .empty {
+  color: var(--muted);
+}
+.shell .page :focus-visible,
+.auth :focus-visible {
+  outline-color: var(--accent);
+}
+/* The player stays dark for game and control visibility. */
+.player {
+  --ink: #f6f9ff;
+  --muted: #c5d2ea;
+  --accent: #9dceff;
+  --thin: #a7c8ff20;
+  --solid: #16233e;
+  --glass: #172542;
+  --border: #b5d4ff42;
+  --primary: #365df5;
+}
+@media (max-width: 780px) {
+  .shell aside.show {
+    background: var(--thick);
+    border-radius: 20px;
+    max-height: calc(100dvh - 80px);
+    overflow-y: auto;
+  }
+  .shell .page {
+    padding: 20px 16px;
+  }
+  .shell .bar {
+    align-items: center;
+  }
+  .shell .dock {
+    border-radius: 18px;
+  }
+  .shell .page .tiles article {
+    padding: 18px;
+  }
+}
