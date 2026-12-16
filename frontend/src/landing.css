@@ -356,3 +356,22 @@
     padding: 50px 0;
   }
 }
+
+.landing .tutorial-card {
+  display: grid;
+  gap: 12px;
+  min-height: 0;
+}
+.tutorial-card h3 {
+  margin: 0;
+}
+.tutorial-card video {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #241f3d;
+  border-radius: 12px;
+}
+.tutorial-card a {
+  color: var(--accent);
+  font-size: 14px;
+}

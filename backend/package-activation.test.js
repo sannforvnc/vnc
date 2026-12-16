@@ -129,7 +129,7 @@ test("extra sessions require a base plan before payment", async () => {
   assert.equal((await me()).sub.quota, 5);
 });
 
-test("30 and 60 day plans activate and renew without allocating a second slot", async () => {
+test("a daily plan extends by 30 and 60 days without allocating a second slot", async () => {
   const customer = request.agent(app);
   const post = (path, body) =>
     customer
@@ -143,7 +143,7 @@ test("30 and 60 day plans activate and renew without allocating a second slot", 
     password: randomUUID(),
   }).expect(200);
   const [{ id: uid }] = await query(
-    "update users set balance=60000 where email='long@example.test' returning id",
+    "update users set balance=63000 where email='long@example.test' returning id",
   );
   execFileSync(process.execPath, ["backend/src/seed-starter.js"]);
   const [{ id: game }] = await query(
@@ -154,6 +154,11 @@ test("30 and 60 day plans activate and renew without allocating a second slot", 
     (await customer.get("/api/me").set("Host", "customer.test").expect(200))
       .body;
 
+  const dailyPurchase = { id: 1, price: 3000, requestId: randomUUID() };
+  await post("wallet/buy", dailyPurchase).expect(200);
+  const daily = await me();
+  assert.equal(daily.sub.name, "Harian");
+
   const purchase30 = { id: 4, price: 60000, requestId: randomUUID() };
   await post("wallet/buy", purchase30).expect(200);
   await post("wallet/buy", purchase30).expect(200);
@@ -161,15 +166,11 @@ test("30 and 60 day plans activate and renew without allocating a second slot", 
   assert.equal(monthly.wallet.balance, "0");
   assert.equal(monthly.sub.name, "Bulanan");
   assert.equal(monthly.sub.quota, 1);
-  const [entry] = await query(
-    "select created from wallet_entries where id=$1",
-    [purchase30.requestId],
-  );
   const [[{ expected: expires30 }], [{ expected: expires90 }]] =
     await Promise.all(
       [30, 90].map((days) =>
         query("select $1::timestamptz+make_interval(days=>$2) as expected", [
-          entry.created,
+          daily.sub.expires,
           days,
         ]),
       ),

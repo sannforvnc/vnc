@@ -33,8 +33,9 @@ class LiveTutorialTest(unittest.TestCase):
             git(remote, "checkout", "-b", "release")
             tutorial = remote / "frontend/public/tutorial"
             tutorial.mkdir(parents=True)
-            for file in (ROOT / "frontend/public/tutorial").iterdir():
-                (tutorial / file.name).write_bytes(file.read_bytes())
+            for name in ("index.html", "tutorial-v1.css", "panduan-zetavnc-v1.mp4", "panduan-zetavnc-v1.vtt"):
+                file = ROOT / "frontend/public/tutorial" / name
+                (tutorial / name).write_bytes(file.read_bytes())
             (remote / "existing").write_text("different backend")
             git(remote, "add", ".")
             git(remote, "commit", "-m", "tutorial release")

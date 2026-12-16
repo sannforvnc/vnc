@@ -113,11 +113,19 @@ function Gem({ i }) {
     </svg>
   );
 }
-function Plans({ plans, buy, label = "Pilih Paket", extra, blocked }) {
+function Plans({
+  plans,
+  buy,
+  label = "Pilih Paket",
+  extra,
+  blocked,
+  title = "Pilih durasi bermainmu",
+  sectionId = "paket",
+}) {
   return (
-    <section className="wrap plans" id="paket">
+    <section className="wrap plans" id={sectionId}>
       <div className="eyebrow">PAKET SEWA</div>
-      <h2>Pilih durasi bermainmu</h2>
+      <h2>{title}</h2>
       <div className="gridPlans">
         {plans?.map((p, i) => (
           <article
@@ -136,7 +144,12 @@ function Plans({ plans, buy, label = "Pilih Paket", extra, blocked }) {
             <p>
               {p.slots} {p.addon ? "slot tambahan" : "slot sesi bersamaan"}
             </p>
-            {p.addon && <p>Memerlukan paket utama yang masih aktif.</p>}
+            {p.addon && (
+              <p>
+                Memerlukan paket utama aktif. Masa aktif paket utama tidak
+                bertambah.
+              </p>
+            )}
             <button
               disabled={blocked?.(p)}
               className={p.days === 7 ? "primary" : ""}
@@ -1049,8 +1062,11 @@ function Content({
         </div>
         {!admin && (
           <div className="row">
-            <a href="/packages" className="btn primary">
-              {s ? "Perpanjang" : "Pilih Paket"}
+            <a
+              href={s ? "/packages#paket-utama" : "/packages"}
+              className="btn primary"
+            >
+              {s ? "Perpanjang masa aktif" : "Pilih Paket"}
             </a>
             <a href="/emulators#buat-sesi" className="btn">
               Buat sesi
@@ -1326,7 +1342,7 @@ function Content({
       ? (s?.quota ?? 0) + p.slots
       : p.slots + currentExtra;
     const details = p.addon
-      ? `Menambah ${p.slots} slot selama ${p.days} hari. Paket utama harus tetap aktif.`
+      ? `Menambah ${p.slots} slot selama ${p.days} hari tanpa memperpanjang paket utama.`
       : `Paket utama berlaku ${p.days} hari${s ? " tambahan" : ""}, dengan ${p.slots} slot sesi bersamaan.`;
     const full =
       s && s.used >= quotaAfter
@@ -1384,36 +1400,68 @@ function Content({
             Top up saldo
           </a>
         </article>
-        <Plans
-          plans={plans}
-          label="Beli dengan saldo"
-          blocked={(p) => p.addon && !s}
-          buy={(p) => {
-            if (BigInt(balance) < BigInt(p.price))
-              return tell("Saldo belum cukup. Top up di menu Pembayaran.");
-            if (confirmPackage(p, "saldo"))
-              act("wallet/buy", {
-                id: p.id,
-                price: p.price,
-                requestId: crypto.randomUUID(),
-              });
-          }}
-          extra={
-            d.qr
-              ? (p) => (
-                  <button
-                    disabled={p.addon && !s}
-                    onClick={() => {
-                      if (confirmPackage(p, "QRIS"))
-                        act("purchase", { id: p.id }, () => go("payments"));
-                    }}
-                  >
-                    Bayar langsung QRIS
-                  </button>
-                )
-              : null
-          }
-        />
+        {[
+          {
+            addon: false,
+            sectionId: "paket-utama",
+            title: "Paket utama · tambah masa aktif",
+          },
+          {
+            addon: true,
+            sectionId: "sesi-tambahan",
+            title: "Sesi tambahan · tambah slot saja",
+          },
+        ].map(({ addon, sectionId, title }) => {
+          const availablePlans = plans?.filter(
+            (p) => Boolean(p.addon) === addon,
+          );
+          if (addon && !availablePlans?.length) return null;
+          return (
+            <Plans
+              key={sectionId}
+              sectionId={sectionId}
+              title={title}
+              plans={availablePlans}
+              label={
+                addon
+                  ? "Beli slot dengan saldo"
+                  : s
+                    ? "Perpanjang dengan saldo"
+                    : "Beli dengan saldo"
+              }
+              blocked={(p) => p.addon && !s}
+              buy={(p) => {
+                if (BigInt(balance) < BigInt(p.price))
+                  return tell("Saldo belum cukup. Top up di menu Pembayaran.");
+                if (confirmPackage(p, "saldo"))
+                  act("wallet/buy", {
+                    id: p.id,
+                    price: p.price,
+                    requestId: crypto.randomUUID(),
+                  });
+              }}
+              extra={
+                d.qr
+                  ? (p) => (
+                      <button
+                        disabled={p.addon && !s}
+                        onClick={() => {
+                          if (confirmPackage(p, "QRIS"))
+                            act("purchase", { id: p.id }, () => go("payments"));
+                        }}
+                      >
+                        {addon
+                          ? "Bayar slot lewat QRIS"
+                          : s
+                            ? "Perpanjang lewat QRIS"
+                            : "Bayar langsung QRIS"}
+                      </button>
+                    )
+                  : null
+              }
+            />
+          );
+        })}
       </>
     );
   if (k === "payments")

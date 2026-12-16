@@ -171,12 +171,47 @@ export function Catalog({ path, Logo, ...props }) {
               <a className="btn primary" href="/register">
                 Mulai sekarang <ArrowUpRight />
               </a>
+              <a className="btn" href="#video-panduan">
+                Tonton tutorial ↓
+              </a>
               <a className="btn" href="#layanan">
                 Lihat layanan
               </a>
             </div>
             <div className="landing-note">
               Cloud emulator <span>·</span> VPS <span>·</span> Akun cloud
+            </div>
+          </section>
+          <section className="landing-services" id="video-panduan">
+            <small>VIDEO PANDUAN</small>
+            <h2>Lihat cara membeli dan memakai layanan</h2>
+            <div className="landing-products">
+              {[
+                ["VNC & Emulator", "panduan-zetavnc-v1"],
+                ["Beli VPS Cloud", "panduan-vps-v1"],
+                ["Beli Akun Cloud", "panduan-akun-cloud-v1"],
+              ].map(([title, file]) => (
+                <article className="product tutorial-card" key={file}>
+                  <h3>{title}</h3>
+                  <video
+                    controls
+                    playsInline
+                    preload="none"
+                    poster={`/tutorial/${file}.jpg`}
+                    aria-label={title}
+                  >
+                    <source src={`/tutorial/${file}.mp4`} type="video/mp4" />
+                    <track
+                      kind="captions"
+                      src={`/tutorial/${file}.vtt`}
+                      srcLang="id"
+                      label="Indonesia"
+                      default
+                    />
+                  </video>
+                  <a href={`/tutorial/${file}.mp4`}>Buka video {title}</a>
+                </article>
+              ))}
             </div>
           </section>
           <div className="landing-chips" aria-label="Layanan ZetaVNC">
