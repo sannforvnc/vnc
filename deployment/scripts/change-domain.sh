@@ -55,7 +55,8 @@ import {parseEnv} from 'node:util'
 import {readFileSync} from 'node:fs'
 import {networkInterfaces} from 'node:os'
 import {resolve4,resolve6} from 'node:dns/promises'
-import {BlockList,isIPv6} from 'node:net'
+import {BlockList,isIP,isIPv6} from 'node:net'
+import {execFileSync} from 'node:child_process'
 const [web,admin,old,oldAdmin,vnc,proxy]=process.argv.slice(2)
 const hosts=[web,admin,old,oldAdmin,vnc], env=parseEnv(readFileSync('.env','utf8'))
 if(new Set(hosts).size!==5||hosts.some(h=>h.length>253||!/^([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(h)))throw Error('Lima hostname berbeda wajib diisi')
@@ -72,9 +73,31 @@ if(proxy==='1')for(const family of [4,6]){
  }
 }else for(const nic of Object.values(networkInterfaces()).flat())if(!nic.internal)nets.addAddress(nic.address,nic.family.toLowerCase())
 const absent=e=>{if(e.code==='ENODATA')return [];throw e}
+const resolved=[]
 for(const host of [web,admin]){
  const ips=[...await resolve4(host).catch(absent),...await resolve6(host).catch(absent)]
- if(!ips.length||ips.some(ip=>!nets.check(ip,isIPv6(ip)?'ipv6':'ipv4')))throw Error('Periksa DNS A/AAAA '+host+' dan --proxied')
+ if(!ips.length)throw Error('DNS kosong: '+host)
+ resolved.push({host,ips})
+}
+// A public address behind NAT need not be assigned to a local interface.
+// Compare with the IPv4 address observed by independent HTTPS services; do not
+// trust proxy variables, and never use this fallback for unmatched IPv6.
+if(proxy!=='1'&&resolved.some(({ips})=>ips.some(ip=>isIP(ip)===4&&!nets.check(ip,'ipv4')))){
+ const observed=[]
+ for(const url of ['https://api.ipify.org','https://ipv4.icanhazip.com']){
+  try{
+   const ip=execFileSync('curl',['-q','-4','--noproxy','*','--proto','=https','--connect-timeout','4','--max-time','8','--fail','--silent','--show-error','--max-filesize','64',url],{encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:9000,env:{PATH:process.env.PATH}}).trim()
+   if(isIP(ip)===4)observed.push(ip)
+  }catch{}
+ }
+ if(!observed.length)throw Error('IP publik NAT tidak dapat diperiksa. Periksa koneksi keluar HTTPS, lalu coba lagi.')
+ if(new Set(observed).size!==1)throw Error('Layanan pemeriksa IP publik memberikan hasil berbeda. Periksa NAT dan DNS.')
+ nets.addAddress(observed[0],'ipv4')
+ console.error('IP publik IPv4 diperiksa untuk NAT:',observed[0])
+}
+for(const {host,ips} of resolved){
+ const wrong=ips.filter(ip=>!nets.check(ip,isIPv6(ip)?'ipv6':'ipv4'))
+ if(wrong.length)throw Error('DNS '+host+' tidak cocok dengan IP server: '+wrong.join(', ')+'; periksa A/AAAA dan status proxy Cloudflare.')
 }
 console.error('DNS OK:',web,admin,'· VNC dipertahankan:',vnc)
 JS

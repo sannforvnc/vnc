@@ -17,7 +17,13 @@ sudo bash deployment/scripts/change-domain.sh "${args[@]}" --dry-run
 sudo bash deployment/scripts/change-domain.sh "${args[@]}" --yes
 ```
 
-Tambahkan --proxied pada kedua perintah jika kedua host baru diproksikan Cloudflare. IP dicek terhadap daftar resmi; untuk DNS langsung IP harus berada pada antarmuka lokal (NAT memerlukan validasi manual). Proxy tepercaya mengatur alamat klien; aktifkan juga sinkronisasi rentang pada menu Cloudflare. Untuk Origin CA gunakan --origin-cert /path/fullchain.pem --origin-key /path/private.pem --origin-ca /path/origin-ca.pem dengan path absolut, hanya di belakang proxy. Tanpa opsi itu Certbot meminta sertifikat untuk dua nama baru saja. --yes melewati konfirmasi, bukan validasi atau pengaman sesi.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:214ce34973f2f3ecf6715c6698a33416ed4a2e4e3941b4c3125d741fe90afdf1 -->
+
+Tambahkan --proxied pada kedua perintah jika kedua host baru diproksikan Cloudflare. IP dicek terhadap daftar resmi. Untuk DNS langsung, alamat harus cocok dengan antarmuka lokal. Jika A record tidak cocok dengan antarmuka, skrip memeriksa IPv4 publik keluar melalui api.ipify.org dan ipv4.icanhazip.com memakai HTTPS tanpa proxy; jika satu layanan tidak tersedia, gunakan layanan yang berhasil. Jika hasil keduanya berbeda atau tidak ada yang berhasil, skrip berhenti. Layanan tersebut melihat IP publik server. Perbandingan IP keluar membantu mengenali NAT tetapi tidak memastikan penerusan port 80 masuk; Certbot tetap memverifikasi akses dari luar. AAAA yang tidak cocok dengan antarmuka lokal tetap ditolak. Proxy tepercaya mengatur alamat klien; aktifkan juga sinkronisasi rentang pada menu Cloudflare. Untuk Origin CA gunakan --origin-cert /path/fullchain.pem --origin-key /path/private.pem --origin-ca /path/origin-ca.pem dengan path absolut, hanya di belakang proxy. Tanpa opsi itu Certbot meminta sertifikat untuk dua nama baru saja. --yes melewati konfirmasi, bukan validasi atau pengaman sesi.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Saat dan sesudah migrasi
 
