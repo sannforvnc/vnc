@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -503,6 +504,22 @@ export async function access(owner, id, admin = false, address) {
 export function upgrade(server, authorize) {
   server.on("upgrade", async (req, socket, head) => {
     if (req.url === workerPath) return;
+    if (
+      req.url === "/vnc/health" &&
+      req.headers.upgrade?.toLowerCase() === "websocket"
+    ) {
+      const key = req.headers["sec-websocket-key"];
+      if (!key || req.headers["sec-websocket-version"] !== "13")
+        return socket.destroy();
+      const accept = createHash("sha1")
+        .update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+        .digest("base64");
+      return socket.end(
+        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: " +
+          accept +
+          "\r\n\r\n",
+      );
+    }
     try {
       const {
         account: { id: uid },

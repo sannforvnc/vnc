@@ -12,7 +12,24 @@ Token provider dan kata sandi awal VPS menggunakan AES-256-GCM dengan IV acak da
 
 Gunakan token khusus dengan hak minimum. Pisahkan akun produksi dan pengujian. Batasi akses Vultr ke IP egress portal. DO: gunakan scope droplet, image, SSH key dan tag sesuai operasi yang diizinkan. Linode: batasi PAT pada layanan yang dipakai. Lightsail: akun IAM khusus dengan hak baca region untuk tes, tanpa kredensial root. Jangan memberikan hak membuat server ke adapter yang tidak aktif. Civo: gunakan akun khusus dengan limit rendah dan jaringan khusus; firewall baru membatasi ingress ke SSH, egress TCP mengecualikan 25/465/587. Periksa aturan nyata dan isolasi jaringan sebelum menjual. Tidak ada jaminan pengendalian spam melalui protokol lain.
 
-Pengaturan akun → Verifikasi dua langkah: masukkan sandi, daftarkan kunci manual ke autentikator TOTP SHA-1 6 digit/30 detik, konfirmasi, simpan enam kode cadangan di luar portal. Kode cadangan disimpan sebagai hash. Reset via Telegram memerlukan bot dan `TELEGRAM_USER_<id>` atau `TELEGRAM_ADMIN_<id>` yang telah dipastikan milik pemilik akun (chat pribadi). Kode berlaku sekali selama 10 menit. Reset mencabut sesi dan tidak menghapus 2FA. Jangan menautkan grup. Lihat [Cloudflare](CLOUDFLARE.md) untuk Turnstile, origin dan batas proteksi Viewer.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:624797391041b723e4c41aac459b1e8a3e8ad7e3a2fe78c8be8c3d763138d4c4 -->
+
+Pengaturan akun → Verifikasi dua langkah: masukkan sandi, daftarkan kunci manual ke autentikator TOTP SHA-1 6 digit/30 detik, konfirmasi, simpan enam kode cadangan di luar portal. Kode cadangan disimpan sebagai hash. Kode autentikasi dikirim hanya lewat email. Telegram hanya untuk status AFK opsional. Kode 6 digit berlaku 10 menit, 5 percobaan, jeda 60 detik, maksimum 5/jam per alamat. Server menyimpan HMAC dan ID acak, memakai EMAIL_PEPPER dari installer. Reset lewat kode atau tautan 30 menit mencabut token, mempertahankan 2FA dan mengirim notifikasi. Saat daftar, cookie pelanggan baru terbit setelah verifikasi. Turnstile diaktifkan dengan kedua variabel pada [Cloudflare](CLOUDFLARE.md). Lindungi cadangan, VPS_SECRET_KEY, EMAIL_PEPPER dan SMTP2GO_WEBHOOK_SECRET. Lihat [Firebase](FIREBASE.md) untuk aturan penautan akun dan [SMTP2GO](SMTP2GO.md) untuk penolakan email.
+
+Admin tidak dapat memakai Google atau reset via email. Dari terminal privat di /opt/zetavnc, operator berwenang dapat mengganti sandi admin tanpa menghapus 2FA:
+
+```bash
+sudo -v
+read -rsp 'Sandi baru: ' newpass
+printf '%s\n' "$newpass" | sudo -u zetavnc node --env-file=.env deployment/scripts/admin-password.mjs admin@zeetasi.cloud
+unset newpass
+```
+
+Ganti alamat contoh dengan email admin yang sudah ada.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

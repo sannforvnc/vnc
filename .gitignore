@@ -8,3 +8,5 @@ game/Orbit.jad
 __pycache__/
 # Curated, licensed assets shipped with the installer.
 !game/starter/*.jar
+.env.*
+!.env.example

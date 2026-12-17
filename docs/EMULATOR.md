@@ -139,7 +139,13 @@ Di browser, + menampilkan/menyembunyikan keypad, seret + untuk memindahkannya. G
 
 ### Setup otomatis untuk instalasi standar
 
-Jalankan installer dengan opsi `--update-vpn` dari terminal SSH VPS Ubuntu 22.04. Installer tetap membuat backup, memperbarui aplikasi dan mempertahankan konfigurasi VPN lama. Setup baru membuat interface `wg-zeta`, membuka UDP 51821 di UFW dan mengikat VNC pada alamat privat `10.77.240.1`. Port TCP VNC tetap khusus jaringan WireGuard. Jika ada firewall tambahan pada panel VPS, izinkan UDP 51821 di sana juga. Domain endpoint bawaan adalah `zetavnc.zeetasi.my.id`; gunakan alamat DNS langsung ke VPS (jangan melalui proxy HTTP). Jika berbeda, atur `ZETA_VPN_ENDPOINT` pada proses sudo.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6f41cf17e79cb311992c451274aee627a1b41e9102161e39513c09c236964a6d -->
+
+Jalankan installer dengan opsi `--update-vpn` dari terminal SSH VPS Ubuntu 22.04. Installer tetap membuat backup, memperbarui aplikasi dan mempertahankan konfigurasi VPN lama. Setup baru membuat interface `wg-zeta`, membuka UDP 51821 di UFW dan mengikat VNC pada alamat privat `10.77.240.1`. Port TCP VNC tetap khusus jaringan WireGuard. Jika ada firewall tambahan pada panel VPS, izinkan UDP 51821 di sana juga. Endpoint memakai nilai tersimpan atau VNC_PUBLIC_HOST; gunakan alamat DNS langsung ke VPS (jangan melalui proxy HTTP). Jika berbeda, atur `ZETA_VPN_ENDPOINT` pada proses sudo.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Masukkan ID pelanggan yang terlihat di panel admin ketika diminta, atau tekan Enter untuk menyiapkan server saja. Untuk menambah pelanggan lagi, jalankan `sudo env ZETA_VPN_USER_ID=42 bash /opt/zetavnc/deployment/scripts/vpn.sh` dengan ID yang sesuai. Skrip mengaitkan alamat VPN dengan akun. Ambil file `/etc/wireguard/zetavnc-clients/pelanggan-42.conf` melalui SFTP yang terautentikasi, lalu kirim secara privat ke pemilik akun untuk diimpor ke WireGuard. File ini berisi kunci privat; simpan dengan izin 0600 jika disalin, hapus salinan transit, dan jangan bagikan antar pelanggan.
 

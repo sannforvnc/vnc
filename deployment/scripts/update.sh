@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+umask 022
 trap 'echo "Update gagal pada baris $LINENO. Periksa log dan backup sebelum mencoba lagi." >&2' ERR
 [[ $EUID -eq 0 ]] || { echo 'Jalankan dengan sudo.' >&2; exit 1; }
 cd "$(dirname "$0")/../.."
@@ -12,7 +13,14 @@ if grep -Eq '^[[:blank:]]*(export[[:blank:]]+)?(DATABASE_URL|PGDATABASE|PGHOST|P
 fi
 runuser -u zetavnc -- env PGDATABASE=zetavnc PGHOST=/var/run/postgresql PGUSER=zetavnc deployment/scripts/backup.sh
 npm ci
-npm run build
+if grep -q '^VITE_FIREBASE_PROJECT_ID=' .env; then
+  source deployment/scripts/portal-common.sh
+  values=$(node deployment/scripts/portal-config.mjs export)
+  while IFS= read -r pair; do export "$pair"; done <<<"$values"
+  build_portal
+else
+  npm run build
+fi
 bash deployment/scripts/emulator.sh
 runuser -u zetavnc -- env -u DATABASE_URL npm run db
 runuser -u zetavnc -- env -u DATABASE_URL npm run seed:starter

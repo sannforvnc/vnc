@@ -54,15 +54,16 @@ async function consume(q, key, factor, code) {
     [key, digest(code)],
   );
 }
-export async function requireFactor(admin, id, code) {
+export async function requireFactor(admin, id, code, client) {
   const key = owner(admin, id);
-  await tx(async (q) => {
+  const verify = async (q) => {
     const [f] = await q(
       "select * from factors where owner=$1 and enabled for update",
       [key],
     );
     if (f) await consume(q, key, f, code);
-  });
+  };
+  return client ? verify(client) : tx(verify);
 }
 export function factors(api) {
   api.post(
@@ -77,10 +78,11 @@ export function factors(api) {
           [uid],
         );
       check(
-        await argon2.verify(
-          account.hash,
-          z.string().max(128).parse(body.password),
-        ),
+        account.hash &&
+          (await argon2.verify(
+            account.hash,
+            z.string().max(128).parse(body.password),
+          )),
         "Verifikasi gagal",
       );
       res.json(
@@ -130,86 +132,6 @@ export function factors(api) {
           return { recovery };
         }),
       );
-    },
-  );
-}
-export function reset(api, isAdmin) {
-  api.post(
-    "/forgot",
-    rateLimit({ windowMs: 900000, limit: 5 }),
-    async (req, res) => {
-      const { email, code, password } = z
-          .object({
-            email: z.email().max(254).toLowerCase(),
-            code: z.string().max(64).optional(),
-            password: z.string().min(12).max(128).optional(),
-          })
-          .parse(req.body),
-        admin = isAdmin(req),
-        [a] = await query(
-          admin
-            ? "select id from admins where email=$1"
-            : "select id from users where email=$1 and not suspended",
-          [email],
-        );
-      const key = owner(admin, a?.id);
-      if (password) {
-        await tx(async (q) => {
-          check(
-            a &&
-              code &&
-              (
-                await q(
-                  "delete from reset_codes where owner=$1 and digest=$2 and expires>now() returning owner",
-                  [key, digest(code)],
-                )
-              ).length,
-            "Kode tidak valid atau kedaluwarsa",
-          );
-          await q(
-            admin
-              ? "update admins set hash=$2 where id=$1"
-              : "update users set hash=$2 where id=$1",
-            [a.id, await argon2.hash(password)],
-          );
-          await q(
-            admin
-              ? "delete from tokens where aid=$1"
-              : "delete from tokens where uid=$1",
-            [a.id],
-          );
-          if (admin)
-            await q(
-              "insert into audit_logs(aid,action) values($1,'Pemulihan akun')",
-              [a.id],
-            );
-        });
-        return res.json({ ok: true });
-      }
-      const bot = process.env.TELEGRAM_BOT_TOKEN,
-        chat = process.env[`TELEGRAM_${admin ? "ADMIN" : "USER"}_${a?.id}`];
-      res.json({ ok: true });
-      if (!a || !bot || !/^\d+$/.test(chat)) return;
-      try {
-        const secret = randomBytes(18).toString("base64url");
-        const issued = await query(
-          "insert into reset_codes values($1,$2,now()+interval '10 min') on conflict(owner) do update set digest=$2,expires=excluded.expires where reset_codes.expires<now()+interval '8 min' returning owner",
-          [key, digest(secret)],
-        );
-        if (issued.length)
-          await fetch(`https://api.telegram.org/bot${bot}/sendMessage`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              chat_id: chat,
-              text: `Kode pemulihan ZetaVNC (10 menit): ${secret}. Jangan bagikan.`,
-            }),
-            redirect: "error",
-            signal: AbortSignal.timeout(6000),
-          });
-      } catch {
-        console.warn("Pemulihan akun tidak terkirim");
-      }
     },
   );
 }

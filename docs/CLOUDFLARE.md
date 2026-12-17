@@ -4,8 +4,14 @@
 
 ## Pisahkan web dan Viewer
 
-- `zetavnc.zeetasi.my.id` dan `admin.zeetasi.my.id`: proxy aktif, HTTPS Full (strict), sertifikat valid untuk kedua host (Origin CA atau sertifikat publik), WebSockets aktif. Jangan cache `/api/*`, sesi, autentikasi dan QRIS. Hindari tantangan JS pada callback provider, endpoint worker dan upgrade WebSocket. noVNC menggunakan WSS pada domain web, websockify mengirim heartbeat 25 detik dan Player mencoba sambung ulang. Koneksi masih dapat terputus. Uji klien aktif dan idle lebih dari 10 menit di kedua domain yang relevan.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c8c9928978f25e18d7b90f240c814c5f999260e340ea06209e74c736ad266b97 -->
+
+- `zetavnc.zeetasi.cloud` dan `admin.zeetasi.cloud`: proxy aktif, HTTPS Full (strict), sertifikat valid untuk kedua host (Origin CA atau sertifikat publik), WebSockets aktif. Jangan cache `/api/*`, sesi, autentikasi dan QRIS. Hindari tantangan JS pada callback provider, endpoint worker dan upgrade WebSocket. noVNC menggunakan WSS pada domain web, websockify mengirim heartbeat 25 detik dan Player mencoba sambung ulang. Koneksi masih dapat terputus. Uji klien aktif dan idle lebih dari 10 menit di kedua domain yang relevan.
 - `vnc.zeetasi.my.id`: DNS-only ke IP Viewer terpisah; set `VNC_PUBLIC_HOST` ke nama itu. Port TCP 25000–25099 bukan trafik HTTP. Pisahkan IP atau siapkan gerbang lain dengan penerusan TCP transparan lewat jaringan privat yang mempertahankan IP sumber. Proxy TCP biasa yang mengganti IP akan merusak allowlist. ZetaVNC tidak menyediakan server gerbang tambahan otomatis. Jika kedua nama menuju IP yang sama maka IP origin web terlihat. Raw Viewer tidak terenkripsi; prioritaskan web atau WireGuard. Perlindungan volumetrik membutuhkan mitigasi upstream provider atau produk seperti Spectrum dengan cakupan port yang sesuai.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Aktifkan secara bertahap
 

@@ -300,3 +300,26 @@
     padding: 18px;
   }
 }
+.auth .google {
+  width: 100%;
+  margin: 12px 0;
+  border: 1px solid #9478dc;
+}
+.auth .email-actions {
+  display: grid;
+  text-align: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+.auth .email-actions button {
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+}
+.mail-notice {
+  padding: 12px 18px;
+  text-align: center;
+  background: #452485;
+  color: white;
+  overflow-wrap: anywhere;
+}

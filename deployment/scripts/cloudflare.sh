@@ -31,7 +31,7 @@ for v in [4,6]:
   n=ip_network(raw)
   if n.version!=v or not n.is_global or n.prefixlen<(8 if v==4 else 19): raise ValueError('Rentang tidak valid')
   networks.append(str(n))
-(p/'http').write_text('geo $realip_remote_addr $zeta_cf { default 0;\n'+''.join(n+' 1;\n' for n in networks)+'}\n')
+(p/'http').write_text('geo $realip_remote_addr $zeta_cf { default 0; 127.0.0.1 1; ::1 1;\n'+''.join(n+' 1;\n' for n in networks)+'}\n')
 (p/'site').write_text(''.join('set_real_ip_from '+n+';\n' for n in networks)+'real_ip_header CF-Connecting-IP;\nreal_ip_recursive on;\nif ($zeta_cf = 0) { return 403; }\nset $zeta_edge 1;\n')
 print(len(networks))
 PY

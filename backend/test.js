@@ -1,3 +1,4 @@
+import { confirm } from "./mail-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import request from "supertest";
@@ -55,12 +56,14 @@ test("isolated rental workflow", async (t) => {
   ]);
   await t.test("register, login, cookie, origin and roles", async () => {
     await user("register", auth).expect(200);
+    await confirm(user, auth.email);
     await user("logout", {}).expect(200);
     await user("me").expect(401);
     await user("login", auth).expect(200);
     await other("register", { ...auth, email: "other@example.net" }).expect(
       200,
     );
+    await confirm(other, "other@example.net");
     await admin("login", auth).expect(200);
     await admin("me").expect(200);
     await user("users", { id: 2, suspended: true }).expect(404);
@@ -148,11 +151,15 @@ test("isolated rental workflow", async (t) => {
     "Turnstile gates authentication and checkout before writes; binds hostname and action",
     async () => {
       const { verify, protectedRoutes } = await import("./src/edge.js");
+      const beforeProxy = app.get("trust proxy");
+      app.set("trust proxy", "loopback");
       process.env.TURNSTILE_SECRET_KEY = "test";
       process.env.TURNSTILE_SITE_KEY = "test";
       try {
         for (const path of protectedRoutes)
-          await user(path.slice(1), {}).expect(403);
+          await user(path.slice(1), {})
+            .set("X-Forwarded-For", "127.0.0.2")
+            .expect(403);
         const req = {
           path: "/login",
           headers: { host: "customer.test" },
@@ -166,6 +173,7 @@ test("isolated rental workflow", async (t) => {
       } finally {
         delete process.env.TURNSTILE_SECRET_KEY;
         delete process.env.TURNSTILE_SITE_KEY;
+        app.set("trust proxy", beforeProxy);
       }
     },
   );

@@ -1,3 +1,4 @@
+import { confirm } from "./mail-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
@@ -64,6 +65,8 @@ test("encrypted account inventory, checkout, delivery and provider settlement", 
     email: "bob@test.example",
     password: pass,
   }).expect(200);
+  await confirm(alice.bind(null, "post"), "alice@test.example");
+  await confirm(bob.bind(null, "post"), "bob@test.example");
   const [a] = await query(
     "select id from users where email='alice@test.example'",
   );

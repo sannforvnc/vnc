@@ -300,7 +300,9 @@ export function Catalog({ path, Logo, ...props }) {
           </details>
         </>
       )}
-      <footer>© ZetaVNC · support@zeetasi.my.id</footer>
+      <footer>
+        © ZetaVNC · <a href="/support">Bantuan</a>
+      </footer>
     </main>
   );
 }
@@ -492,7 +494,7 @@ function Shop({ api, run, tell, grant, done }) {
           </button>
         </form>
       )}
-      <p>{terms}</p>
+      <p id="syarat">{terms}</p>
     </section>
   );
 }

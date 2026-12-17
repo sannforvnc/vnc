@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+[[rules]]
+id="smtp2go"
+description="SMTP2GO API key"
+regex='''api-[A-Za-z0-9]{32}'''
+
+[allowlist]
+description="Explicitly public Firebase web client identifier, not a server credential"
+regexes=['''AIzaSyAvDKY6Q9fbtPn5Hc-1HbzgoxdfziSRuBw''']

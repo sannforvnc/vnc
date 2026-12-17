@@ -13,7 +13,7 @@ profiles=/etc/wireguard/zetavnc-clients
 endpoint_file=/etc/wireguard/zetavnc-endpoint
 endpoint=${ZETA_VPN_ENDPOINT:-}
 if [[ -z $endpoint && -f $endpoint_file ]]; then read -r endpoint < "$endpoint_file"; fi
-endpoint=${endpoint:-zetavnc.zeetasi.my.id}
+endpoint=${endpoint:-$(node --env-file=.env -p "process.env.VNC_PUBLIC_HOST||''")}
 mode=${1:-}
 [[ -z $mode || $mode == --non-interactive || $mode == --profile-request ]] || fail 'Mode VPN tidak dikenal.'
 if [[ $mode == --profile-request ]]; then

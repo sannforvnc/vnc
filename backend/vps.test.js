@@ -1,3 +1,4 @@
+import { confirm, mailbox } from "./mail-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -523,6 +524,7 @@ test("VPS transactions and HTTP provider", async (t) => {
       const c = client(),
         creds = { ...auth, email: "factor@example.net" };
       await c("register", creds).expect(200);
+      await confirm(c, creds.email);
       const [u] = await query("select id from users where email=$1", [
         creds.email,
       ]);
@@ -541,19 +543,19 @@ test("VPS transactions and HTTP provider", async (t) => {
       await c("login", { ...creds, otp: code }).expect(401);
       await c("login", { ...creds, otp: recovery[0] }).expect(200);
       await c("login", { ...creds, otp: recovery[0] }).expect(401);
-      const { createHash } = await import("node:crypto");
-      const ticket = randomUUID();
       await query(
-        "insert into reset_codes values($1,$2,now()+interval '10 min')",
-        [owner, createHash("sha256").update(ticket).digest("hex")],
+        "update email_codes set created=created-interval '2 minutes' where uid=$1",
+        [u.id],
       );
-      await c("forgot", {
+      await c("forgot-password", creds).expect(200);
+      const { code: ticket } = await mailbox(creds.email);
+      await c("reset-password", {
         ...creds,
         code: ticket,
         password: randomUUID(),
       }).expect(200);
       await c("me").expect(401);
-      await c("forgot", { ...creds, code: ticket }).expect(403);
+      await c("reset-password", { ...creds, code: ticket }).expect(403);
       await query("delete from notifications where uid=$1", [u.id]);
       await query("delete from users where id=$1", [u.id]);
     },

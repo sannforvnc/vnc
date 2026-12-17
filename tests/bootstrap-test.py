@@ -45,7 +45,7 @@ class BootstrapTest(unittest.TestCase):
             bootstrap = bootstrap.replace('[[ $EUID -eq 0 ]]', 'true')
             bootstrap = bootstrap.replace('/etc/os-release', str(os_release))
             bootstrap = bootstrap.replace("repo='https://github.com/sannforvnc/vnc.git'", f"repo='{remote}'")
-            bootstrap = bootstrap.replace("branch='coderabbit/zetavnc-j2me-rental-platform/b3a08e2c'", "branch='install-test'")
+            bootstrap = bootstrap.replace("branch='coderabbit/fix-package-activation/6ac1678d'", "branch='install-test'")
             bootstrap = bootstrap.replace("target='/opt/zetavnc'", f"target='{target}'")
             bootstrap_file = root / 'bootstrap.sh'
             bootstrap_file.write_text(bootstrap)

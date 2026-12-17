@@ -54,6 +54,9 @@ class InstallerFlowTest(unittest.TestCase):
             root = Path(temp)
             app = root / 'zetavnc'
             (app / 'deployment/scripts').mkdir(parents=True)
+            shutil.copy(ROOT / 'deployment/scripts/portal-common.sh', app / 'deployment/scripts/portal-common.sh')
+            shutil.copy(ROOT / 'deployment/scripts/portal-config.mjs', app / 'deployment/scripts/portal-config.mjs')
+            shutil.copytree(ROOT / 'deployment/defaults', app / 'deployment/defaults')
             shutil.copy(ROOT / '.env.example', app / '.env.example')
             shutil.copy(ROOT / 'deployment/scripts/gateway-env.sh', app / 'deployment/scripts/gateway-env.sh')
             shutil.copy(ROOT / "deployment/scripts/cloud-key.sh", app / "deployment/scripts/cloud-key.sh")
@@ -67,6 +70,7 @@ class InstallerFlowTest(unittest.TestCase):
             (root / 'etc/nginx/sites-available').mkdir(parents=True)
             (root / 'etc/nginx/sites-enabled').mkdir(parents=True)
             script = (ROOT / 'deployment/scripts/install.sh').read_text()
+            script = script.replace('/var/backups/zetavnc',str(root/'backup'))
             script = script.replace('/etc/os-release', str(os_release))
             script = script.replace('[[ $EUID == 0 && $ID == ubuntu && $VERSION_ID == 22.04 ]]', '[[ $ID == ubuntu && $VERSION_ID == 22.04 ]]')
             script = script.replace('/opt/zetavnc', str(app))
@@ -81,11 +85,15 @@ class InstallerFlowTest(unittest.TestCase):
             bin_dir.mkdir()
             for command in ['apt-get', 'systemctl', 'ufw', 'nginx', 'certbot', 'docker', 'npm', 'node', 'psql', 'groupadd']:
                 (bin_dir / command).write_text('#!/bin/bash\nexit 0\n')
+            (bin_dir / 'chown').write_text('#!/bin/bash\nexit 0\n')
+            (bin_dir / 'node').write_text('#!/bin/bash\n[[ $2 == check ]] && exit 0\nexec '+shutil.which('node')+' "$@"\n')
             (bin_dir / 'getent').write_text('#!/bin/bash\nexit 0\n')
             (bin_dir / 'id').write_text('#!/bin/bash\n[[ -e "$FAKE_STATE/user" ]]\n')
             (bin_dir / 'useradd').write_text('#!/bin/bash\ntouch "$FAKE_STATE/user"\n')
             (bin_dir / 'runuser').write_text('''#!/bin/bash
 case "$*" in
+  *"mail-key.mjs status"*) [[ -e "$FAKE_STATE/mail" ]] && echo yes || echo no; exit 0;;
+  *"mail-key.mjs"*) cat >/dev/null; touch "$FAKE_STATE/mail";exit 0;;
   *"select 1 from admins limit 1"*) [[ -e "$FAKE_STATE/admin" ]] && echo 1; exit 0;;
   *"backend/src/setup.js"*) touch "$FAKE_STATE/admin"; exit 0;;
   *"pg_roles"*|*"pg_database"*) echo 1; exit 0;;
@@ -102,7 +110,7 @@ exec /usr/bin/install "${args[@]}"
             for file in bin_dir.iterdir():
                 file.chmod(0o755)
             env = dict(os.environ, PATH=str(bin_dir)+':'+os.environ['PATH'], FAKE_STATE=str(root))
-            code, output = execute(installer, app, env, {'input tidak ditampilkan': KEY, 'Kata sandi admin pertama (minimal 12 karakter)': PASSWORD})
+            code, output = execute(installer, app, env, {'API key SMTP2GO (tersembunyi)': 'sample-only', 'input tidak ditampilkan': KEY, 'Kata sandi admin pertama (minimal 12 karakter)': PASSWORD})
             self.assertEqual(code, 0, output)
             self.assertIn('Instalasi selesai', output)
             self.assertNotIn(KEY, output)
@@ -114,7 +122,7 @@ exec /usr/bin/install "${args[@]}"
             env_check = dict(os.environ, EXPECTED=KEY)
             env_check.pop('GATEWAY_API_KEY', None)
             subprocess.run([shutil.which('node'), '--env-file='+str(config), '-e', 'if(process.env.GATEWAY_API_KEY!==process.env.EXPECTED)process.exit(1)'], env=env_check, check=True)
-            code, output = execute(installer, app, env, {})
+            code, output = execute(installer, app, env, {'[L]ewati': 'L'})
             self.assertEqual(code, 0, output)
             self.assertIn('API key gateway sudah ada', output)
             self.assertNotIn('Kata sandi admin pertama', output)

@@ -4,8 +4,14 @@ set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo 'Jalankan installer dengan sudo.' >&2; exit 1; }
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 22.04 ]] || { echo 'Installer memerlukan Ubuntu 22.04.' >&2; exit 1; }
-mode=${1:-install}
-if [[ $# -gt 1 || ( "$mode" != install && "$mode" != --update && "$mode" != --update-vpn && "$mode" != --update-vnc-public ) ]]; then
+mode=install
+case ${1:-} in
+  --update*) mode=$1;;
+  install) shift;;
+  --smtp2go-key-file|--force|--yes|'') ;;
+  *) echo "Opsi tidak dikenal"; exit 1;;
+esac
+if [[ ( "$mode" != install && $# -gt 1 ) || ( "$mode" != install && "$mode" != --update && "$mode" != --update-vpn && "$mode" != --update-vnc-public ) ]]; then
   echo 'Gunakan install.sh atau install.sh --update[-vpn|-vnc-public].' >&2
   exit 1
 fi
@@ -15,7 +21,7 @@ if [[ "$mode" == install ]] && ! { true </dev/tty; } 2>/dev/null; then
 fi
 
 repo='https://github.com/sannforvnc/vnc.git'
-branch='coderabbit/zetavnc-j2me-rental-platform/b3a08e2c'
+branch='coderabbit/fix-package-activation/6ac1678d'
 target='/opt/zetavnc'
 if [[ "$mode" != install && ( ! -d "$target/.git" || ! -f "$target/.env" ) ]]; then
   echo 'Instalasi ZetaVNC tidak ditemukan di /opt/zetavnc; gunakan installer biasa.' >&2
@@ -47,4 +53,4 @@ fi
 if [[ "$mode" != install ]]; then
   exec bash "$target/deployment/scripts/update.sh" "$mode"
 fi
-exec bash "$target/deployment/scripts/install.sh"
+exec bash "$target/deployment/scripts/install.sh" "$@"

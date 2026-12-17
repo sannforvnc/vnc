@@ -8,7 +8,7 @@ import {readFileSync} from 'node:fs';
 import {parseEnv} from 'node:util';
 import {publicVncConfig} from './backend/src/external-vnc.js';
 const env=parseEnv(readFileSync('.env','utf8'));
-env.VNC_PUBLIC_HOST=process.env.VNC_PUBLIC_HOST||env.VNC_PUBLIC_HOST||'zetavnc.zeetasi.my.id';
+env.VNC_PUBLIC_HOST=process.env.VNC_PUBLIC_HOST||env.VNC_PUBLIC_HOST;
 const {host,first,last}=publicVncConfig(env);
 console.log(host,first,last);
 JS

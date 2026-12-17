@@ -159,7 +159,7 @@ export function compute(call, http) {
     async createServer(o, password) {
       return normalize(
         await call("instances", o.region, "POST", {
-          hostname: o.tag + ".zetavnc.zeetasi.my.id",
+          hostname: o.tag + "." + new URL(process.env.PUBLIC_URL).hostname,
           size: o.slug,
           network_id: o.network,
           template_id: o.image,

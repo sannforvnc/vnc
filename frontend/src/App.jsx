@@ -1,5 +1,12 @@
 import { AccountCatalog, AccountOrders, AccountAdmin } from "./AccountSales";
-import { Factors, Forgot } from "./Factors";
+import {
+  CustomerLogin,
+  Account,
+  Verify,
+  MailAdmin,
+  Announcement,
+} from "./Email";
+import { Factors } from "./Factors";
 import { challenge } from "./challenge";
 import { Catalog, Fleet } from "./Products";
 import CloudPanel from "./Cloud";
@@ -70,7 +77,10 @@ export async function api(route, body) {
       : {},
   );
   const data = await r.json().catch(() => ({ error: "Coba lagi nanti" }));
-  if (!r.ok) throw Error(data.error);
+  if (!r.ok)
+    throw Object.assign(Error(data.error), {
+      needsVerification: data.needsVerification,
+    });
   return data;
 }
 function Logo() {
@@ -279,7 +289,7 @@ function Home({ plans }) {
           [
             "Bagaimana cara menghubungi dukungan?",
             <a href="https://wa.me/6285762554515">
-              WhatsApp 085762554515 · support@zeetasi.my.id
+              WhatsApp 085762554515 · Bantuan di portal
             </a>,
           ],
         ].map(([a, b]) => (
@@ -309,69 +319,49 @@ function Auth({ admin, run, tell }) {
         <p className="auth-kicker">
           {admin ? "PANEL ADMIN" : "PORTAL PELANGGAN"}
         </p>
-        <h2>{reg ? "Buat akun" : admin ? "Masuk admin" : "Selamat datang"}</h2>
-        <p className="auth-intro">
-          {reg
-            ? "Mulai kelola layananmu di ZetaVNC."
-            : "Masuk untuk melanjutkan ke akunmu."}
-        </p>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const data = form(e);
-            run(async () => {
-              await api(reg ? "register" : "login", data);
-              if (admin) {
-                const a = (await api("me")).account;
-                go(
-                  a.permissions.includes("*")
-                    ? "dashboard"
-                    : a.permissions[0] || "dashboard",
-                );
-              } else go(qs ? "packages" + qs : "dashboard");
-            });
-          }}
-        >
-          <input tabIndex={-1} hidden name="website" autoComplete="off" />
-          {reg && (
-            <label>
-              Nama
-              <input name="name" required maxLength="150" />
-            </label>
-          )}
-          <label>
-            Email
-            <input type="email" name="email" required />
-          </label>
-          <label>
-            Kata sandi
-            <input
-              type="password"
-              name="password"
-              required
-              minLength="12"
-              placeholder="Minimal 12 karakter"
-            />
-          </label>
-          {!reg && (
-            <input
-              name="otp"
-              autoComplete="one-time-code"
-              placeholder="Kode 2FA (jika aktif)"
-            />
-          )}
-          <button className="primary">
-            {reg ? "Daftar Gratis" : "Masuk"}
-            <ArrowRight />
-          </button>
-        </form>
-        {!reg && <Forgot {...{ api, run, tell }} />}
-        {!admin && (
-          <a href={(reg ? "/login" : "/register") + qs}>
-            {reg
-              ? "Sudah punya akun? Masuk"
-              : "Belum punya akun? Daftar gratis"}
-          </a>
+        {!admin ? (
+          <CustomerLogin {...{ api, run, tell, reg, qs }} />
+        ) : (
+          <>
+            <h2>Masuk admin</h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const data = form(e);
+                run(async () => {
+                  await api("login", data);
+                  const a = (await api("me")).account;
+                  go(
+                    a.permissions.includes("*")
+                      ? "dashboard"
+                      : a.permissions[0] || "dashboard",
+                  );
+                });
+              }}
+            >
+              <label>
+                Email
+                <input type="email" name="email" required />
+              </label>
+              <label>
+                Kata sandi
+                <input
+                  type="password"
+                  name="password"
+                  minLength="12"
+                  required
+                />
+              </label>
+              <input
+                name="otp"
+                placeholder="Kode 2FA (jika aktif)"
+                autoComplete="one-time-code"
+              />
+              <button className="primary">
+                Masuk <ArrowRight />
+              </button>
+            </form>
+          </>
         )}
       </article>
     </main>
@@ -405,6 +395,7 @@ const routes = {
   profile: ["Pengaturan", Settings],
   support: ["Bantuan", LifeBuoy],
   notifications: ["Notifikasi", Bell],
+  email: ["Email", Bell],
   settings: ["Administrasi", Settings],
   users: ["Pelanggan", Users],
   monitoring: ["Server", Activity],
@@ -489,6 +480,7 @@ export default function App({ admin = false }) {
             "notifications",
             "support",
             "settings",
+            "email",
             "audit-logs",
             "backups",
             "cloud",
@@ -497,6 +489,7 @@ export default function App({ admin = false }) {
         : [...Object.keys(routes).slice(0, 10), "my-vps", "my-accounts"];
   return (
     <div data-theme={data?.account.theme}>
+      {!admin && <Announcement api={api} />}
       {busy && <div className="progress" />}
       {msg && (
         <button role="alert" className="toast" onClick={() => tell("")}>
@@ -567,6 +560,9 @@ export default function App({ admin = false }) {
                 {data.notes?.filter((n) => !n.seen).length || ""}
               </a>
             </div>
+            {!admin && !data.account.email_verified_at && (
+              <Verify {...{ api, run, tell }} account={data.account} />
+            )}
             {!admin && current === "support" && (
               <a className="btn" href="/tutorial/">
                 Tonton tutorial VNC
@@ -575,6 +571,9 @@ export default function App({ admin = false }) {
             {current === (admin ? "settings" : "profile") && (
               <>
                 <Appearance />
+                {!admin && (
+                  <Account {...{ api, run, tell }} account={data.account} />
+                )}
                 <Factors {...{ api, run, tell }} />
               </>
             )}
@@ -668,6 +667,8 @@ function Content({
         ["Sisa waktu", s ? <Countdown end={s.expires} /> : "—"],
         ["Sesi aktif", (s?.used ?? 0) + " / " + (s?.quota || 0)],
       ];
+  if (admin && k === "email" && a.permissions.includes("*"))
+    return <MailAdmin {...{ api, run, tell }} />;
   if (!allowed) return <p>Hak akses tidak tersedia.</p>;
   if (!admin && k === "my-accounts")
     return <AccountOrders {...{ api, run, tell }} />;

@@ -14,13 +14,12 @@ await tx(async (q) => {
     )
       await q(await readFile("database/migrations/" + file, "utf8"));
   }
+  if (process.env.ADMIN_PASSWORD?.length >= 12 && !process.env.ADMIN_EMAIL)
+    throw Error("Isi ADMIN_EMAIL untuk admin pertama");
   if (process.env.ADMIN_PASSWORD?.length >= 12)
     await q(
       "insert into admins(email,hash) values($1,$2) on conflict do nothing",
-      [
-        process.env.ADMIN_EMAIL || "admin@zeetasi.my.id",
-        await argon2.hash(process.env.ADMIN_PASSWORD),
-      ],
+      [process.env.ADMIN_EMAIL, await argon2.hash(process.env.ADMIN_PASSWORD)],
     );
 });
 await pool.end();

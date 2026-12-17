@@ -1,3 +1,4 @@
+import { confirm } from "./mail-fixture.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -30,6 +31,7 @@ test("new purchases activate standalone rentals and old QRIS invoices retain the
         .send(body);
     const email = name.toLowerCase() + "@example.test";
     await post("register", { name, email, password: randomUUID() }).expect(200);
+    await confirm(post, email);
     const [{ id: uid }] = await query(
       "update users set balance=10000 where email=$1 returning id",
       [email],
@@ -154,6 +156,7 @@ test("a daily plan extends by 30 and 60 days without allocating a second slot", 
     email: "long@example.test",
     password: randomUUID(),
   }).expect(200);
+  await confirm(post, "long@example.test");
   const [{ id: uid }] = await query(
     "update users set balance=63000 where email='long@example.test' returning id",
   );

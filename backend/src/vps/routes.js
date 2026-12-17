@@ -38,10 +38,11 @@ export function vps(customer) {
         check(s?.password);
         if (s.revealed)
           check(
-            await argon2.verify(
-              s.hash,
-              z.string().max(256).parse(body.password),
-            ),
+            s.hash &&
+              (await argon2.verify(
+                s.hash,
+                z.string().max(256).parse(body.password),
+              )),
           );
         await q("update vps_instances set revealed=now() where id=$1", [id]);
         await event(q, id, "Akses ditampilkan");

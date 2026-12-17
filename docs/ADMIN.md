@@ -70,7 +70,17 @@ Referensi operator: [Civo Instances](https://www.civo.com/api/instances), [quota
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Masuk ke https://admin.zeetasi.my.id/login. Superadmin mengelola peran di Administrasi. Peran terbatas dapat mengakses modul games dan/atau support. Ubah izin dengan menyimpan nama peran yang sama. Operator tidak dapat memberikan akses atau melihat data pembayaran. Audit menampilkan 300 aktivitas terakhir, cari dengan tanggal ISO, aksi atau email lalu unduh CSV.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8fbe7910d6e3d3f4d71b97a2062644732af98a20704e124063c20960d62a9878 -->
+
+Masuk ke https://admin.zeetasi.cloud/login. Superadmin mengelola peran di Administrasi. Peran terbatas dapat mengakses modul games dan/atau support. Ubah izin dengan menyimpan nama peran yang sama. Operator tidak dapat memberikan akses atau melihat data pembayaran. Audit menampilkan 300 aktivitas terakhir, cari dengan tanggal ISO, aksi atau email lalu unduh CSV.
+
+**Superadmin → Email**: atur batas verifikasi akun lama (awal 30 hari sejak migrasi), lihat DNS, status SMTP2GO, masa berlaku TLS/RDAP, jumlah bounce/komplain/berhenti berlangganan, dan 100 log terbaru per ID pelanggan. Log tidak berisi kode. Masukkan ID pengguna untuk mengirim ulang verifikasi. Pengumuman berupa banner, opsi email dibatasi kuota dan preferensi. Kosongkan banner untuk menutupnya. Tanggal tidak diketahui perlu diperiksa di registrar. **Tetap perpanjang zeetasi.my.id**, karena alamat RealVNC vnc.zeetasi.my.id harus tetap DNS-only.
+
+Pelanggan lama dapat masuk, tetapi wajib verifikasi sebelum pembelian, top up atau memulai ulang sesi setelah tenggat. Verifikasi alamat email tidak menggantikan verifikasi kontak VPS. Pelanggan bisa mengeluarkan perangkat, mengatur preferensi, ganti email dengan dua kode atau menutup akun di Pengaturan. Penutupan menyamarkan profil dan membatalkan akses, bukan menghapus catatan layanan dan keuangan. Lihat [migrasi](DOMAIN.md) dan [email](SMTP2GO.md).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -96,7 +106,13 @@ Server menampilkan RAM, disk, load dan uptime host. Pembayaran menampilkan invoi
 
 <!-- coderabbit-ai-generated-section:v1:8f48c77904b1581a2713b760309b6fb9a648cfa2525e6eb72e3f2e707389874f -->
 
-Alias `/jar-manager` dan `/jad-manager` membuka koleksi, `/vnc` dan `/instances` membuka sesi, `/subscriptions` membuka pelanggan dan `/servers` membuka monitoring. Hubungi admin@zeetasi.my.id atau support@zeetasi.my.id, WhatsApp 085762554515.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e4eed5f7bf5016ef27bbd9d8bbf1022f17b6f06d330f861bf98c29e82a095b9a -->
+
+Alias `/jar-manager` dan `/jad-manager` membuka koleksi, `/vnc` dan `/instances` membuka sesi, `/subscriptions` membuka pelanggan dan `/servers` membuka monitoring. Hubungi admin@zeetasi.cloud atau support@zeetasi.my.id, WhatsApp 085762554515.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### Cek pembayaran dan aktivasi sesi
 

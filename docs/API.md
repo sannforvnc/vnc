@@ -2,10 +2,23 @@
 
 # API ZetaVNC
 
-Semua rute HTTP menggunakan awalan `/api`. Format JSON kecuali upload multipart. Mutasi memerlukan Origin yang sama dan cookie HttpOnly, kecuali callback HMAC. Respons gagal berisi `error`. Kode 400 data invalid, 401 sesi berakhir, 403 tidak berhak, 409 konflik, 503 layanan tidak tersedia.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3267701703517b40e74df9b0103ca39ca44239be9539f2d23d99f7622f303519 -->
+
+Semua rute HTTP menggunakan awalan `/api`. Format JSON kecuali upload multipart. Mutasi memerlukan Origin yang sama dan cookie HttpOnly, kecuali callback HMAC dan webhook email Bearer; endpoint login/pendaftaran tidak memerlukan cookie. Respons gagal berisi `error`. Kode 400 data invalid, 401 sesi berakhir, 403 tidak berhak, 409 konflik, 503 layanan tidak tersedia.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:068638eb071938e285438145f8c16fcc3b0c3cf52b59cba8b61009eec1dccb6a -->
 
 - Publik: GET `/health`, `/packages`; POST `/register` (name, email, password, khusus pelanggan), `/login` (email, password). Host admin menentukan ruang autentikasi. GET `/me` mengembalikan data portal sesuai pemilik atau peran. POST `/logout` membatalkan token.
 <!-- coderabbit-ai-generated:v1 -->
+- Pendaftaran belum membuat sesi. POST /verify-email (email, code, otp bila aktif), /resend-verification, /forgot-password, /reset-password (email, password, code atau link), /request-login-code, /login-code dan /auth/google (idToken, bukti penautan, otp). Login belum terverifikasi mengembalikan 403 needsVerification kecuali pelanggan lama. GET /config hanya mengembalikan googleLogin. POST /smtp2go/webhook menerima JSON event dan rcpt dengan token Bearer. GET /account, POST /account/preferences, /account/change dan /account/revoke untuk pelanggan. GET dan POST /email hanya superadmin.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:926784a572bdf2168c99ea798572b69780ee1ec388a7305a5b01c86fb6b5436c -->
 
@@ -40,7 +53,13 @@ Aktivasi hanya terjadi setelah gateway menyatakan `paid: true`, status `PAID`, d
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Webhook adalah opsi tambahan: jika dipakai, isi `CALLBACK_SECRET` pada kedua sisi dan atur URL gateway ke `https://zetavnc.zeetasi.my.id/api/callback`. Handler memverifikasi HMAC dan tetap memeriksa status ke gateway. Pembayaran merchant nyata dan kontrak nominal dengan kode unik masih harus diuji.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0d7e46aac48e70057155ee6e3b20976fc9da1f79c2a3b75a3d217e5fdac49c72 -->
+
+Webhook adalah opsi tambahan: jika dipakai, isi `CALLBACK_SECRET` pada kedua sisi dan atur URL gateway ke `https://zetavnc.zeetasi.cloud/api/callback`. Handler memverifikasi HMAC dan tetap memeriksa status ke gateway. Pembayaran merchant nyata dan kontrak nominal dengan kode unik masih harus diuji.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

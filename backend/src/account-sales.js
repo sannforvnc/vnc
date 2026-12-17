@@ -18,7 +18,7 @@ async function reauth(req) {
     [req.uid],
   );
   check(
-    account &&
+    account?.hash &&
       (await argon2.verify(
         account.hash,
         z.string().max(256).parse(req.body.password),

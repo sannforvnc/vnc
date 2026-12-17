@@ -8,7 +8,17 @@
 
 <!-- coderabbit-ai-generated-section:v1:a4047abf2dabd1ba7ce397a425c62f432049f2260c010b9cd2bdac8f37ca5f09 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:554324c15a9ee0a3cde26bdbbca5ba1625309a2458ef8a10d30ca0785e318de9 -->
+
 # Instalasi ZetaVNC
+
+**Migrasi instalasi lama:** gunakan [pindah domain](DOMAIN.md) saat tidak ada sesi aktif. Jangan pakai update biasa untuk migrasi. Siapkan [SMTP2GO](SMTP2GO.md) dan [Google](FIREBASE.md) terlebih dahulu. Installer meminta kunci gateway, sandi awal dan kunci SMTP2GO secara tersembunyi. Untuk kunci SMTP2GO saja tersedia --smtp2go-key-file atau variabel SMTP2GO_API_KEY. Gunakan --force hanya untuk menimpa nilai Firebase. ADMIN_HOST wajib; login admin lama tidak diganti oleh perubahan DNS.
+
+Build manual: ekspor VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID dan VITE_FIREBASE_APP_ID sebelum npm run build (Vite memakai root frontend/). Untuk nilai publik bawaan jalankan `set -a; source deployment/defaults/firebase.env; set +a`. Saat runtime setel juga FIREBASE_PROJECT_ID. Jangan menjalankan .env sebagai skrip shell. Untuk pengembangan, gunakan kunci dan penerima uji; tanpa SMTP2GO, email akan tetap mengantre.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## VPS Cloud dan perlindungan origin
 
@@ -22,7 +32,13 @@ Sediakan `age` dan pasang **kunci publik** penerima di `/etc/zetavnc/backup.agep
 
 ## Viewer langsung dan tampilan
 
-Default tetap WireGuard bila dikonfigurasi, selain itu off. Untuk mengaktifkan mode publik **tanpa enkripsi**, siapkan A record DNS langsung ke VPS utama (tanpa proxy HTTP/CDN). Simpan progres, hentikan sesi aktif lalu jalankan `sudo env VNC_PUBLIC_HOST=vnc.example.org bash install.sh --update-vnc-public` dari checkout utama dengan nama DNS sendiri. Skrip memvalidasi host, menambahkan aturan UFW TCP dan menyetel `.env`. Tanpa override host, skrip memakai host tersimpan atau `zetavnc.zeetasi.my.id`. Izinkan rentang yang sama di firewall penyedia. Worker tidak memerlukan port masuk baru. Unit systemd sudah mendukung listener ini.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c72e311f3237db0d85bd08ce126d695abfe7f1b4e74fca203cfaf023f69ce825 -->
+
+Default tetap WireGuard bila dikonfigurasi, selain itu off. Untuk mengaktifkan mode publik **tanpa enkripsi**, siapkan A record DNS langsung ke VPS utama (tanpa proxy HTTP/CDN). Simpan progres, hentikan sesi aktif lalu jalankan `sudo env VNC_PUBLIC_HOST=vnc.example.org bash install.sh --update-vnc-public` dari checkout utama dengan nama DNS sendiri. Skrip memvalidasi host, menambahkan aturan UFW TCP dan menyetel `.env`. Tanpa override host, skrip memakai VNC_PUBLIC_HOST yang sudah disetel (wajib). Izinkan rentang yang sama di firewall penyedia. Worker tidak memerlukan port masuk baru. Unit systemd sudah mendukung listener ini.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 `VNC_EXTERNAL_MODE=off|vpn|public`; `VNC_PUBLIC_BIND=0.0.0.0` (atau `::` pada host dual-stack); `VNC_PUBLIC_PORT_START=25000`, `VNC_PUBLIC_PORT_END=25099`. Pilih 1024–65535, maksimum 1000 port, minimal MAX_INSTANCES dan rencanakan juga sesi regional. Untuk menonaktifkan, ganti mode, restart zetavnc dan cabut hanya aturan UFW yang dibuat untuk rentang tersebut. Jangan membuka port 5900, 5901 atau 6080 kontainer.
 
@@ -34,9 +50,14 @@ Gunakan Git, Java 17, Ant dan `bash deployment/scripts/emulator.sh` untuk memban
 
 Siapkan Node 24, PostgreSQL lokal, Java JDK 17, Ant, curl, unzip dan Docker dengan cgroup CPU, memory, pids. Port 3000 harus bebas. PostgreSQL menggunakan socket `/var/run/postgresql` dan nama pengguna OS (atau `DATABASE_URL` server). Gunakan akun PostgreSQL non-superuser pemilik database `zetavnc`. Untuk instalasi baru, administrator PostgreSQL dapat membuat role login yang sama dengan akun OS dan menjalankan `createdb -O NAMA_ROLE zetavnc`.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c587a63d95cf2a159b0634915b55c602cde2a938704e88cab0b0cf305f1dc6bb -->
+
 ```bash
 npm ci
-export ADMIN_HOST=localhost:3000
+export ADMIN_HOST=localhost:3000 ADMIN_EMAIL=admin@example.test PUBLIC_URL=http://127.0.0.1:3000 MAIL_DOMAIN=example.test
+export EMAIL_PEPPER=$(openssl rand -hex 32)
 read -rsp 'Kata sandi pertama: ' ADMIN_PASSWORD
 export ADMIN_PASSWORD
 npm run db
@@ -49,7 +70,15 @@ npm run build
 npm start
 ```
 
-`npm run db` menerapkan migrasi berurutan dalam transaksi. Admin pertama menggunakan `ADMIN_EMAIL` atau admin@zeetasi.my.id dan kata sandi minimal 12 karakter. Menjalankan ulang tidak mengganti kata sandi yang ada. Akses pelanggan di http://127.0.0.1:3000 dan admin di http://localhost:3000/login. Proses Node memerlukan akses Docker untuk emulator. Uji otomatis menggunakan schema PostgreSQL sementara dan memerlukan izin CREATE pada database uji. Gunakan database terpisah. Tanpa Docker, portal dapat dibangun dan dijalankan; pemutaran memerlukan image zetavnc.
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8a23dd694b33acee534c67226da4498ee5476066274c795c62f50d83f6b8347f -->
+
+`npm run db` menerapkan migrasi berurutan dalam transaksi. Admin pertama menggunakan `ADMIN_EMAIL` (wajib saat membuat akun) dan kata sandi minimal 12 karakter. Menjalankan ulang tidak mengganti kata sandi yang ada. Akses pelanggan di http://127.0.0.1:3000 dan admin di http://localhost:3000/login. Proses Node memerlukan akses Docker untuk emulator. Uji otomatis menggunakan schema PostgreSQL sementara dan memerlukan izin CREATE pada database uji. Gunakan database terpisah. Tanpa Docker, portal dapat dibangun dan dijalankan; pemutaran memerlukan image zetavnc.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -57,15 +86,27 @@ npm start
 
 ## Instalasi sekali jalan
 
-Untuk VPS Ubuntu 22.04, arahkan DNS `zetavnc.zeetasi.my.id` dan `admin.zeetasi.my.id` ke IP VPS, pastikan port 80, 443 dan SSH dapat diakses, dan hubungkan terminal SSH interaktif. Tempel satu baris ini:
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5113bfab420d7aab40b058e6b2ab44b34fc1c3a33310cbfa78f23f29fee11b62 -->
+
+Untuk VPS Ubuntu 22.04, arahkan DNS `zetavnc.zeetasi.cloud` dan `admin.zeetasi.cloud` ke IP VPS, pastikan port 80, 443 dan SSH dapat diakses, dan hubungkan terminal SSH interaktif. Tempel satu baris ini:
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:543d44e41e513e07549d09a93ef548e319b0555010b20aca4d42e0902ccc100d -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a68c6d38122eb97c623c52c9019e06d24703cfc0b0fe9009825ffa4260d7f4b3 -->
+
 ```bash
-sudo apt-get update && sudo apt-get install -y curl && bash -o pipefail -c 'curl -fsSL --retry 2 https://raw.githubusercontent.com/sannforvnc/vnc/HEAD/install.sh | sudo bash'
+sudo apt-get update && sudo apt-get install -y curl && bash -o pipefail -c 'curl -fsSL --retry 2 https://raw.githubusercontent.com/sannforvnc/vnc/coderabbit/fix-package-activation/6ac1678d/install.sh | sudo bash'
 ```
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -81,13 +122,25 @@ URL di atas menggunakan `HEAD`, yaitu branch default repositori. URL yang memaka
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b7e056897df4a8aef34a4bb641f58c6de5d263980a5df176dd7af604d4d0d652 -->
+
 ```bash
-sudo apt-get update && sudo apt-get install -y git && bash -c 'd=$(mktemp -d) && git clone --depth 1 --branch coderabbit/zetavnc-j2me-rental-platform/b3a08e2c https://github.com/sannforvnc/vnc.git "$d/src" && sudo bash "$d/src/install.sh"'
+sudo apt-get update && sudo apt-get install -y git && bash -c 'd=$(mktemp -d) && git clone --depth 1 --branch coderabbit/fix-package-activation/6ac1678d https://github.com/sannforvnc/vnc.git "$d/src" && sudo bash "$d/src/install.sh"'
 ```
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Skrip meminta API key gateway dan kata sandi admin pertama minimal 12 karakter; input tidak ditampilkan.
 
-<!-- /coderabbit-ai-generated:v1 --> Masukkan kunci hanya di terminal VPS, bukan di chat. Setelah itu skrip mengunduh kode, membuat `.env`, menginstal paket, PostgreSQL, emulator, Nginx, HTTPS dan service, mengatur UFW, dan menjalankan health check. Akun admin awal adalah `admin@zeetasi.my.id`. Pembayaran memerlukan QRIS dan pemantauan transaksi yang siap pada gateway. Callback tidak wajib.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d0325ef022467c1cffe7d8f653589993155b7a1fd46797e9a6e0bcd733ae704f -->
+
+<!-- /coderabbit-ai-generated:v1 --> Masukkan kunci hanya di terminal VPS, bukan di chat. Setelah itu skrip mengunduh kode, membuat `.env`, menginstal paket, PostgreSQL, emulator, Nginx, HTTPS dan service, mengatur UFW, dan menjalankan health check. Akun admin awal adalah `admin@zeetasi.cloud`. Pembayaran memerlukan QRIS dan pemantauan transaksi yang siap pada gateway. Callback tidak wajib.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Jika SSH menggunakan port selain 22, ganti `sudo bash` pada baris di atas dengan `sudo env SSH_PORT=PORT_SSH_ANDA bash` dan masukkan port yang benar. Skrip mengaktifkan UFW, jadi pastikan aturan SSH sesuai sebelum menjalankannya. Instalasi penuh pada Ubuntu 22.04 dan pembayaran merchant nyata masih perlu diuji pada VPS target.
 
@@ -115,15 +168,24 @@ Installer membuat `/opt/zetavnc/.env` jika belum ada serta mengisi API key yang 
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ea4ef37ba85b81a88ebf6519e1a9215e6b3a265358917f94574d4085c463c8c2 -->
+
 ```dotenv
 NODE_ENV=production
-ADMIN_HOST=admin.zeetasi.my.id
-ADMIN_EMAIL=admin@zeetasi.my.id
+ADMIN_HOST=admin.zeetasi.cloud
+PUBLIC_URL=https://zetavnc.zeetasi.cloud
+MAIL_DOMAIN=zeetasi.cloud
+VNC_PUBLIC_HOST=vnc.zeetasi.my.id
+ADMIN_EMAIL=admin@zeetasi.cloud
 MAX_INSTANCES=5
 PORT=3000
 BIND=127.0.0.1
 GATEWAY_API_KEY=ISI_API_KEY_GATEWAY
 ```
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Ganti `ISI_API_KEY_GATEWAY` dengan API key yang diperoleh dari pengelola gateway. `ADMIN_HOST` harus cocok dengan domain admin pada Nginx; `ADMIN_EMAIL` digunakan saat pembuatan admin pertama. Password admin dimasukkan saat installer meminta, bukan ditaruh di `.env`. `MAX_INSTANCES` membatasi jumlah instance, `PORT` dan `BIND` adalah alamat internal API. PostgreSQL lokal memakai socket dan akun Linux `zetavnc`; `DATABASE_URL` hanya diperlukan bila memakai konfigurasi database lain. Jangan mengirim isi `.env` kepada pihak lain. Pastikan pemilik `root:zetavnc` dan izin `0640`, lalu jalankan `sudo systemctl restart zetavnc`.
 
@@ -147,9 +209,15 @@ Untuk mengembalikan data, jalankan `deployment/scripts/restore.sh /lokasi/arsip.
 
 Jalankan di terminal SSH Ubuntu 22.04 jika ZetaVNC sudah terpasang di `/opt/zetavnc` dengan database PostgreSQL bawaan. Simpan kemajuan permainan dan hentikan sesi yang aktif sebelum update karena service akan dimulai ulang.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5eee3dcd81f260a0cf83ef196fda71269e014d974236054ad9e0dd9d7fddc240 -->
+
 ```bash
-bash -o pipefail -c 'curl -fsSL --retry 2 https://raw.githubusercontent.com/sannforvnc/vnc/HEAD/install.sh | sudo bash -s -- --update'
+bash -o pipefail -c 'curl -fsSL --retry 2 https://raw.githubusercontent.com/sannforvnc/vnc/coderabbit/fix-package-activation/6ac1678d/install.sh | sudo bash -s -- --update'
 ```
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Mode update mengambil kode dari branch ZetaVNC, menolak perubahan lokal pada file yang dilacak Git dan riwayat yang tidak bisa fast-forward, membuat backup PostgreSQL di `storage/backups`, menjalankan build dan migrasi, lalu memulai ulang service dan memeriksa kesehatan. Akun, invoice, paket, saldo dan konfigurasi `.env` dipertahankan. Untuk koneksi PostgreSQL khusus, buat backup dan jalankan migrasi secara manual. Jika update gagal, periksa pesan terminal dan `sudo journalctl -u zetavnc -n 100 --no-pager`.
 

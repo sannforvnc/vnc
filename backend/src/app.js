@@ -1,7 +1,10 @@
+import { authentication, googleEnabled } from "./auth.js";
+import { emailRoutes, webhook } from "./mail/routes.js";
+import { enqueue } from "./mail/queue.js";
 import { accountSales, accountCatalog } from "./account-sales.js";
 import { issueInvoice } from "./pay.js";
-import { factors, reset, requireFactor } from "./factors.js";
-import { protect, edge, guardedLogin } from "./edge.js";
+import { factors } from "./factors.js";
+import { protect, edge } from "./edge.js";
 import { catalog, waitlist } from "./catalog.js";
 import { safety } from "./vps/safety.js";
 import { pricing } from "./vps/pricing.js";
@@ -20,7 +23,7 @@ import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import cookies from "cookie-parser";
 import argon2 from "argon2";
-import { randomBytes, createHash } from "node:crypto";
+import { createHash } from "node:crypto";
 import multer from "multer";
 import { z } from "zod";
 import os from "node:os";
@@ -86,8 +89,7 @@ const files = multer({
   { name: "jad", maxCount: 1 },
 ]);
 const production = process.env.NODE_ENV === "production";
-export const isAdmin = (req) =>
-  req.headers.host === (process.env.ADMIN_HOST || "admin.zeetasi.my.id");
+export const isAdmin = (req) => req.headers.host === process.env.ADMIN_HOST;
 export function origin(req) {
   const o = req.headers.origin;
   check(
@@ -101,7 +103,7 @@ export async function identity(req) {
   const [account] = await query(
     admin
       ? "select a.id,a.email,a.role,r.permissions from admins a join roles r on r.name=a.role join tokens t on t.aid=a.id where token=$1 and expires>now()"
-      : "select u.id,u.email,u.name,u.theme from users u join tokens t on t.uid=u.id where token=$1 and expires>now() and not suspended",
+      : "select u.id,u.email,u.name,u.theme,u.email_verified_at,u.google_sub is not null google_linked,u.hash is not null has_password,(select deadline from email_settings) verification_deadline from users u join tokens t on t.uid=u.id where token=$1 and expires>now() and not suspended",
     [token],
   );
   check(account, "Silakan masuk kembali", 401);
@@ -110,16 +112,43 @@ export async function identity(req) {
 export const app = express();
 if (production) app.set("trust proxy", "loopback");
 app.use(
-  helmet({
-    contentSecurityPolicy: {
-      directives: {
-        "script-src": ["'self'", "https://challenges.cloudflare.com"],
-        "frame-src": ["https://challenges.cloudflare.com"],
-        "img-src": ["'self'", "data:", "https://zeetasi.qzz.io"],
-        "upgrade-insecure-requests": production ? [] : null,
+  (req, res, next) => {
+    const popup =
+      googleEnabled() &&
+      !isAdmin(req) &&
+      ["/login", "/register"].includes(req.path);
+    const frames = popup
+      ? ["https://accounts.google.com", "https://*.firebaseapp.com"]
+      : [];
+    return helmet({
+      crossOriginOpenerPolicy: {
+        policy: popup ? "same-origin-allow-popups" : "same-origin",
       },
-    },
-  }),
+      contentSecurityPolicy: {
+        directives: {
+          "script-src": [
+            "'self'",
+            "https://challenges.cloudflare.com",
+            ...(popup ? ["https://apis.google.com"] : []),
+          ],
+          "frame-src": ["https://challenges.cloudflare.com", ...frames],
+          "connect-src": [
+            "'self'",
+            ...(popup
+              ? [
+                  ...frames,
+                  "https://identitytoolkit.googleapis.com",
+                  "https://securetoken.googleapis.com",
+                  "https://www.googleapis.com",
+                ]
+              : []),
+          ],
+          "img-src": ["'self'", "data:", "https://zeetasi.qzz.io"],
+          "upgrade-insecure-requests": production ? [] : null,
+        },
+      },
+    })(req, res, next);
+  },
   (req, res, next) => {
     res.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     next();
@@ -143,79 +172,23 @@ api.get("/worker-release", async (_req, res) => {
   );
   res.type("text/plain").send(version.trim());
 });
+api.post("/smtp2go/webhook", express.json({ limit: "64kb" }), webhook);
 api.post("/callback", express.raw({ type: "application/json" }), callback);
 api.use(express.json({ limit: "48kb" }), (req, res, next) => {
   res.set("Cache-Control", "no-store");
   if (req.method !== "GET") origin(req);
+
   next();
 });
+api.get("/announcement", async (req, res) =>
+  res.json((await query("select announcement from email_settings"))[0]),
+);
 catalog(api);
 accountCatalog(api);
 protect(api);
-reset(api, isAdmin);
+authentication(api, isAdmin);
 api.get("/packages", async (req, res) =>
   res.json(await query("select * from packages where active order by price")),
-);
-api.post(
-  ["/register", "/login"],
-  rateLimit({ limit: 12, windowMs: 60000 }),
-  async (req, res) => {
-    const { email, password } = auth.parse(req.body),
-      admin = isAdmin(req);
-    let account;
-    if (req.path === "/register") {
-      check(!admin);
-      [account] = await query(
-        "insert into users(name,email,hash) values($1,$2,$3) returning id",
-        [text.parse(req.body.name), email, await argon2.hash(password)],
-      );
-    } else {
-      await guardedLogin(hash(`${admin}:${email}`), async () => {
-        [account] = await query(
-          admin
-            ? "select * from admins where email=$1"
-            : "select * from users where email=$1 and not suspended",
-          [email],
-        );
-        check(
-          account && (await argon2.verify(account.hash, password)),
-          "Email atau kata sandi salah",
-          401,
-        );
-        await requireFactor(admin, account.id, req.body.otp);
-      });
-    }
-    await query("delete from tokens where token=$1", [
-      hash(req.cookies?.[admin ? "admin" : "customer"]),
-    ]);
-    if (!admin && req.path === "/login")
-      await query(
-        "insert into notifications(uid,message) values($1,'Login baru ke akun Anda. Jika bukan Anda, keluar dari semua perangkat.')",
-        [account.id],
-      );
-    const token = randomBytes(32).toString("hex");
-    await query(
-      "insert into tokens(token,uid,aid,device) values($1,$2,$3,$4)",
-      [
-        hash(token),
-        admin ? null : account.id,
-        admin ? account.id : null,
-        req.get("user-agent")?.slice(0, 240),
-      ],
-    );
-    if (admin)
-      await query("insert into audit_logs(aid,action) values($1,'Login')", [
-        account.id,
-      ]);
-    res
-      .cookie(admin ? "admin" : "customer", token, {
-        httpOnly: true,
-        sameSite: "strict",
-        secure: production,
-        maxAge: 43200000,
-      })
-      .json({ ok: true });
-  },
 );
 api.use(async (req, res, next) => {
   Object.assign(req, await identity(req));
@@ -301,6 +274,28 @@ const withDiagnosis = (row) => ({
   diagnosis: sessionDiagnosis(row.id),
 });
 const runsSql = `select i.*,(select name from emulator_regions where id=i.region_id) region_name,(select json_build_object('cpu',cpu,'ram',ram,'sampled',sampled) from resource_usage where instance=i.id order by sampled desc limit 1) usage,(select created from saves where instance=i.id) as backup,g.name,g.id game from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game`;
+customer.post(
+  [
+    "/purchase",
+    "/wallet/topup",
+    "/wallet/buy",
+    "/start",
+    "/start/template",
+    "/voucher",
+    "/account-order",
+    "/vps/renew",
+    "/session",
+  ],
+  (req, res, next) => {
+    if (req.path != "/session" || req.body.action === "restart")
+      check(
+        req.account.email_verified_at ||
+          req.account.verification_deadline > Date.now(),
+        "Verifikasi email dahulu",
+      );
+    next();
+  },
+);
 const cloudAction = vps(customer);
 accountSales(api, customer, admin, issueInvoice);
 customer.post("/waitlist", waitlist);
@@ -392,15 +387,23 @@ customer.post("/profile", async ({ uid, body, token }, res) => {
       theme,
     ]);
     if (body.password) {
-      const [user] = await q("select hash from users where id=$1 for update", [
-        uid,
-      ]);
-      check(await argon2.verify(user.hash, password.parse(body.old)));
+      const [user] = await q(
+        "select id,email,hash from users where id=$1 for update",
+        [uid],
+      );
+      check(
+        user.hash && (await argon2.verify(user.hash, password.parse(body.old))),
+      );
       await q("update users set hash=$2 where id=$1", [
         uid,
         await argon2.hash(password.parse(body.password)),
       ]);
       await q("delete from tokens where uid=$1 and token<>$2", [uid, token]);
+      await q(
+        "update email_codes set used_at=now() where uid=$1 and used_at is null",
+        [uid],
+      );
+      await enqueue(q, user, "changed");
     }
   });
   res.json({ ok: true });
@@ -588,6 +591,7 @@ admin.use((req, res, next) => {
     });
   next();
 });
+emailRoutes(customer, admin);
 accounts(admin);
 edge(admin);
 pricing(admin);

@@ -1,3 +1,5 @@
+import { googleEnabled } from "./auth.js";
+import { startMail } from "./mail/queue.js";
 import { sample } from "./catalog.js";
 import { startVps } from "./vps/worker.js";
 import cookies from "cookie-parser";
@@ -7,6 +9,10 @@ import { query } from "./db.js";
 import { startPaymentPolling } from "./payment-poller.js";
 import { upgradeWorkers } from "./regions.js";
 import { networkReady } from "./egress.js";
+if (!process.env.ADMIN_HOST?.trim())
+  throw Error("ADMIN_HOST wajib diisi di .env");
+if (!googleEnabled())
+  console.warn("Firebase belum lengkap: login Google tidak tersedia");
 await networkReady();
 await sweep();
 setInterval(
@@ -26,6 +32,7 @@ upgrade(server, async (req) => {
 setInterval(() => sweep().catch(console.error), 10000);
 startPaymentPolling();
 startVps();
+startMail();
 setInterval(
   () => sample().catch((e) => console.error("Sampel region", e.code)),
   60000,
@@ -38,7 +45,7 @@ setInterval(async () => {
     await query(
       "delete from factors where not enabled and created<now()-interval '10 minutes'",
     );
-    await query("delete from reset_codes where expires<now()");
+
     await query("delete from tokens where expires<now()");
     await query("delete from session_vnc_ips where expires<=now()");
     await query(

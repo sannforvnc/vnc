@@ -1,0 +1,27 @@
+<!-- coderabbit-ai-generated:v1 -->
+
+# Pindah domain tanpa mengubah alamat Viewer
+
+Tujuan: https://zetavnc.zeetasi.cloud dan https://admin.zeetasi.cloud. **Perpanjang zeetasi.my.id walaupun pemberitahuan sudah berakhir**. RealVNC tetap memakai vnc.zeetasi.my.id (DNS-only); pertahankan record, IP, port dan aturan aksesnya. Skrip tidak mengubah DNS atau konfigurasi Viewer.
+
+## Sebelum mulai
+
+1. Di DNS, buat A/AAAA untuk kedua host baru. Jangan pasang AAAA jika VPS tidak melayani IPv6. Pertahankan kedua host lama, sertifikat dan pembaruannya. Untuk proxy, aktifkan Full (strict), WebSocket dan lewati cache API di Cloudflare. Lihat [Cloudflare](CLOUDFLARE.md).
+2. Atur [Firebase](FIREBASE.md), kedua hostname Turnstile dan [SMTP2GO](SMTP2GO.md) sebelum menerima pendaftaran. Pakai email kontak Certbot yang aktif. Periksa kapasitas disk untuk dump, dependensi dan build.
+3. Jalankan di instalasi Git /opt/zetavnc, Node 24, Ubuntu, PostgreSQL socket standar, nginx dengan vhost sites-available/zetavnc aktif dan sertifikat lama dalam blok server, backend port 3000. Gunakan checkout rilis baru atau skrip dari SHA rilis dengan --release SHA. Uji dulu:
+
+```bash
+cd /opt/zetavnc
+args=(--old-web zetavnc.zeetasi.my.id --old-admin admin.zeetasi.my.id --new-web zetavnc.zeetasi.cloud --new-admin admin.zeetasi.cloud --keep-vnc vnc.zeetasi.my.id --certbot-email admin@zeetasi.cloud --notice-days 30)
+sudo bash deployment/scripts/change-domain.sh "${args[@]}" --dry-run
+sudo bash deployment/scripts/change-domain.sh "${args[@]}" --yes
+```
+
+Tambahkan --proxied pada kedua perintah jika kedua host baru diproksikan Cloudflare. IP dicek terhadap daftar resmi; untuk DNS langsung IP harus berada pada antarmuka lokal (NAT memerlukan validasi manual). Proxy tepercaya mengatur alamat klien; aktifkan juga sinkronisasi rentang pada menu Cloudflare. Untuk Origin CA gunakan --origin-cert /path/fullchain.pem --origin-key /path/private.pem --origin-ca /path/origin-ca.pem dengan path absolut, hanya di belakang proxy. Tanpa opsi itu Certbot meminta sertifikat untuk dua nama baru saja. --yes melewati konfirmasi, bukan validasi atau pengaman sesi.
+
+## Saat dan sesudah migrasi
+
+- Jika ada sesi aktif atau sedang dibuat, tunggu dan ulangi. Pembuatan sesi baru ditahan selama update. Build terpisah, kemudian restart backend dan reload nginx. Health check lokal memeriksa HTTP, TLS, login, /api/health dan handshake /vnc/health (101). Coba pula sesi noVNC nyata setelah migrasi.
+- Semua pengguna perlu masuk ulang karena cookie terikat host. Konfigurasi sesi dan gamepad di database tetap ada; pengaturan lokal browser tidak berpindah otomatis. Admin menggunakan email akun yang sudah ada.
+- Web lama menampilkan pemberitahuan tanpa sumber eksternal dan menghitung mundur 10 detik. Setelah batas pertama (default 30 hari, 0 untuk langsung), nginx merespons 301 dengan path dan query. Menjalankan ulang tidak menggeser batas. Admin lama 302; API lama 410 JSON. Ubah ZETA_CONTROL_URL di /etc/zetavnc-worker.env pada setiap worker, lalu restart worker saat tidak ada sesi. Polling pembayaran tetap ke gateway; ubah callback opsional dan webhook email.
+- Backup domain berada di /var/backups/zetavnc/domain-TIMESTAMP, dump PostgreSQL di storage/backups. Jika aktivasi gagal, skrip memulihkan konfigurasi, aset, dependensi dan kunci terenkripsi. Untuk rollback manual: `sudo bash /opt/zetavnc/deployment/scripts/change-domain.sh --rollback 20261217T120000Z --yes` (ganti timestamp). Lakukan sebelum rilis lain. Jika revisi berubah, Git kembali ke revisi sebelumnya dalam mode detached; gunakan lagi skrip rilis dengan --release. Migrasi skema aditif dan sertifikat baru dipertahankan. Jangan pulihkan seluruh dump di atas transaksi baru. Cek nginx -t, systemctl status zetavnc dan login ulang.
