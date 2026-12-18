@@ -1,8 +1,15 @@
+import { existsSync } from "node:fs";
+import { canStart, available } from "./capacity.js";
+import { sampleWorker } from "./regions.js";
+import { WebSocketServer, createWebSocketStream } from "ws";
+import { relayPath } from "./relay.js";
+import { bridge, displayDir, dial } from "./display.js";
+import { showRelay, policy, ticket } from "./regions.js";
 import { createHash } from "node:crypto";
 import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { randomBytes, randomUUID } from "node:crypto";
-import { freemem } from "node:os";
+
 import { createServer } from "node:net";
 import { query, check, tx } from "./db.js";
 import { networkReady, diagnosis, observeOutput } from "./egress.js";
@@ -75,6 +82,50 @@ async function dockerAt(region, ...args) {
     });
   });
 }
+function forward(id, socket) {
+  const item = live.get(id);
+  if (!item || item.closed || item.clients.size >= 4) return socket.destroy();
+  if (
+    item.region
+      ? !regionHealth(item.region)?.display
+      : !existsSync(item.display.path + "/sock")
+  )
+    return socket.pipe(pipe(id, socket, 5900));
+  item.clients.add(socket);
+  socket.once("close", () => item.clients.delete(socket));
+  if (item.region) return showRelay(item.region, id, socket);
+  const remote = dial(item.display.path);
+  if (socket.observeRfb) remote.on("data", socket.observeRfb);
+  bridge(socket, remote);
+}
+async function syncDisplay(id, item) {
+  if (!regionHealth(item.region)?.display || item.closed) return;
+  const list = await query(
+    "select token from tokens where token=any($1::text[]) and expires>now()",
+    [[...item.grants.keys()]],
+  );
+  const active = new Set(list.map((x) => x.token));
+  const data = {
+    user: item.subject,
+    grants: [...item.grants].filter(([k]) => active.has(k)).map(([, v]) => v),
+  };
+  if (item.remotePublic) {
+    const [u] = await query(
+      "select vnc_ip_lock from users where id=$1 and not suspended",
+      [item.uid],
+    );
+    if (u) {
+      data.public = true;
+      data.host = item.remotePublic;
+      data.unlocked = !u.vnc_ip_lock;
+      data.ips = await query(
+        "select p.ip::text ip,extract(epoch from least(j.expires,p.expires))*1000 as until from user_vnc_ips p join session_vnc_ips j on j.ip_id=p.id where p.uid=$1 and j.instance=$2",
+        [item.uid, id],
+      );
+    }
+  }
+  if (!item.closed) item.remotePort = policy(item.region, id, data);
+}
 function pipe(id, socket, port) {
   const p = spawnDocker(live.get(id)?.region, [
     "exec",
@@ -102,6 +153,7 @@ async function removeContainer(id, region) {
   const item = live.get(id);
   if (item) {
     item.closed = true;
+    policy(region, id, null);
     clearTimeout(item.timer);
     item.vpnGeneration++;
     item.agent?.close();
@@ -114,6 +166,7 @@ async function removeContainer(id, region) {
   } catch (e) {
     if (!e.stderr?.includes("No such container")) throw e;
   }
+  item?.display?.close();
   live.delete(id);
 }
 export async function stop(id, state = "Stopped") {
@@ -231,20 +284,22 @@ export async function reserveSession(
     if (!creator || !uid) await checkSlots(q, uid, id, config);
     const target = existing ? existing.region_id : region;
     let capacity = Number(process.env.MAX_INSTANCES || 5);
-    let memory = freemem();
+    let health = { free: available() };
     if (target) {
       const [node] = await q(
-        "select max_instances from emulator_regions where id=$1",
+        "select max_instances from emulator_regions where id=$1 and not draining",
         [target],
       );
-      const health = regionHealth(target);
+      health = regionHealth(target);
       check(node && health, "Region tidak tersedia. Pilih region lain.", 503);
       capacity = node.max_instances;
-      memory = health.free;
     }
     check(
-      memory > 700 * 1024 ** 2 &&
-        runs.filter((r) => r.region_id === target).length < capacity,
+      canStart(
+        health,
+        runs.filter((r) => r.region_id === target).length,
+        capacity,
+      ),
       "Kapasitas server tidak cukup",
       503,
     );
@@ -303,6 +358,8 @@ export async function launch(uid, game, profile, previous, options) {
   const item = {
     uid,
     region: row.region_id,
+    grants: new Map(),
+    subject: row.admin_owner ? "admin:" + row.admin_owner : "user:" + uid,
     vpnGeneration: 0,
     afk: afkSchema.parse(row.afk),
     adminOwner: row.admin_owner,
@@ -338,11 +395,13 @@ export async function launch(uid, game, profile, previous, options) {
       console.warn(
         "Region tidak mengaktifkan jaringan game; fallback --network none.",
       );
+    if (!row.region_id) item.display = displayDir();
     const proc = spawnDocker(row.region_id, [
       "run",
       "-i",
       "--name",
       name(id),
+      ...(item.display?.mount || []),
       ...(item.onlineAllowed ? gameLimits : offlineLimits),
       "-v",
       name(id) + ":/save",
@@ -387,7 +446,7 @@ export async function launch(uid, game, profile, previous, options) {
     check(live.get(id) === item);
     item.server = createServer((socket) => {
       try {
-        socket.pipe(pipe(id, socket, 5900));
+        forward(id, socket);
       } catch {
         socket.destroy();
       }
@@ -401,7 +460,9 @@ export async function launch(uid, game, profile, previous, options) {
     );
     try {
       const config = uid ? externalConfig() : null;
-      if (config) {
+      if (config?.mode === "public" && regionHealth(item.region)?.publicVnc) {
+        item.remotePublic = regionHealth(item.region).publicHost || config.host;
+      } else if (config) {
         const isPublic = config.mode === "public";
         const externalServer = await (
           isPublic ? listenPublicVnc : listenExternalVnc
@@ -431,7 +492,7 @@ export async function launch(uid, game, profile, previous, options) {
               item.vpnGeneration !== authorization.generation
             )
               return socket.destroy();
-            socket.pipe(pipe(id, socket, 5900));
+            forward(id, socket);
           },
         );
         if (live.get(id) !== item || item.closed) externalServer.close();
@@ -443,6 +504,7 @@ export async function launch(uid, game, profile, previous, options) {
     } catch (error) {
       console.error("VNC eksternal tidak tersedia:", error.message);
     }
+    await syncDisplay(id, item);
     supervise(item, id, item.agent.send);
     return { id };
   } catch {
@@ -460,9 +522,9 @@ export async function launch(uid, game, profile, previous, options) {
     );
   }
 }
-export async function access(owner, id, admin = false, address) {
+export async function access(owner, id, admin = false, address, token) {
   const [r] = await query(
-    `select i.*,u.email,host(u.vpn_ip) as vpn_ip
+    `select i.*,(select gateway_host from emulator_regions where id=i.region_id) gateway_host,u.email,host(u.vpn_ip) as vpn_ip
      from emulator_instances i left join users u on u.id=i.uid
      where i.id=$1 and i.state='Online' and i.ended is null and (${
        admin
@@ -473,17 +535,35 @@ export async function access(owner, id, admin = false, address) {
   );
   const item = live.get(id);
   check(r && item?.server?.listening && !item.closed);
+  let direct;
+  if (token && r.gateway_host && !admin && regionHealth(item.region)?.direct) {
+    if (!item.grants.has(token)) {
+      if (item.grants.size >= 32)
+        item.grants.delete(item.grants.keys().next().value);
+      item.grants.set(token, randomUUID());
+    }
+    await syncDisplay(id, item);
+    direct = ticket(
+      item.region,
+      id,
+      item.subject,
+      item.grants.get(token),
+      r.gateway_host,
+    );
+  } else if (item.remotePublic) await syncDisplay(id, item);
   const pub =
-    item.externalConfig?.mode === "public" && item.externalServer?.listening;
+    item.remotePort ||
+    (item.externalConfig?.mode === "public" && item.externalServer?.listening);
   return {
+    direct,
     password: item.key,
     port: item.server.address().port,
     vpnReady: !pub && !!item.externalServer?.listening,
     external: pub
       ? {
           mode: "public",
-          host: item.externalConfig.host,
-          port: item.externalServer.address().port,
+          host: item.remotePublic || item.externalConfig.host,
+          port: item.remotePort || item.externalServer.address().port,
           ...(address ? await ipStatus(owner, id, address) : {}),
         }
       : validVpnPeer(item.externalConfig, r.vpn_ip) &&
@@ -498,8 +578,9 @@ export async function access(owner, id, admin = false, address) {
   };
 }
 export function upgrade(server, authorize) {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 262144 });
   server.on("upgrade", async (req, socket, head) => {
-    if (req.url === workerPath) return;
+    if (req.url === workerPath || req.url === relayPath) return;
     if (
       req.url === "/vnc/health" &&
       req.headers.upgrade?.toLowerCase() === "websocket"
@@ -529,7 +610,17 @@ export function upgrade(server, authorize) {
         live.get(id)?.clients.size < 4 &&
           req.headers.upgrade?.toLowerCase() === "websocket",
       );
-      const input = pipe(id, socket, 6080);
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        ws.on("error", () => ws.terminate());
+        const view = createWebSocketStream(ws);
+        view.authToken = token;
+        view.on("error", () => ws.terminate());
+        try {
+          forward(id, view);
+        } catch {
+          ws.terminate();
+        }
+      });
       query(
         "insert into vnc_connections(instance) select id from emulator_instances where id=$1 for key share returning id",
         [id],
@@ -544,11 +635,6 @@ export function upgrade(server, authorize) {
           else socket.once("close", mark);
         })
         .catch(console.error);
-      input.write(
-        `GET / HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${req.headers["sec-websocket-key"]}\r\nSec-WebSocket-Protocol: binary\r\n\r\n`,
-      );
-      input.write(head);
-      socket.pipe(input);
     } catch {
       socket.destroy();
     }
@@ -568,6 +654,7 @@ export async function monitor() {
       "{{.Name}} {{.CPUPerc}} {{.MemUsage}}",
       ...instances.map((r) => name(r.id)),
     ).catch((error) => error.stdout || "");
+    if (region) sampleWorker(region, rows);
     for (const row of rows.split("\n")) {
       const [n, cpu, ram, unit] = row.split(" ");
       if (!instances.some((r) => name(r.id) === n)) continue;
@@ -727,6 +814,7 @@ async function enforce() {
       }
       continue;
     }
+    await syncDisplay(id, item);
     for (const socket of item.clients) {
       if (
         socket.publicPeer &&
@@ -764,16 +852,18 @@ async function enforce() {
   }
 }
 export function disconnectExternal(uid) {
-  for (const item of live.values()) {
+  for (const [id, item] of live) {
     if (item.uid !== uid) continue;
     item.vpnGeneration++;
+    syncDisplay(id, item).catch(() => {});
     for (const socket of item.clients)
       if (socket.vpnPeer || socket.publicPeer) socket.destroy();
   }
 }
 export function revokePeer(uid, peer) {
-  for (const item of live.values())
+  for (const [id, item] of live)
     if (item.uid === uid) {
+      syncDisplay(id, item).catch(() => {});
       item.vpnGeneration++;
       for (const s of item.clients)
         if (s.publicPeer === peer || s.publicPeer + "/32" === peer) s.destroy();

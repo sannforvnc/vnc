@@ -6,7 +6,7 @@ import { KeyboardInput, sendChar, TextEntry } from "./TextEntry";
 import { touch } from "./touch";
 import { inputState } from "./controls";
 import React, { useEffect, useState, useRef } from "react";
-import RFB from "@novnc/novnc";
+import { watch, mobile } from "./viewer";
 import {
   Maximize,
   Camera,
@@ -115,7 +115,7 @@ export default function Player({
       () => localStorage.getItem(prefix + "hand") || "center",
     ),
     [vibrate, buzz] = useState(false),
-    [quality, qualitySet] = useState(1),
+    [quality, qualitySet] = useState(() => (mobile() ? 0 : 1)),
     [ping, latency] = useState(),
     [fps, rate] = useState(0);
   const sheet = useRef(),
@@ -184,6 +184,7 @@ export default function Player({
   function tune(r) {
     if (!r) return;
     r.scaleViewport = view.current.fit;
+    r.clipViewport = !view.current.fit;
     r.qualityLevel = [3, 6, 9][view.current.quality];
     r.compressionLevel = [9, 5, 2][view.current.quality];
   }
@@ -248,68 +249,29 @@ export default function Player({
   }
   useEffect(() => {
     localStorage.setItem("lastSession:" + p.accountKey, p.id);
-    let disposed = false,
-      retry,
-      attempt = 0,
-      frames = 0;
-    function later() {
-      if (disposed || changing.current) return;
-      inputs.clear();
-      visible(true);
-      statusSet("Terputus · mencoba lagi…");
-      display(true);
-      retry = setTimeout(
-        () => connect(),
-        Math.min(15000, 500 * 2 ** attempt++),
-      );
-    }
-    async function connect(password) {
-      try {
-        password ??= (await api("access", { id: p.id })).password;
-        if (disposed || changing.current) return;
-        const r = (rfb.current = new RFB(
-          screen.current,
-          `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/vnc/${p.id}`,
-          { wsProtocols: ["binary"], credentials: { password } },
-        ));
-        tune(r);
-        // Count completed noVNC display updates, without copying the framebuffer.
-        const d = r._display;
-        if (d?.flip) {
-          const flip = d.flip.bind(d);
-          d.flip = (...args) => {
-            frames++;
-            return flip(...args);
-          };
-        }
-        r.addEventListener("connect", () => {
-          attempt = 0;
-          statusSet("Online");
-        });
-        r.addEventListener("disconnect", () => {
-          if (rfb.current === r) {
-            rfb.current = null;
-            later();
-          }
-        });
-      } catch {
-        later();
-      }
-    }
-    connect(p.password);
-    const meter = setInterval(() => {
-      rate(frames);
-      frames = 0;
-    }, 1000);
+    const stop = watch({
+      id: p.id,
+      initial: p,
+      api,
+      screen,
+      rfb,
+      tune,
+      status: statusSet,
+      rate,
+      changing,
+      clear() {
+        inputs.clear();
+        visible(true);
+        display(true);
+      },
+    });
     window.addEventListener("blur", inputs.clear);
-    document.addEventListener("visibilitychange", inputs.clear);
+
     return () => {
-      disposed = true;
-      clearTimeout(retry);
-      clearInterval(meter);
+      stop();
       inputs.clear();
       window.removeEventListener("blur", inputs.clear);
-      document.removeEventListener("visibilitychange", inputs.clear);
+
       flush();
       rfb.current?.disconnect();
       rfb.current = null;

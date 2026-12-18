@@ -12,7 +12,17 @@
 
 <!-- coderabbit-ai-generated-section:v1:554324c15a9ee0a3cde26bdbbca5ba1625309a2458ef8a10d30ca0785e318de9 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c4f7c354002123369e1327552ff47613931b2f0213a4752bde0a9d78398bbcc4 -->
+
 # Instalasi ZetaVNC
+
+## Pembaruan gerbang region
+
+Perbarui portal dahulu, lalu worker saat kosong. Gunakan update-task-release.sh dengan SHA rilis yang diterbitkan. Skrip mengunci pembuatan sesi selama pemeriksaan dan batal bila sesi masih aktif. Pastikan migrasi 026 sudah masuk, image zetavnc dibangun ulang dan worker memakai rilis yang sama. Node 24, Linux dengan /proc dan /dev/shm yang dapat ditulis diperlukan. Cek [Region](REGIONS.md) sebelum menambahkan DNS dan [pengukuran](BENCHMARK.md) sebelum menaikkan kapasitas.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 **Migrasi instalasi lama:** gunakan [pindah domain](DOMAIN.md) saat tidak ada sesi aktif. Jangan pakai update biasa untuk migrasi. Siapkan [SMTP2GO](SMTP2GO.md) dan [Google](FIREBASE.md) terlebih dahulu. Installer meminta kunci gateway, sandi awal dan kunci SMTP2GO secara tersembunyi. Untuk kunci SMTP2GO saja tersedia --smtp2go-key-file atau variabel SMTP2GO_API_KEY. Gunakan --force hanya untuk menimpa nilai Firebase. ADMIN_HOST wajib; login admin lama tidak diganti oleh perubahan DNS.
 

@@ -1,3 +1,6 @@
+import { suggestion, measured } from "./capacity.js";
+import { upgradeRelay, relay } from "./relay.js";
+import { issue } from "./display.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { PassThrough, Writable } from "node:stream";
@@ -39,7 +42,8 @@ export async function renewInvite(id) {
 }
 
 export async function listRegions(admin = false) {
-  const rows = await query(`select id,name,max_instances, detected_location,
+  const rows =
+    await query(`select id,name,max_instances,(select count(*)::int from emulator_instances i where i.region_id=emulator_regions.id and i.ended is null) used, draining,gateway_host,provider_note,provision is not null as managed, detected_location,
     host(detected_ip) as detected_ip, worker_hash is not null as enrolled from emulator_regions order by name`);
   if (admin)
     return rows.map((r) => {
@@ -47,12 +51,19 @@ export async function listRegions(admin = false) {
       return {
         ...r,
         online: !!h,
+        suggested: suggestion(h, r.used),
+        history: peers.get(r.id)?.history,
+        free: h?.free,
+        cpu: h?.cpu,
+        load: h?.load,
+        ram: h?.ram,
+        direct: !!h?.direct,
         lag: h?.lag ?? null,
         network: h?.network ?? null,
       };
     });
   return rows
-    .filter((r) => regionHealth(r.id))
+    .filter((r) => !r.draining && regionHealth(r.id))
     .map(({ id, name, detected_location }) => ({
       id,
       name,
@@ -71,6 +82,7 @@ export function regionHealth(id) {
 }
 
 export function upgradeWorkers(server) {
+  upgradeRelay(server);
   const wss = new WebSocketServer({
     noServer: true,
     maxPayload,
@@ -137,16 +149,25 @@ export function upgradeWorkers(server) {
         isIP(forward)
           ? forward
           : remote;
-      wss.handleUpgrade(req, socket, head, (ws) => attach(id, ws, ip));
+      wss.handleUpgrade(req, socket, head, (ws) => attach(id, ws, ip, key));
     } catch {
       socket.destroy();
     }
   });
 }
 
-function attach(id, socket, ip) {
+function attach(id, socket, ip, key) {
   const processes = new Map();
-  const peer = { socket, processes, next: 0, lastStatus: 0 };
+  const peer = {
+    socket,
+    key,
+    history: [],
+    viewers: 0,
+    ports: new Map(),
+    processes,
+    next: 0,
+    lastStatus: 0,
+  };
   peers.set(id, peer);
   socket.alive = true;
   socket.on("pong", () => {
@@ -186,6 +207,11 @@ function attach(id, socket, ip) {
       peer.lastStatus = Date.now();
       peer.health = {
         ...msg[4],
+        ...peer.samples,
+        display: msg[7] === 1,
+        direct: msg[8] === true,
+        publicVnc: msg[9] === true || typeof msg[9] === "string",
+        publicHost: typeof msg[9] === "string" ? msg[9] : null,
         lag: peer.lag,
         free: ref,
         restricted: msg[3] === true,
@@ -198,6 +224,19 @@ function attach(id, socket, ip) {
                 : "off"
             : null,
       };
+      const h = peer.health;
+      if (
+        !peer.history.length ||
+        Date.now() - peer.history.at(-1).time >= 9000
+      ) {
+        peer.history.push({
+          time: Date.now(),
+          load: +h.load || 0,
+          ram: Math.max(0, Math.round((h.ram - h.free) / 1048576)),
+          traffic: Math.max(0, Math.round(h.traffic / 1024) || 0),
+        });
+        if (peer.history.length > 60) peer.history.shift();
+      }
       if (location !== recordedLocation) {
         recordedLocation = location;
         await query(
@@ -205,6 +244,16 @@ function attach(id, socket, ip) {
           [id, isIP(ip) ? ip : null, location],
         ).catch(() => {});
       }
+      return;
+    }
+    if (
+      type === "port" &&
+      uuid.test(ref) &&
+      Number.isInteger(data) &&
+      data >= 1024 &&
+      data < 65536
+    ) {
+      peer.ports.set(ref, data);
       return;
     }
     const p = processes.get(ref);
@@ -260,4 +309,28 @@ export function remoteSpawn(region, args) {
   peer.processes.set(id, p);
   send(socket, ["open", id, args]);
   return p;
+}
+
+export function showRelay(region, id, client) {
+  relay(peers.get(region), id, client);
+}
+export function policy(region, id, data) {
+  const peer = peers.get(region);
+  if (!peer?.health?.display) return;
+  if (!data) peer.ports.delete(id);
+  send(peer.socket, ["policy", id, data]);
+  return peer.ports.get(id);
+}
+export function ticket(region, id, user, grant, host) {
+  const peer = peers.get(region);
+  if (host && peer?.health?.direct)
+    return {
+      url: "wss://" + host + "/vnc",
+      ticket: issue(peer.key, region, id, user, grant),
+    };
+}
+
+export function sampleWorker(id, stats) {
+  const peer = peers.get(id);
+  if (peer) peer.samples = measured(stats);
 }

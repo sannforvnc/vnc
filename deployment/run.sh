@@ -1,11 +1,12 @@
 set -eu
-Xvfb :55 -screen 0 "${1}x$(( $2 + 25 ))x24" -nolisten tcp &
+umask 077
 read -r key
-printf "%s\n" "$key" >/tmp/key
+printf "%s\n" "$key" | tigervncpasswd -f > /tmp/vncpass
 cat >/tmp/game.jar
+unix=()
+if [[ -d /rfb ]]; then unix=(-rfbunixpath /rfb/sock -rfbunixmode 0666); fi
+Xtigervnc :55 -geometry "${1}x$(( $2 + 25 ))" -depth 16 -localhost -SecurityTypes VncAuth -PasswordFile /tmp/vncpass -AlwaysShared -rfbport 5900 -nolisten tcp -FrameRate 60 "${unix[@]}" &
 sleep .5
-x11vnc -display :55 -localhost -rfbport 5900 -passwdfile /tmp/key -forever -shared -add_keysyms -clear_keys -noscr -noxdamage -threads -defer 5 -wait 3 -nonap -sb 0 -quiet &
-websockify --heartbeat=25 127.0.0.1:6080 127.0.0.1:5900 &
 # Keep X, VNC and the RMS volume alive during a supervised JVM restart.
 window=$SECONDS
 count=0

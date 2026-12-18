@@ -1,3 +1,4 @@
+import { RegionSSH, Settings } from "./RegionSSH";
 import React, { useState } from "react";
 
 const workerScripts =
@@ -25,6 +26,8 @@ export default function RegionSetup({ regions = [], request, reload }) {
   return (
     <article>
       <h3>Region VPS</h3>
+      <RegionSSH request={request} reload={reload} />
+      <h4>Pairing manual</h4>
       <p>
         Tambahkan worker untuk membagi beban sesi. Lokasi dan IP terlihat
         setelah worker terhubung.
@@ -76,6 +79,7 @@ export default function RegionSetup({ regions = [], request, reload }) {
         <li>Server utama · Lokal</li>
         {regions.map((r) => (
           <li key={r.id}>
+            <Settings region={r} request={request} reload={reload} />
             {r.name} ·{" "}
             {r.online
               ? "Online"
@@ -109,7 +113,7 @@ export default function RegionSetup({ regions = [], request, reload }) {
                 <pre>{update}</pre>
               </details>
             )}
-            {!r.enrolled && (
+            {!r.enrolled && !r.managed && (
               <button
                 disabled={busy}
                 onClick={() => create("regions/invite", { id: r.id })}

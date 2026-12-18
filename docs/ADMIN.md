@@ -8,7 +8,19 @@
 
 <!-- coderabbit-ai-generated-section:v1:f1660b5b254a9401777e3ca0d06ced06c0caf31c8d44e325dd9682e1f98c9fc5 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:138394e74060e46ca5935a2ccb145acbab9c49bb3fb7d7fcf2a76cf7cc5fea36 -->
+
 # Administrasi ZetaVNC
+
+## Worker dari SSH
+
+Superadmin dengan 2FA aktif membuka Server → Region VPS → Tambah region lewat SSH. Gunakan VPS kosong, kunci enkripsi VPS terpasang, ADMIN_HOST dan PUBLIC_URL yang benar. Cocokkan sidik jari SHA256 melalui konsol penyedia (ssh-keygen -lf pada berkas host public key yang sesuai) sebelum mengisi password atau kunci privat tanpa passphrase. Periksa langkah instalasi di panel. Autentikasi baru diperlukan untuk tindakan berikutnya. Jika gagal sebelum kunci terpasang, ulangi penambahan; sesudahnya gunakan Coba lagi. Lihat [panduan](REGIONS.md).
+
+Drain menutup penerimaan sesi, termasuk permintaan restart. Tunggu sesi berakhir sebelum merawat agen. Hapus agen hanya ketika tidak ada referensi sesi tersimpan. Log dibatasi pada kategori status; grafik memakai maksimal 60 sampel sejak worker tersambung. Muat ulang panel untuk memperbarui data.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Stok akun cloud
 

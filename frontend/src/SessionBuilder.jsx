@@ -39,13 +39,26 @@ export default function SessionBuilder({ data, request, reload }) {
     event.preventDefault();
     if (pending || !available) return;
     const fields = new FormData(event.currentTarget);
-    const region = fields.get("region") || null;
+    let region = fields.get("region") || null;
     let saved = false;
     try {
       setMessage(null);
       setPending(
         mode === "upload" ? "Memeriksa file…" : "Menyalakan emulator…",
       );
+      if (region === "auto") {
+        const online = mode === "template" && selected?.needs_network;
+        const best = (await request("placement")).regions.find(
+          (r) => r.score >= 0 && (!online || r.gameNetwork),
+        );
+        if (!best && online)
+          throw Error(
+            "Belum ada slot dengan jaringan game aktif. Hubungi admin untuk memeriksa jaringan region.",
+          );
+        if (!best)
+          throw Error("Semua region sedang penuh atau dalam perawatan.");
+        region = best.id || null;
+      }
       if (mode === "template") {
         if (!selected) return;
         await request("start/template", {
@@ -147,7 +160,7 @@ export default function SessionBuilder({ data, request, reload }) {
           </div>
           <form onSubmit={submit}>
             <fieldset disabled={!!pending} className="session-fields">
-              <RegionField regions={data.regions} />
+              <RegionField auto regions={data.regions} />
               {mode === "template" && (
                 <>
                   <label>
@@ -261,7 +274,7 @@ export default function SessionBuilder({ data, request, reload }) {
   );
 }
 
-export function RegionField({ regions = [] }) {
+export function RegionField({ regions = [], auto = false }) {
   const [best, set] = useState();
   React.useEffect(() => {
     fetch("/api/status")
@@ -290,6 +303,7 @@ export function RegionField({ regions = [] }) {
         </button>
       )}
       <select name="region">
+        {auto && <option value="auto">Otomatis · beban dan latensi</option>}
         <option value="">Server utama</option>
         {regions
           .filter((r) => r.online !== false)

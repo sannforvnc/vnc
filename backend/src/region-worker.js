@@ -1,7 +1,8 @@
+import { register, startGateway, update, openRelay } from "./worker-display.js";
 import { vitals } from "./vitals.js";
 import { verifyEgress } from "./egress.js";
 import { spawn } from "node:child_process";
-import { freemem } from "node:os";
+import { available, throughput } from "./capacity.js";
 import { WebSocket } from "ws";
 import { workerAllows } from "./docker-command.js";
 import {
@@ -72,6 +73,7 @@ function failCommand(socket, id, binary) {
   send(socket, ["close", id, 1]);
 }
 
+const direct = startGateway();
 const location = await detectLocation();
 function connect() {
   const socket = new WebSocket(url, {
@@ -90,12 +92,17 @@ function connect() {
       const restricted = configured && (await verifyEgress());
       send(socket, [
         "status",
-        freemem(),
+        available(),
         location,
         restricted,
-        vitals(),
+        { ...vitals(), traffic: throughput() },
         binaryVersion,
         configured,
+        1,
+        direct,
+        process.env.VNC_EXTERNAL_MODE === "public"
+          ? process.env.VNC_PUBLIC_HOST || true
+          : false,
       ]);
     } catch {
       // A missing sample should not restart running sessions.
@@ -136,15 +143,29 @@ function connect() {
         return;
       }
     }
+    if (type === "policy") return update(socket, id, data);
+    if (type === "display") return openRelay(url, id, data);
     if (!Number.isSafeInteger(id) || id < 1) return socket.terminate();
     const p = running.get(id);
     if (type === "open") {
       if (p || running.size >= 128 || !workerAllows(data))
         return failCommand(socket, id, binary);
+      const display =
+        data[0] === "run" && data[1] === "-i"
+          ? register(data[3].slice(5))
+          : null;
       const child =
         data[0] === "run" && data[5] === "zeta-game"
-          ? spawn(process.execPath, ["backend/src/checked-run.js", ...data])
-          : spawn("docker", data);
+          ? spawn(process.execPath, ["backend/src/checked-run.js", ...data], {
+              env: { ...process.env, ZETA_DISPLAY: display.mount[2] },
+            })
+          : spawn(
+              "docker",
+              display
+                ? [...data.slice(0, 4), ...display.mount, ...data.slice(4)]
+                : data,
+            );
+      child.once("close", () => display?.close());
       running.set(id, child);
       child.stdin.on("error", () => {});
       child.on("error", () =>

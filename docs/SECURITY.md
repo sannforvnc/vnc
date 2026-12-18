@@ -4,7 +4,19 @@
 
 <!-- coderabbit-ai-generated-section:v1:b11155ad70fb7157cdecf498fbfe1b4528a565ddaca62517cddb251206cdb7fa -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e1c19d1de0cec412384be488b2bcdd6f342141dc3de7e743fbc22a26a9afe0bc -->
+
 # Batas keamanan ZetaVNC
+
+## Akses region
+
+ssh2 menangani handshake dan pin SHA256 sebelum autentikasi SSH. Portal hanya menerima IPv4 unicast publik, bukan hostname; batasi juga egress portal ke alamat manajemen terpercaya. Utamakan user sementara dengan sudo noninteraktif. Kunci Ed25519 layanan dienkripsi dengan VPS_SECRET_KEY, terikat ID region, dan dibatasi forced command tanpa forwarding. Jangan merekam isi permintaan atau header WebSocket. Pengguna docker tetap mempunyai wewenang tinggi di host: pisahkan worker dari portal. Gunakan VPS khusus.
+
+Gerbang WSS memeriksa Origin portal, tiket HMAC sekali pakai 60 detik pada subprotokol kedua, identitas sesi dan izin aktif dari kontrol. Pencabutan diperiksa saat sweep; izin kedaluwarsa setelah 35 detik tanpa pembaruan. Nginx lokal wajib menimpa X-Real-IP dan hanya meneruskan /vnc. RealVNC publik tetap tanpa enkripsi, memerlukan pilihan eksplisit. Listener bisa berada pada worker; gunakan DNS-only dan batas IP. JAR privat tetap memakai network none. Soket Unix sesi dibuat di subdirektori khusus dalam /dev/shm dan hanya direktori itu dipasang pada kontainer. Pantau juga pemakaian tmpfs host.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Akses cloud dan akun
 

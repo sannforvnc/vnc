@@ -64,7 +64,14 @@ paused=1
 if ! idle; then echo 'Ada sesi aktif. Pembaruan ditunda.'; exit 0; fi
 git diff --quiet "$current" "$wanted" -- deployment/Dockerfile deployment/run.sh deployment/freej2me deployment/scripts/emulator.sh || (
   cd "$stage/source"
-  bash deployment/scripts/emulator.sh
+  if [[ -f /etc/zetavnc-worker.image ]]; then
+    read -r image </etc/zetavnc-worker.image
+    [[ $image =~ ^[a-z0-9][a-z0-9./:_-]+@sha256:[a-f0-9]{64}$ ]]
+    docker pull "$image"
+    docker tag "$image" zetavnc
+  else
+    bash deployment/scripts/emulator.sh
+  fi
 )
 if [[ $current != "$wanted" ]]; then
   git merge --ff-only "$wanted"

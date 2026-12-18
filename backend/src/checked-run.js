@@ -8,4 +8,6 @@ if (!(await networkReady())) {
   args.splice(4, gameLimits.length, ...offlineLimits);
   process.stderr.write("ZETA_EGRESS_OFFLINE\n");
 }
+if (process.env.ZETA_DISPLAY)
+  args.splice(4, 0, "--init", "-v", process.env.ZETA_DISPLAY);
 process.execve("/usr/bin/docker", ["docker", ...args], process.env);

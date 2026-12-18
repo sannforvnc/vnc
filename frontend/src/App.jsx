@@ -750,6 +750,11 @@ function Content({
             {(!admin || r.admin_owner === a.id) && r.state === "Online" && (
               <section className="play-options" aria-label="Pilih cara bermain">
                 <h4>Pilih cara bermain</h4>
+                {!admin && (
+                  <a className="btn" href={"/play/" + r.id}>
+                    Mode Ringan
+                  </a>
+                )}
                 <button
                   className="primary"
                   onClick={() =>

@@ -1,4 +1,4 @@
-import { freemem } from "node:os";
+import { available, canStart } from "./capacity.js";
 import { vitals } from "./vitals.js";
 import { query, check } from "./db.js";
 import { regionHealth } from "./regions.js";
@@ -6,25 +6,35 @@ import { offers } from "./vps/orders.js";
 import { fxRate, usage, allowed } from "./vps/pricing.js";
 const number = (n) => (Number.isFinite(n) && n >= 0 ? n : null);
 const display = (s) => (/^[\p{L}][\p{L} 0-9_-]{0,60}$/u.test(s) ? s : "Region");
-export async function regions() {
+import { verifyEgress } from "./egress.js";
+let probe,
+  expires = 0;
+export async function regions(placement = false) {
+  const network = placement && process.env.GAME_NETWORK === "restricted";
+  if (network && Date.now() >= expires) {
+    expires = Date.now() + 15000;
+    probe = verifyEgress().catch(() => false);
+  }
+  const local = network && (await probe);
   const rows = await query(
-    `with nodes as (select '' id,'Server utama' name,$1::int max_instances union all select id::text,name,max_instances from emulator_regions) select *, (select count(*)::int from emulator_instances e where ended is null and coalesce(e.region_id::text,'')=nodes.id) used, (select round(avg(online::int)*100,2)::float from region_samples where region=nodes.id and minute>now()-interval '30 days') uptime from nodes`,
+    `with nodes as (select '' id,'Server utama' name,$1::int max_instances union all select id::text,name,max_instances from emulator_regions where not draining) select *, (select count(*)::int from emulator_instances e where ended is null and coalesce(e.region_id::text,'')=nodes.id) used, (select round(avg(online::int)*100,2)::float from region_samples where region=nodes.id and minute>now()-interval '30 days') uptime from nodes`,
     [Number(process.env.MAX_INSTANCES || 5)],
   );
   return rows
     .map(({ id, name, max_instances: max, used, uptime }) => {
       const h = id
         ? regionHealth(id)
-        : { ...vitals(), free: freemem(), lag: 0 };
+        : { ...vitals(), free: available(), lag: 0 };
       const status = !h
         ? "Perawatan"
-        : used >= max || h.free < 512 * 1024 ** 2
+        : !canStart(h, used, max)
           ? "Penuh"
           : "Online";
       const { cpu, load, ram, free, disk, diskFree, lag } = h || {};
       return {
         id,
         name: display(name),
+        ...(placement && { gameNetwork: id ? network && !!h?.restricted : local }),
         max,
         used,
         uptime,

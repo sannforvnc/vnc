@@ -70,7 +70,15 @@ Aset rilis dipaketkan bersama repositori dan diverifikasi dengan SHA256 sebelum 
 
 <!-- coderabbit-ai-generated-section:v1:de9c7f6bca3fceb3d7030cd2f8f1c85758fdfef502adfcecf1ea41c849ccc346 -->
 
-Runtime per sesi: Docker non-root, Xvfb, FreeJ2ME AWT, x11vnc dan Websockify. JAR dimasukkan melalui stdin, data persisten pada volume per UUID. Status Online berarti VNC tersedia; bukan jaminan bahwa MIDlet berjalan sempurna. Profil memilih ukuran layar, bukan simulasi perangkat sebenarnya. Auto-recovery opsional maksimal tiga kali, interval restart 10–10080 menit, pemeriksaan kira-kira 10 detik. Reconnect setelah restart karena kata sandi berganti.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:75b8a049b2b5618de0804118479038a100a42f43454c5295024669fd6b19914a -->
+
+Runtime per sesi: Docker non-root, FreeJ2ME AWT dan Xtigervnc 16 bit dengan VncAuth, AlwaysShared dan --init. JAR dimasukkan melalui stdin, data persisten pada volume per UUID. Status Online berarti VNC tersedia; bukan jaminan bahwa MIDlet berjalan sempurna. Profil memilih ukuran layar, bukan simulasi perangkat sebenarnya. Auto-recovery opsional maksimal tiga kali, interval restart 10–10080 menit, pemeriksaan kira-kira 10 detik. Reconnect setelah restart karena kata sandi berganti.
+
+**Mode Ringan** (/play/UUID) untuk sesi yang sudah Online. Start menyimpan pengaturan AFK dan menyambungkan layar, Reset mengembalikan isian. Setelah tab tersembunyi dua menit, viewer dilepas dan tersambung kembali saat aktif. Menutup viewer tidak menghentikan emulator. Hanya Stop menghentikan sesi secara eksplisit. Ping yang ditampilkan mengukur portal; FPS menghitung pembaruan noVNC. Lihat [benchmark](BENCHMARK.md) untuk metode pengukuran.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Buat sesi dari template atau file pribadi
 

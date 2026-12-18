@@ -1,3 +1,4 @@
+import { regionAdmin } from "./region-admin.js";
 import { authentication, googleEnabled } from "./auth.js";
 import { emailRoutes, webhook } from "./mail/routes.js";
 import { enqueue } from "./mail/queue.js";
@@ -5,7 +6,7 @@ import { accountSales, accountCatalog } from "./account-sales.js";
 import { issueInvoice } from "./pay.js";
 import { factors } from "./factors.js";
 import { protect, edge } from "./edge.js";
-import { catalog, waitlist } from "./catalog.js";
+import { catalog, waitlist, regions } from "./catalog.js";
 import { safety } from "./vps/safety.js";
 import { pricing } from "./vps/pricing.js";
 import { vps } from "./vps/routes.js";
@@ -112,7 +113,19 @@ export async function identity(req) {
 export const app = express();
 if (production) app.set("trust proxy", "loopback");
 app.use(
-  (req, res, next) => {
+  async (req, res, next) => {
+    const gateways =
+      req.method === "GET" &&
+      !isAdmin(req) &&
+      req.accepts("html") &&
+      !req.path.startsWith("/api/") &&
+      !req.path.startsWith("/assets/")
+        ? (
+            await query(
+              "select gateway_host from emulator_regions where gateway_host is not null",
+            )
+          ).map((r) => "wss://" + r.gateway_host)
+        : [];
     const popup =
       googleEnabled() &&
       !isAdmin(req) &&
@@ -133,6 +146,7 @@ app.use(
           ],
           "frame-src": ["https://challenges.cloudflare.com", ...frames],
           "connect-src": [
+            ...gateways,
             "'self'",
             ...(popup
               ? [
@@ -299,6 +313,9 @@ customer.post(
 const cloudAction = vps(customer);
 accountSales(api, customer, admin, issueInvoice);
 customer.post("/waitlist", waitlist);
+customer.get("/placement", async (_req, res) => {
+  res.json({ regions: await regions(true) });
+});
 customer.get("/me", async ({ uid, account }, res) => {
   const [
     games,
@@ -515,8 +532,8 @@ customer.delete("/vnc/ip/:id", async (req, res) => {
   revokePeer(req.uid, row.ip);
   res.json({ ok: true });
 });
-customer.post("/access", async ({ uid, body, ip }, res) =>
-  res.json(await access(uid, uuid.parse(body.id), false, ip)),
+customer.post("/access", async ({ uid, body, ip, token }, res) =>
+  res.json(await access(uid, uuid.parse(body.id), false, ip, token)),
 );
 customer.post(
   "/vpn/profile",
@@ -592,6 +609,7 @@ admin.use((req, res, next) => {
   next();
 });
 emailRoutes(customer, admin);
+regionAdmin(admin);
 accounts(admin);
 edge(admin);
 pricing(admin);
