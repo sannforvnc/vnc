@@ -8,6 +8,9 @@ import { inputState } from "./controls";
 import React, { useEffect, useState, useRef } from "react";
 import { watch, mobile } from "./viewer";
 import {
+  Gamepad2,
+  MoreHorizontal,
+  Square,
   Maximize,
   Camera,
   Settings,
@@ -93,6 +96,7 @@ export default function Player({
   switchTo,
   soon,
   close,
+  stopSession,
   api,
   tell,
   initial,
@@ -110,6 +114,8 @@ export default function Player({
     [snap, grid] = useState(false),
     [auto, hide] = useState(false),
     [bar, display] = useState(true),
+    [more, expand] = useState(false),
+    [rightHold, setRightHold] = useState(false),
     [pad, keypad] = useState(false),
     [hand, handed] = useState(
       () => localStorage.getItem(prefix + "hand") || "center",
@@ -183,6 +189,8 @@ export default function Player({
   view.current = { fit, quality };
   function tune(r) {
     if (!r) return;
+    // The canvas uses our Pointer Events layer, including on reconnect.
+    r._gestures.detach();
     r.scaleViewport = view.current.fit;
     r.clipViewport = !view.current.fit;
     r.qualityLevel = [3, 6, 9][view.current.quality];
@@ -195,13 +203,19 @@ export default function Player({
   function reveal() {
     display(true);
     clearTimeout(idle.current);
-    if (auto && !editing && !typing && !document.querySelector("dialog[open]"))
+    if (
+      auto &&
+      !more &&
+      !editing &&
+      !typing &&
+      !document.querySelector("dialog[open]")
+    )
       idle.current = setTimeout(() => display(false), 3000);
   }
   useEffect(() => {
     reveal();
     return () => clearTimeout(idle.current);
-  }, [auto, editing, typing]);
+  }, [auto, more, editing, typing]);
   useEffect(() => {
     tune(rfb.current);
     sessionStorage.setItem(sessionKey, JSON.stringify({ fit, zoom, typing }));
@@ -282,12 +296,38 @@ export default function Player({
   const [track, setTrack] = useState(
     () => localStorage.getItem(pref) === "track",
   );
+  const anchor = useRef();
+  React.useLayoutEffect(() => {
+    if (!anchor.current) return;
+    const { x, y, ratio, dx, dy } = anchor.current;
+    const vp = screen.current.parentElement;
+    vp.scrollTo((x * zoom) / ratio - dx, (y * zoom) / ratio - dy);
+    anchor.current = null;
+  }, [zoom]);
   useEffect(
     () =>
-      touch(screen.current, track, {
-        zoom: (z) => {
+      touch(screen.current, rfb, {
+        trackpad: track,
+        rightHold,
+        vibrate,
+        zoom: (z, from, to) => {
+          const vp = screen.current.parentElement;
+          const rect = vp.getBoundingClientRect();
+          const ratio = screen.current.offsetWidth / vp.clientWidth;
+          const next = Math.max(1, Math.min(3, ratio * z));
+          if (Math.abs(next - ratio) < 0.005) {
+            vp.scrollBy(from.x - to.x, from.y - to.y);
+            return;
+          }
+          anchor.current = {
+            x: vp.scrollLeft + from.x - rect.left,
+            y: vp.scrollTop + from.y - rect.top,
+            ratio,
+            dx: to.x - rect.left,
+            dy: to.y - rect.top,
+          };
           scale(true);
-          setZoom((x) => Math.max(1, Math.min(3, x * z)));
+          setZoom(next);
         },
         fit: () => {
           setZoom(1);
@@ -301,7 +341,7 @@ export default function Player({
           type(false);
         },
       }),
-    [track],
+    [track, rightHold, vibrate],
   );
   const [agent, setAgent] = useState(null);
   useEffect(() => {
@@ -383,9 +423,11 @@ export default function Player({
       data-overlays={overlays}
       onPointerDownCapture={(e) => {
         if (bar) reveal();
-        start.current = e.target.closest(".pad,.float,.editor,button")
-          ? null
-          : [e.clientX, e.clientY];
+        start.current =
+          !e.isPrimary ||
+          e.target.closest(".pad,.float,.editor,button,.tools,.more-tools")
+            ? null
+            : [e.clientX, e.clientY];
       }}
       onPointerUpCapture={(e) => {
         if (!start.current) return;
@@ -408,8 +450,67 @@ export default function Player({
         </button>
       )}
       <div className="row tools" data-open={bar} onScroll={reveal}>
-        <span>{status}</span>
+        <div className="connection">
+          <span>{status}</span>{" "}
+          <span title="Waktu respons portal">
+            {ping ?? "–"} ms · {fps} FPS
+          </span>
+        </div>
+        <button
+          title="Keyboard"
+          onClick={() => {
+            const field = document.querySelector(".player .typing");
+            if (field && document.activeElement !== field)
+              field.focus({ preventScroll: true });
+            else type(!typing);
+          }}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <Keyboard />
+        </button>
+
+        <button
+          title="Gamepad"
+          aria-pressed={show && !pad && !typing}
+          onClick={flipPad}
+        >
+          <Gamepad2 />
+        </button>
         <Switcher {...{ sessions, soon, choose }} current={p.id} open={sheet} />
+        <button
+          title="Stop"
+          className="stop-session"
+          onClick={() => {
+            if (
+              confirm(
+                "Hentikan sesi termasuk AFK? Untuk keluar saja pilih Lainnya → Putus koneksi.",
+              )
+            )
+              stopSession();
+          }}
+        >
+          <Square />
+        </button>
+        <button
+          title="Lainnya"
+          aria-expanded={more}
+          onClick={() => expand(!more)}
+        >
+          <MoreHorizontal />
+        </button>
+      </div>
+      <div
+        className="row more-tools"
+        hidden={!more}
+        onClick={(e) => {
+          if (
+            e.target.closest("button") &&
+            !e.target.closest("dialog") &&
+            !e.currentTarget.querySelector("dialog[open]")
+          )
+            expand(false);
+        }}
+      >
         <button
           onClick={() => {
             keypad(!pad);
@@ -463,28 +564,19 @@ export default function Player({
           <Settings />
         </button>
         <button
-          title="Keyboard"
-          onClick={() => {
-            const field = document.querySelector(".player .typing");
-            if (field && document.activeElement !== field)
-              field.focus({ preventScroll: true });
-            else type(!typing);
-          }}
-          onMouseDown={(e) => e.preventDefault()}
-        >
-          <Keyboard />
-        </button>
-        <button
           title="Perbesar"
           disabled={zoom >= 3}
-          onClick={() => setZoom(zoom + 0.25)}
+          onClick={() => {
+            scale(true);
+            setZoom(Math.min(3, zoom + 0.25));
+          }}
         >
           <ZoomIn />
         </button>
         <button
           title="Perkecil"
           disabled={zoom <= 1}
-          onClick={() => setZoom(zoom - 0.25)}
+          onClick={() => setZoom(Math.max(1, zoom - 0.25))}
         >
           <ZoomOut />
         </button>
@@ -496,6 +588,12 @@ export default function Player({
           }}
         >
           {track ? "Trackpad" : "Sentuh langsung"}
+        </button>
+        <button
+          aria-pressed={rightHold}
+          onClick={() => setRightHold(!rightHold)}
+        >
+          Tahan: {rightHold ? "klik kanan" : "normal"}
         </button>
         <Afk state={agent} id={p.id} api={api} tell={tell} />
         <TextEntry
@@ -535,9 +633,6 @@ export default function Player({
             </option>
           ))}
         </select>
-        <span title="Waktu respons portal">
-          {ping ?? "–"} ms · {fps} FPS
-        </span>
         {window.screen.orientation?.lock && (
           <button
             onClick={async () => {
@@ -554,7 +649,7 @@ export default function Player({
           </button>
         )}
         <button title="Putus koneksi" onClick={close}>
-          <Power />
+          <Power /> Putus koneksi
         </button>
       </div>
       <GhostBanner
@@ -569,6 +664,7 @@ export default function Player({
       />
       {typing && <KeyboardInput rfb={rfb} />}
       <div className="viewport">
+        <i className="tap-mark" aria-hidden="true" />
         <div
           className="screen"
           ref={screen}
@@ -843,7 +939,7 @@ export default function Player({
             left: `clamp(24px, ${pos.x}%, 100% - 24px)`,
             top: `clamp(24px, ${pos.y}%, 100% - 24px)`,
           }}
-          aria-label="Gamepad"
+          aria-label="Gamepad mengambang"
           onPointerDown={(e) => grab(e, locked, snap, move, flipPad)}
           onClick={(e) => {
             if (!e.detail) flipPad();
@@ -858,6 +954,7 @@ export default function Player({
     inputs.clear();
     edit(false);
     keypad(false);
-    toggle(!show);
+    toggle(typing || !show);
+    type(false);
   }
 }

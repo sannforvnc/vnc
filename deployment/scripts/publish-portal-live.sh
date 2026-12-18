@@ -29,6 +29,13 @@ trap 'rm -rf -- "$work"; if [[ -n $stage ]]; then rm -rf -- "$stage"; fi' EXIT
 git archive "$expected" frontend package.json package-lock.json | tar -x -C "$work"
 chown -R zetavnc:zetavnc "$work"
 (
+  # Vite builds outside the live checkout. Forward only public Firebase fields.
+  if [[ -f .env ]] && grep -q '^VITE_FIREBASE_PROJECT_ID=' .env; then
+    values=$(node deployment/scripts/portal-config.mjs export)
+    while IFS= read -r pair; do
+      if [[ $pair == VITE_FIREBASE_*=* ]]; then export "$pair"; fi
+    done <<<"$values"
+  fi
   cd "$work"
   runuser -u zetavnc -- env npm_config_cache="$work/.npm-cache" npm ci --include=dev
   runuser -u zetavnc -- ./node_modules/.bin/vite build frontend

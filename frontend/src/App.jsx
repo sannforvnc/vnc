@@ -692,6 +692,16 @@ function Content({
           globalPresets={d.presets || []}
           initial={d.configs?.find((c) => c.game === player.game)?.config}
           persistControls={!admin}
+          stopSession={() =>
+            run(async () => {
+              await api(admin ? "stop" : "session", {
+                id: player.id,
+                action: "stop",
+              });
+              play(null);
+              await load();
+            })
+          }
           close={() => play(null)}
         />
       </Suspense>

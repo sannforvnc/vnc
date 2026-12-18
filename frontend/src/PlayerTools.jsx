@@ -146,6 +146,16 @@ export function Switcher({ sessions, current, open, choose, soon }) {
       </button>
       <dialog ref={open}>
         <h3>Ganti sesi</h3>
+        {list.length > 1 &&
+          [-1, 1].map((d) => (
+            <button
+              key={d}
+              onClick={() => choose(list[(i + d + list.length) % list.length])}
+            >
+              {d < 0 ? "Sebelumnya" : "Berikutnya"}
+            </button>
+          ))}
+
         {soon && <p>Masa sewa hampir habis</p>}
         {sessions.map((s) => (
           <button
@@ -159,15 +169,6 @@ export function Switcher({ sessions, current, open, choose, soon }) {
         ))}
         <button onClick={() => open.current.close()}>Tutup</button>
       </dialog>
-      {list.length > 1 &&
-        [-1, 1].map((d) => (
-          <button
-            key={d}
-            onClick={() => choose(list[(i + d + list.length) % list.length])}
-          >
-            {d < 0 ? "Sebelumnya" : "Berikutnya"}
-          </button>
-        ))}
     </>
   );
 }

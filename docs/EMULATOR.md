@@ -18,7 +18,15 @@
 
 ### Player di HP
 
-Seret tombol + dari titik yang disentuh. Dalam editor, tahan 250 ms atau geser lebih dari 8 piksel. Kunci tata letak untuk mencegah perpindahan. Posisi dibedakan menurut akun, game dan orientasi di perangkat ini. Kode berbagi hanya untuk tata letak. Geser dari tepi untuk membuka Sesi; berpindah memutus Viewer web lama, sementara emulator tetap berjalan. Cubit untuk zoom, geser dua jari untuk menggeser tampilan, ketuk dua kali untuk Fit/1:1 dan ketuk tiga jari untuk overlay. Pratinjau keyboard lokal bukan konfirmasi penerimaan oleh game. Sembunyikan teks saat mengetik sandi. Rekaman maksimal 30 detik bisa memuat informasi di layar; unduh hanya jika aman. Ping mengukur portal dan FPS memperkirakan pembaruan tampilan VNC.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c7ba01afa9f8c67f9bd79f9288848cf8ad96e5cc7ee104cf2a0ff32ea6992211 -->
+
+Seret tombol + dari titik yang disentuh. Dalam editor, tahan 250 ms atau geser lebih dari 8 piksel. Kunci tata letak untuk mencegah perpindahan. Posisi dibedakan menurut akun, game dan orientasi di perangkat ini. Kode berbagi hanya untuk tata letak. Geser dari tepi untuk membuka Sesi; berpindah memutus Viewer web lama, sementara emulator tetap berjalan. Cubit untuk zoom, geser dua jari untuk menggeser tampilan, ketuk dua kali di ruang kosong di luar gambar untuk Fit/1:1 dan ketuk tiga jari untuk overlay. Pratinjau keyboard lokal bukan konfirmasi penerimaan oleh game. Sembunyikan teks saat mengetik sandi. Rekaman maksimal 30 detik bisa memuat informasi di layar; unduh hanya jika aman. Ping mengukur portal dan FPS memperkirakan pembaruan tampilan VNC.
+
+Dalam mode Sentuh langsung, tiap ketukan di gambar dikirim saat jari menyentuh layar. Ketukan berulang tetap masuk ke game. Untuk mengubah skala tanpa ruang kosong, pilih **Lainnya → 1:1 / Fit**. Jika opsi **Tahan: klik kanan** diaktifkan, ketukan biasa menunggu jari diangkat dan menahan 550 ms mengirim klik kanan. Kembali ke **Tahan: normal** untuk respons tercepat. Pilih **Lainnya → Putus koneksi** untuk meninggalkan sesi AFK berjalan. **Stop** menghentikan seluruh sesi setelah konfirmasi.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### Peringatan dan pemulihan AFK
 

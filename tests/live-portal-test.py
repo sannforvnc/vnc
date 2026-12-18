@@ -27,6 +27,11 @@ class LivePortalTest(unittest.TestCase):
             base = git(remote, "rev-parse", "HEAD")
             target = root / "installed"
             git(root, "clone", str(remote), str(target))
+            (target / "deployment/scripts").mkdir(parents=True)
+            (target / "deployment/scripts/portal-config.mjs").write_text(
+                'console.log("VITE_FIREBASE_PROJECT_ID=fixture\\nMAIL_DOMAIN=private.test")'
+            )
+            (target / ".env").write_text("VITE_FIREBASE_PROJECT_ID=fixture")
             live = target / "frontend/dist"
             (live / "assets").mkdir(parents=True)
             (live / "assets/old.js").write_text("open sessions use this asset")
@@ -57,6 +62,7 @@ case "$1" in
   env) exit 0 ;;
   ./node_modules/.bin/vite)
     [[ ${FAIL_BUILD:-0} != 1 ]] || exit 1
+    [[ $VITE_FIREBASE_PROJECT_ID == fixture && $MAIL_DOMAIN != private.test ]] || exit 4
     test -f frontend/source || exit 2
     mkdir -p frontend/dist/assets frontend/dist/tutorial
     printf %s 'new portal' > frontend/dist/index.html
