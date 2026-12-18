@@ -255,6 +255,7 @@ done
 rc=0
 headers=$("${probe[@]}" --http1.1 --resolve "$web:443:127.0.0.1" -D - -o /dev/null -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" "https://$web/vnc/health" 2>/dev/null) || rc=$?
 [[ ($rc == 0 || $rc == 52) && $headers == 'HTTP/1.1 101 '* && ${headers,,} == *sec-websocket-accept:* ]] || fail 'Upgrade WebSocket gagal'
+bash deployment/scripts/publish-worker-release.sh
 armed=0
 echo "Selesai: https://$web · https://$admin/login · backup $backup"
 summary

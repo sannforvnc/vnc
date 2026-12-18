@@ -1,10 +1,17 @@
 import { vitals } from "./vitals.js";
-import { networkReady } from "./egress.js";
+import { verifyEgress } from "./egress.js";
 import { spawn } from "node:child_process";
 import { freemem } from "node:os";
 import { WebSocket } from "ws";
 import { workerAllows } from "./docker-command.js";
-import { maxPayload, send, sendBytes, workerPath } from "./worker-wire.js";
+import {
+  binaryVersion,
+  decodeBytes,
+  maxPayload,
+  send,
+  sendBytes,
+  workerPath,
+} from "./worker-wire.js";
 
 const url = new URL(process.env.ZETA_CONTROL_URL);
 if (
@@ -54,12 +61,17 @@ async function detectLocation() {
   }
 }
 
-function failCommand(socket, id) {
-  sendBytes(socket, "stderr", id, Buffer.from("Operasi Docker ditolak."));
+function failCommand(socket, id, binary) {
+  sendBytes(
+    socket,
+    "stderr",
+    id,
+    Buffer.from("Operasi Docker ditolak."),
+    binary,
+  );
   send(socket, ["close", id, 1]);
 }
 
-await networkReady();
 const location = await detectLocation();
 function connect() {
   const socket = new WebSocket(url, {
@@ -68,14 +80,29 @@ function connect() {
     handshakeTimeout: 5000,
   });
   const running = new Map();
-  const state = () =>
-    send(socket, [
-      "status",
-      freemem(),
-      location,
-      process.env.GAME_NETWORK === "restricted",
-      vitals(),
-    ]);
+  let binary = false,
+    checking = false;
+  const configured = process.env.GAME_NETWORK === "restricted";
+  const state = async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      const restricted = configured && (await verifyEgress());
+      send(socket, [
+        "status",
+        freemem(),
+        location,
+        restricted,
+        vitals(),
+        binaryVersion,
+        configured,
+      ]);
+    } catch {
+      // A missing sample should not restart running sessions.
+    } finally {
+      checking = false;
+    }
+  };
   const timer = setInterval(state, 10000);
   let alive = Date.now();
   const watchdog = setInterval(() => {
@@ -92,18 +119,28 @@ function connect() {
     for (const p of running.values()) p.kill();
     setTimeout(connect, 3000);
   });
-  socket.on("message", (raw) => {
+  socket.on("message", (raw, isBinary) => {
     let type, id, data;
-    try {
-      [type, id, data] = JSON.parse(raw);
-    } catch {
-      return socket.terminate();
+    if (isBinary) {
+      const frame = binary && decodeBytes(raw);
+      if (!frame || frame.type !== "stdin") return socket.terminate();
+      ({ type, id, data } = frame);
+    } else {
+      try {
+        [type, id, data] = JSON.parse(raw);
+      } catch {
+        return socket.terminate();
+      }
+      if (type === "binary" && id === binaryVersion) {
+        binary = true;
+        return;
+      }
     }
     if (!Number.isSafeInteger(id) || id < 1) return socket.terminate();
     const p = running.get(id);
     if (type === "open") {
       if (p || running.size >= 128 || !workerAllows(data))
-        return failCommand(socket, id);
+        return failCommand(socket, id, binary);
       const child =
         data[0] === "run" && data[5] === "zeta-game"
           ? spawn(process.execPath, ["backend/src/checked-run.js", ...data])
@@ -111,10 +148,20 @@ function connect() {
       running.set(id, child);
       child.stdin.on("error", () => {});
       child.on("error", () =>
-        sendBytes(socket, "stderr", id, Buffer.from("Docker tidak tersedia.")),
+        sendBytes(
+          socket,
+          "stderr",
+          id,
+          Buffer.from("Docker tidak tersedia."),
+          binary,
+        ),
       );
-      child.stdout.on("data", (b) => sendBytes(socket, "stdout", id, b));
-      child.stderr.on("data", (b) => sendBytes(socket, "stderr", id, b));
+      child.stdout.on("data", (b) =>
+        sendBytes(socket, "stdout", id, b, binary),
+      );
+      child.stderr.on("data", (b) =>
+        sendBytes(socket, "stderr", id, b, binary),
+      );
       child.on("close", (code) => {
         running.delete(id);
         send(socket, ["close", id, code ?? 1]);
@@ -122,11 +169,14 @@ function connect() {
     } else if (
       p &&
       type === "stdin" &&
-      typeof data === "string" &&
-      data.length <= 44000
+      (Buffer.isBuffer(data) ||
+        (typeof data === "string" && data.length <= 44000))
     ) {
       if (p.stdin.writableLength > 1024 * 1024) p.kill();
-      else p.stdin.write(Buffer.from(data, "base64"));
+      else
+        p.stdin.write(
+          Buffer.isBuffer(data) ? data : Buffer.from(data, "base64"),
+        );
     } else if (p && type === "end") p.stdin.end();
     else if (p && type === "kill") p.kill();
   });

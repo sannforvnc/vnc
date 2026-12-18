@@ -39,6 +39,7 @@ export function observeOutput(item) {
   return (chunk) => {
     const text = tail + chunk.toString();
     tail = text.slice(-4096);
+    if (text.includes("ZETA_EGRESS_OFFLINE")) item.onlineAllowed = false;
     if (
       /Couldn't load jar|Error Running Jar|Problem Constructing .* class:|Can't Find startApp Method/.test(
         text,

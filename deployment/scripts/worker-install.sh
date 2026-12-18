@@ -42,7 +42,7 @@ if ! node -e 'process.exit(+process.versions.node.split(".")[0]>=24?0:1)' 2>/dev
 fi
 systemctl enable --now docker
 repo=https://github.com/sannforvnc/vnc.git
-branch=coderabbit/zetavnc-j2me-rental-platform/b3a08e2c
+branch=coderabbit/fix-package-activation/6ac1678d
 if [[ ! -e $app ]]; then
   git clone --single-branch --branch "$branch" "$repo" "$app"
 else

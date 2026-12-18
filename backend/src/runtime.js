@@ -355,10 +355,6 @@ export async function launch(uid, game, profile, previous, options) {
     // FreeJ2ME can leave its AWT window open after reporting a load error.
     proc.stdout.on("data", observeOutput(item));
     proc.stderr.on("data", observeOutput(item));
-    proc.stderr.on("data", (b) => {
-      if (b.toString().includes("ZETA_EGRESS_OFFLINE"))
-        item.onlineAllowed = false;
-    });
     proc.on("error", () => (item.failed = true));
     proc.on("close", () => {
       item.failed = true;

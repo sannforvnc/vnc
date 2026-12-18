@@ -4,7 +4,14 @@ import { PassThrough, Writable } from "node:stream";
 import { isIP } from "node:net";
 import { WebSocketServer } from "ws";
 import { check, query } from "./db.js";
-import { maxPayload, send, sendBytes, workerPath } from "./worker-wire.js";
+import {
+  binaryVersion,
+  decodeBytes,
+  maxPayload,
+  send,
+  sendBytes,
+  workerPath,
+} from "./worker-wire.js";
 
 const hash = (s) => createHash("sha256").update(s).digest("hex");
 const tokenPattern = /^[0-9a-f]{64}$/;
@@ -34,7 +41,16 @@ export async function renewInvite(id) {
 export async function listRegions(admin = false) {
   const rows = await query(`select id,name,max_instances, detected_location,
     host(detected_ip) as detected_ip, worker_hash is not null as enrolled from emulator_regions order by name`);
-  if (admin) return rows.map((r) => ({ ...r, online: !!regionHealth(r.id) }));
+  if (admin)
+    return rows.map((r) => {
+      const h = regionHealth(r.id);
+      return {
+        ...r,
+        online: !!h,
+        lag: h?.lag ?? null,
+        network: h?.network ?? null,
+      };
+    });
   return rows
     .filter((r) => regionHealth(r.id))
     .map(({ id, name, detected_location }) => ({
@@ -143,26 +159,44 @@ function attach(id, socket, ip) {
     for (const p of [...processes.values()]) p.finish(1);
   });
   let recordedLocation;
-  socket.on("message", async (raw) => {
-    let msg;
-    try {
-      msg = JSON.parse(raw);
-    } catch {
-      return socket.terminate();
+  socket.on("message", async (raw, isBinary) => {
+    let type, ref, data, msg;
+    if (isBinary) {
+      const frame = peer.binary && decodeBytes(raw);
+      if (!frame || frame.type === "stdin") return socket.terminate();
+      ({ type, id: ref, data } = frame);
+    } else {
+      try {
+        msg = JSON.parse(raw);
+      } catch {
+        return socket.terminate();
+      }
+      if (!Array.isArray(msg)) return socket.terminate();
+      [type, ref, data] = msg;
     }
-    if (!Array.isArray(msg)) return socket.terminate();
-    const [type, ref, data] = msg;
     if (type === "status" && Number.isSafeInteger(ref) && ref >= 0) {
       const location =
         typeof data === "string" && /^[a-zA-Z0-9 ._-]{1,80}$/.test(data)
           ? data
           : null;
+      if (!peer.binary && msg[5] === binaryVersion) {
+        send(socket, ["binary", binaryVersion]);
+        peer.binary = true;
+      }
       peer.lastStatus = Date.now();
       peer.health = {
         ...msg[4],
         lag: peer.lag,
         free: ref,
         restricted: msg[3] === true,
+        network:
+          typeof msg[6] === "boolean"
+            ? msg[3] === true
+              ? "ready"
+              : msg[6]
+                ? "blocked"
+                : "off"
+            : null,
       };
       if (location !== recordedLocation) {
         recordedLocation = location;
@@ -178,11 +212,14 @@ function attach(id, socket, ip) {
     if (type === "close") p.finish(Number.isInteger(data) ? data : 1);
     else if (
       (type === "stdout" || type === "stderr") &&
-      typeof data === "string" &&
-      data.length <= 44000
+      (Buffer.isBuffer(data) ||
+        (typeof data === "string" && data.length <= 44000))
     ) {
       if (p[type].readableLength > 1024 * 1024) p.kill();
-      else p[type].write(Buffer.from(data, "base64"));
+      else
+        p[type].write(
+          Buffer.isBuffer(data) ? data : Buffer.from(data, "base64"),
+        );
     }
   });
 }
@@ -201,7 +238,7 @@ export function remoteSpawn(region, args) {
   p.stderr = new PassThrough();
   p.stdin = new Writable({
     write(chunk, enc, cb) {
-      sendBytes(socket, "stdin", id, chunk);
+      sendBytes(socket, "stdin", id, chunk, peer.binary);
       cb();
     },
     final(cb) {

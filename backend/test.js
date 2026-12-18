@@ -990,7 +990,10 @@ exit 1
   await t.test(
     "region enrollment gates remote placement and keeps ownership checks",
     async () => {
-      const { upgradeWorkers } = await import("./src/regions.js");
+      const { upgradeWorkers, remoteSpawn, regionHealth } =
+        await import("./src/regions.js");
+      const { sendBytes, decodeBytes, binaryVersion } =
+        await import("./src/worker-wire.js");
       const { workerAllows } = await import("./src/docker-command.js");
       await user("regions", { name: "Palsu", capacity: 1 }).expect(404);
       const operator = client("admin.test");
@@ -1117,6 +1120,61 @@ exit 1
           "rm",
           "zeta-" + started.id,
         ]);
+        const negotiated = once(worker, "message");
+        worker.send(
+          JSON.stringify([
+            "status",
+            2 * 1024 ** 3,
+            "DigitalOcean sgp1",
+            false,
+            {},
+            binaryVersion,
+            true,
+          ]),
+        );
+        assert.deepEqual(JSON.parse((await negotiated)[0]), [
+          "binary",
+          binaryVersion,
+        ]);
+        assert.equal(regionHealth(region.id).network, "blocked");
+        worker.removeAllListeners("message");
+        const relay = remoteSpawn(region.id, [
+          "exec",
+          "-i",
+          "zeta-" + started.id,
+          "socat",
+          "-",
+          "TCP:127.0.0.1:5900",
+        ]);
+        const [open] = await once(worker, "message");
+        const [, ref] = JSON.parse(open);
+        const jpg = randomBytes(65537);
+        const received = [];
+        const echoed = new Promise((resolve, reject) => {
+          worker.on("message", (data, binary) => {
+            try {
+              assert(binary);
+              const frame = decodeBytes(data);
+              assert.equal(frame.id, ref);
+              assert.equal(frame.type, "stdin");
+              received.push(frame.data);
+              sendBytes(worker, "stdout", ref, frame.data, true);
+              if (received.length === 3)
+                worker.send(JSON.stringify(["close", ref, 0]));
+            } catch (e) {
+              reject(e);
+            }
+          });
+          relay.stdout.on("data", (data) => resolve(data));
+        });
+        const output = [];
+        relay.stdout.on("data", (bytes) => output.push(bytes));
+        const completed = once(relay, "close");
+        relay.stdin.write(jpg);
+        await echoed;
+        assert.deepEqual(await completed, [0]);
+        assert.deepEqual(Buffer.concat(received), jpg);
+        assert.deepEqual(Buffer.concat(output), jpg);
         worker.close();
         await once(worker, "close");
         const replay = connect(randomBytes(32).toString("hex"), region.token);
@@ -1415,7 +1473,9 @@ test("fail closed without bridge or firewall verification, and bounded late diag
   watch("tion: sensitive data");
   assert.match(diagnosis(item), /tidak bisa menjangkau/);
   assert.doesNotMatch(diagnosis(item), /secret|sensitive/);
-  item.onlineAllowed = false;
+  watch("ZETA_EGRESS_");
+  watch("OFFLINE\n");
+  assert.equal(item.onlineAllowed, false);
   assert.match(diagnosis(item), /belum diizinkan/);
 });
 test("dry-run prints isolated bridge and ordered filters without privileges", () => {

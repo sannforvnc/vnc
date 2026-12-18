@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 
-const workerScript =
-  "https://raw.githubusercontent.com/sannforvnc/vnc/refs/heads/coderabbit/zetavnc-j2me-rental-platform/b3a08e2c/deployment/scripts/worker-install.sh";
+const workerScripts =
+  "https://raw.githubusercontent.com/sannforvnc/vnc/refs/heads/coderabbit/fix-package-activation/6ac1678d/deployment/scripts";
 
 export default function RegionSetup({ regions = [], request, reload }) {
   const [invite, setInvite] = useState(null);
@@ -20,7 +20,8 @@ export default function RegionSetup({ regions = [], request, reload }) {
     }
   }
   const command = (id) =>
-    `bash -o pipefail -c 'curl -fsSL --retry 2 "${workerScript}" | sudo bash -s -- "${location.origin}" "${id}"'`;
+    `bash -o pipefail -c 'curl -fsSL --retry 2 "${workerScripts}/worker-install.sh" | sudo bash -s -- "${location.origin}" "${id}"'`;
+  const update = `bash -o pipefail -c 'curl -fsSL --retry 2 "${workerScripts}/worker-update.sh" | sudo bash -s -- --controller "${location.origin}" --enable-game-network'`;
   return (
     <article>
       <h3>Region VPS</h3>
@@ -84,11 +85,28 @@ export default function RegionSetup({ regions = [], request, reload }) {
             · Maks. {r.max_instances} sesi
             {r.detected_location && " · " + r.detected_location}
             {r.detected_ip && " · " + r.detected_ip}
+            {r.online && r.lag != null && " · Relay " + r.lag + " ms"}
+            {r.online && (
+              <p>
+                Jaringan game:{" "}
+                {r.network === "ready"
+                  ? "firewall terverifikasi"
+                  : r.network === "blocked"
+                    ? "firewall belum lolos pemeriksaan"
+                    : r.network === "off"
+                      ? "nonaktif"
+                      : "belum dilaporkan oleh worker"}
+              </p>
+            )}
             {r.enrolled && (
               <details>
-                <summary>Aktifkan update otomatis di VPS yang sudah terpasang</summary>
-                <p>Jalankan sekali di VPS worker dan tekan Enter saat diminta token agar memakai kredensial lama. Update berikutnya dijalankan saat tidak ada sesi aktif.</p>
-                <pre>{command(r.id)}</pre>
+                <summary>Perbarui worker dan aktifkan jaringan game</summary>
+                <p>
+                  Jalankan di VPS worker saat tidak ada sesi aktif. Hanya
+                  template publik yang diizinkan admin yang bisa memakai
+                  jaringan.
+                </p>
+                <pre>{update}</pre>
               </details>
             )}
             {!r.enrolled && (
