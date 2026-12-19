@@ -225,7 +225,8 @@ export default function Cloud({ api, run, tell }) {
 function Inventory({ api, run, rows }) {
   const [items, set] = useState([]),
     [ip, search] = useState(""),
-    [code, show] = useState("");
+    [code, show] = useState(""),
+    [error, setError] = useState("");
   const refresh = async () => set(await api("cloud/inventory"));
   useEffect(() => {
     if (code) {
@@ -247,6 +248,33 @@ function Inventory({ api, run, rows }) {
           const form = e.currentTarget,
             b = Object.fromEntries(new FormData(form)),
             id = e.nativeEvent.submitter.value;
+          let end;
+          if (id !== "sync") {
+            end = new Date(b.end);
+            if (
+              !b.end ||
+              !Number.isFinite(end.getTime()) ||
+              end <= new Date()
+            ) {
+              setError("Isi tanggal dan jam kedaluwarsa yang masih berlaku.");
+              form.elements.end.focus();
+              return;
+            }
+            const price = Number(b.price);
+            if (
+              !b.price ||
+              !Number.isInteger(price) ||
+              price < 1 ||
+              price > 1000000000
+            ) {
+              setError(
+                "Isi harga per 30 hari dengan bilangan bulat antara 1 dan 1.000.000.000.",
+              );
+              form.elements.price.focus();
+              return;
+            }
+          }
+          setError("");
           form.elements.password.value = "";
           form.elements.otp.value = "";
           show("");
@@ -261,7 +289,7 @@ function Inventory({ api, run, rows }) {
                     account: item.account,
                     ip: item.ip,
                     remote: item.remote_id,
-                    end: new Date(b.end).toISOString(),
+                    end: end.toISOString(),
                   },
             );
             show(result.code || "");
@@ -297,10 +325,27 @@ function Inventory({ api, run, rows }) {
           placeholder="Email pemilik · kosongkan untuk kode"
         />
         <label>
-          Kedaluwarsa
-          <input type="datetime-local" name="end" />
+          Kedaluwarsa VPS (tanggal dan jam mendatang)
+          <input
+            type="datetime-local"
+            name="end"
+            aria-describedby="inventory-help"
+          />
         </label>
-        <input type="number" name="price" placeholder="Harga per 30 hari" />
+        <label>
+          Harga per 30 hari (Rp)
+          <input
+            type="number"
+            name="price"
+            placeholder="Contoh: 50000"
+            aria-describedby="inventory-help"
+          />
+        </label>
+        <p id="inventory-help">
+          Isi kedaluwarsa dan harga untuk membuat kode atau menautkan VPS.
+          Kosongkan email untuk mendapatkan kode.
+        </p>
+        {error && <p role="alert">{error}</p>}
         {code && (
           <p>
             Kode sekali pakai · berlaku 15 menit: <code>{code}</code>
