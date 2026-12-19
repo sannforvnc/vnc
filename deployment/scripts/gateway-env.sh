@@ -2,8 +2,8 @@
 # Source this file from the installer; the API key is never passed as an argument.
 zeta_gateway_configured() {
   [[ -f $1 ]] || return 1
-  awk '
-    /^[[:space:]]*GATEWAY_API_KEY[[:space:]]*=/ {
+  awk -v field="${2:-GATEWAY_API_KEY}" '
+    $0 ~ ("^[[:space:]]*" field "[[:space:]]*=") {
       value=substr($0,index($0,"=")+1)
       sub(/^[[:space:]]*/,"",value); sub(/[[:space:]]*$/,"",value)
     }
@@ -20,9 +20,14 @@ zeta_prompt_gateway() {
     return
   fi
   [[ ! -L $1 ]] || { echo '.env adalah symbolic link; isi API key secara manual pada file tujuan.' >&2; return 1; }
+  local prompt='API key ZetaPay (input tidak ditampilkan): '
+  if [[ -n ${ZETA_FINTAR_KEY:-} ]] || zeta_gateway_configured "$1" FINTAR_API_KEY; then
+    prompt='API key ZetaPay (Enter untuk lewati, input tidak ditampilkan): '
+  fi
   while :; do
-    IFS= read -r -s -u 3 -p 'Masukkan API key payment gateway (input tidak ditampilkan): ' ZETA_GATEWAY_KEY || { echo >&2; return 1; }
+    IFS= read -r -s -u 3 -p "$prompt" ZETA_GATEWAY_KEY || { echo >&2; return 1; }
     echo >&2
+    [[ -z $ZETA_GATEWAY_KEY && $prompt == *lewati* ]] && return 0
     if [[ $ZETA_GATEWAY_KEY =~ [^[:space:]] && ! $ZETA_GATEWAY_KEY =~ [[:cntrl:]] ]] &&
        { [[ $ZETA_GATEWAY_KEY != *"'"* ]] || [[ $ZETA_GATEWAY_KEY != *\"* && $ZETA_GATEWAY_KEY != *\\* ]]; }; then break; fi
     echo 'API key tidak boleh kosong, mengandung karakter kontrol, atau menggabungkan petik satu dengan petik dua/backslash.' >&2
@@ -40,4 +45,27 @@ zeta_save_gateway() {
     return 1
   fi
   unset ZETA_GATEWAY_KEY
+}
+
+zeta_prompt_fintar() {
+  zeta_gateway_configured "$1" FINTAR_API_KEY && return 0
+  [[ ! -L $1 ]] || return 1
+  while :; do
+    IFS= read -r -s -u 3 -p 'API key Fintar (opsional, Enter untuk lewati): ' ZETA_FINTAR_KEY || return 1
+    echo >&2
+    [[ -z $ZETA_FINTAR_KEY || $ZETA_FINTAR_KEY =~ ^ft_(live|test)_[A-Za-z0-9_-]+$ ]] && return 0
+    echo 'Format key Fintar tidak valid. Gunakan key live atau test dari dashboard.' >&2
+  done
+}
+zeta_save_fintar() {
+  [[ -n ${ZETA_FINTAR_KEY:-} ]] || return 0
+  local file=$1 temp
+  [[ -f $file && ! -L $file ]] || return 1
+  temp=$(mktemp "$(dirname "$file")/.env.XXXXXXXX")
+  if ! { cp --preserve=mode,ownership -- "$file" "$temp" && printf '\nFINTAR_API_KEY=%s\n' "$ZETA_FINTAR_KEY" >> "$temp" && mv -f -- "$temp" "$file"; }; then
+    rm -f -- "$temp"
+    unset ZETA_FINTAR_KEY
+    return 1
+  fi
+  unset ZETA_FINTAR_KEY
 }

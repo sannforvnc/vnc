@@ -391,7 +391,7 @@ export function startVps() {
           `insert into jobs(kind,target) select case when o.source='manual' then 'suspend' else 'delete' end,i.id::text from vps_instances i join vps_orders o using(id) where expires<now()-interval '1 day' and i.status<>'deleted' and (o.source<>'manual' or i.status in ('active','stopped')) and not exists(select from jobs where target=i.id::text) on conflict do nothing`,
         );
         await query(
-          `update vps_orders o set status='cancelled' from invoices i where o.invoice=i.id and o.status='pending' and (i.status='FAILED' or (i.status='EXPIRED' and i.payment_poll_verified_at>i.expires+interval '10 minutes'))`,
+          `update vps_orders o set status='cancelled' from invoices i where o.invoice=i.id and o.status='pending' and (i.gateway='zetapay' or i.provider is null) and (i.status='FAILED' or (i.status='EXPIRED' and i.payment_poll_verified_at>i.expires+interval '10 minutes'))`,
         );
         await query(
           `insert into notifications(uid,message) select o.uid,case when o.source='manual' then 'VPS segera berakhir. Layanan ditangguhkan setelah tenggang 24 jam.' else 'VPS segera berakhir. Cadangkan data sebelum dihapus setelah tenggang 24 jam.' end from vps_orders o join vps_instances i using(id) where i.expires between now() and now()+interval '1 day' and o.status='active' and not exists(select 1 from notifications n where n.uid=o.uid and n.message like 'VPS segera berakhir%' and n.created>now()-interval '1 day')`,

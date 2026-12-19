@@ -128,6 +128,12 @@ export async function settleTopup(q, invoice) {
     kind: "topup",
     delta: String(invoice.plan.price),
     invoice: invoice.id,
-    note: "Top up QRIS",
+    note:
+      "Top up " +
+      (invoice.method === "qris_v1"
+        ? "QRIS v1"
+        : invoice.method === "qris_v2"
+          ? "QRIS v2"
+          : "VA " + invoice.method.slice(3).toUpperCase()),
   });
 }

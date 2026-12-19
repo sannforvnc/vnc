@@ -5,6 +5,11 @@ id="smtp2go"
 description="SMTP2GO API key"
 regex='''api-[A-Za-z0-9]{32}'''
 
+[[rules]]
+id="fintar"
+description="Fintar API key"
+regex='''ft_(?:test|live)_[A-Za-z0-9_-]{6,}'''
+
 [allowlist]
 description="Explicitly public Firebase web client identifier, not a server credential"
 regexes=['''AIzaSyAvDKY6Q9fbtPn5Hc-1HbzgoxdfziSRuBw''']

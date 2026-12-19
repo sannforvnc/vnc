@@ -26,7 +26,13 @@ Drain menutup penerimaan sesi, termasuk permintaan restart. Tunggu sesi berakhir
 
 Buka **Admin → Jual Akun Cloud**. Superadmin dapat mengatur nama, deskripsi, harga dan status produk, lalu menambah login, akses serta petunjuk pada setiap stok. Perubahan dan penambahan stok memerlukan kata sandi superadmin dan kode 2FA bila aktif. Akses stok terenkripsi memakai VPS_SECRET_KEY; jaga kunci dan cadangan sesuai panduan keamanan. Stok yang belum terjual dapat dihapus. Tidak ada integrasi otomatis yang memverifikasi kepemilikan, kuota, status trial atau izin transfer akun: periksa sebelum memasukkan stok dan jelaskan batasannya. Harga AWS perlu diisi admin.
 
-Pembeli membuka **Akun Cloud**, membayar lewat saldo atau QRIS lalu membuka **Akun Saya**. Akses hanya ditampilkan setelah verifikasi ulang akun. QRIS tidak mengunci stok; bila stok habis sebelum konfirmasi pembayaran, nilai produk dikembalikan ke saldo. Pembeli dapat melaporkan masalah login lewat Bantuan dalam 10 menit setelah penyerahan. Pemeriksaan dan penyelesaian laporan dilakukan admin secara manual.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2b378c8bc71bcef7546dc19e45ff89115a0bea58bbb91319008ccfa7d27e3e34 -->
+
+Pembeli membuka **Akun Cloud**, membayar lewat saldo, QRIS atau VA lalu membuka **Akun Saya**. Akses hanya ditampilkan setelah verifikasi ulang akun. Pembayaran online tidak mengunci stok; bila stok habis sebelum konfirmasi pembayaran, nilai produk dikembalikan ke saldo. Pembeli dapat melaporkan masalah login lewat Bantuan dalam 10 menit setelah penyerahan. Pemeriksaan dan penyelesaian laporan dilakukan admin secara manual.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 
 <!-- /coderabbit-ai-generated:v1 -->
@@ -81,7 +87,13 @@ Batas belanja global dan akun, kuota, serta tombol penghentian tetap berlaku; ak
 
 <!-- /coderabbit-ai-generated:v1 -->
 4. Verifikasi kontak lewat kanal bantuan sebelum menandai akun terverifikasi. Batas awal tiga VPS. Pesanan pertama ≥16 GB dapat ditinjau sebelum pembuatan. **Buat VPS gratis** memilih penerima, paket, lokasi, OS, jenis akses, alasan dan durasi (kosong = tanpa batas). Kuota dan anggaran tetap terpakai. Cabut dengan Hapus. Hentikan semua provisioning memblokir penjualan dan pembuatan baru, tidak membatalkan permintaan yang sudah dikirim.
-5. Pelanggan memilih `/vps` lalu membayar via saldo atau QRIS dan melihat `/my-vps`. Akses awal: pengguna `zeta`, kata sandi acak atau SSH Ed25519. Ubah kata sandi SSH setelah login. Kata sandi awal bukan kata sandi terkini. Aksi tersedia: mulai, matikan, mulai ulang, firewall SSH/Web/RDP (port saja, tidak memasang layanan), perpanjang saldo setelah jendela aktivasi sebelum kedaluwarsa, hapus permanen dengan konfirmasi. Mematikan server tidak mengakhiri biaya. Hapus otomatis setelah lewat tenggang 24 jam. Tidak ada snapshot otomatis.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:6f91e89fb82cde68d441302d2f94c4a8b50034baee3e9438571d3dc2173f5762 -->
+
+5. Pelanggan memilih `/vps` lalu membayar via saldo, QRIS atau VA dan melihat `/my-vps`. Akses awal: pengguna `zeta`, kata sandi acak atau SSH Ed25519. Ubah kata sandi SSH setelah login. Kata sandi awal bukan kata sandi terkini. Aksi tersedia: mulai, matikan, mulai ulang, firewall SSH/Web/RDP (port saja, tidak memasang layanan), perpanjang saldo setelah jendela aktivasi sebelum kedaluwarsa, hapus permanen dengan konfirmasi. Mematikan server tidak mengakhiri biaya. Hapus otomatis setelah lewat tenggang 24 jam. Tidak ada snapshot otomatis.
+
+<!-- /coderabbit-ai-generated:v1 -->
 6. Garansi aktivasi 10 menit sejak provider aktif dengan IP: pemeriksaan status dan keterjangkauan TCP 22 IPv4 pada IP pesanan yang cocok, bukan verifikasi password. Kegagalan provider yang terkonfirmasi saat aktivasi mengembalikan dana ke saldo; penolakan SSH saja dapat disebabkan konfigurasi pelanggan dan perlu pemeriksaan manual. Aksi **Lapor tidak bisa login** membuat laporan. Pantau laporan, tag `zeta-order-…`, pesanan tertunda dan anomali setiap hari. Periksa sumber daya yang belum cocok langsung di provider; sistem tidak menghapus yatim secara spekulatif. Bila ada penyalahgunaan, tangguhkan dari pesanan, simpan bukti dan hubungi provider. Pengawasan otomatis CPU/trafik dan tindakan abuse berbasis telemetri belum tersedia.
 
 Referensi operator: [Civo Instances](https://www.civo.com/api/instances), [quota](https://www.civo.com/api/quota), [VPC](https://www.civo.com/api/vpc), [harga](https://www.civo.com/pricing). DigitalOcean, Linode, Vultr, Hetzner dan AWS Lightsail belum dibuka untuk penjualan. Validasi ulang syarat reseller dan biaya saat berhenti untuk masing-masing sebelum membuka penjualan. <!-- coderabbit-ai-generated:v1 -->
@@ -138,7 +150,17 @@ Alias `/jar-manager` dan `/jad-manager` membuka koleksi, `/vnc` dan `/instances`
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:5b7948a4797007e58b3188ece56974ea472fa2bc9b327dce2c41fd852e20ae62 -->
+
+### Invoice pembayaran online
+
+Buka **Pembayaran → Invoice Pembayaran**. Cocokkan UUID, gateway, metode dan total. **Cek status** meminta status langsung dari penyedia. Untuk UNKNOWN, periksa invoice yang sama; jangan menambah saldo manual hanya berdasarkan bukti transfer. Konfirmasi VA bisa memerlukan beberapa jam. Periksa antrean tinjauan VPS bila kuota sudah penuh saat pembayaran masuk. Lihat [konfigurasi Fintar](INSTALL.md) dan [aturan nominal](API.md).
+
 ### Cek pembayaran dan aktivasi sesi
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Dari direktori aplikasi, jalankan sebagai pengguna layanan yang bisa membaca konfigurasi database (ganti `123` dengan ID pelanggan):
 

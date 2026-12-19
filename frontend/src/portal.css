@@ -323,3 +323,20 @@
   color: white;
   overflow-wrap: anywhere;
 }
+
+.payChoice, .instrument {
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ gap: .65rem;
+ min-width:0;
+ text-align:left;
+ overflow-wrap:anywhere;
+}
+.payChoice :is(label,select,input), .instrument img {
+ min-width:0;
+ width:100%;
+ max-width:100%;
+}
+.instrument img { max-width:240px; margin:auto; }
+.instrument strong { font-size:1.4rem; user-select:all; }
+.instrument ol {list-style:decimal; padding-left:1.4em;}

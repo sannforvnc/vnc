@@ -110,14 +110,17 @@ exec /usr/bin/install "${args[@]}"
             for file in bin_dir.iterdir():
                 file.chmod(0o755)
             env = dict(os.environ, PATH=str(bin_dir)+':'+os.environ['PATH'], FAKE_STATE=str(root))
-            code, output = execute(installer, app, env, {'API key SMTP2GO (tersembunyi)': 'sample-only', 'input tidak ditampilkan': KEY, 'Kata sandi admin pertama (minimal 12 karakter)': PASSWORD})
+            fintar = 'ft_' + 'test_' + os.urandom(12).hex()
+            code, output = execute(installer, app, env, {'API key Fintar': fintar, 'API key SMTP2GO (tersembunyi)': 'sample-only', 'input tidak ditampilkan': KEY, 'Kata sandi admin pertama (minimal 12 karakter)': PASSWORD})
             self.assertEqual(code, 0, output)
             self.assertIn('Instalasi selesai', output)
             self.assertNotIn(KEY, output)
+            self.assertNotIn(fintar, output)
             self.assertNotIn(PASSWORD, output)
             config = app / '.env'
             self.assertEqual(config.stat().st_mode & 0o777, 0o640)
             before = config.read_bytes()
+            self.assertIn(("FINTAR_API_KEY=" + fintar).encode(), before)
             self.assertEqual(before.count(b"\nVPS_SECRET_KEY="), 1)
             env_check = dict(os.environ, EXPECTED=KEY)
             env_check.pop('GATEWAY_API_KEY', None)

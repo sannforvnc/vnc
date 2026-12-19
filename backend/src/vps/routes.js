@@ -1,3 +1,4 @@
+import { selection } from "../gateways/index.js";
 import { internal, publicServer, publicId } from "./public.js";
 import { account, provider } from "./accounts.js";
 import { verify } from "../region-admin.js";
@@ -20,8 +21,7 @@ export function vps(customer) {
   );
   customer.post("/wallet/buy", limit(), async ({ uid, body }, res, next) => {
     if (body.kind !== "vps") return next();
-    if (body.payment === "qris")
-      check(process.env.GATEWAY_API_KEY, "QRIS belum tersedia", 503);
+    if (body.payment === "qris") await selection(body);
     const result = await checkout(uid, body);
     if (result.issue) await issueInvoice(result.invoice, result);
     res.json({ id: publicId(result.id), invoice: result.invoice });

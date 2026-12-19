@@ -1,3 +1,4 @@
+import { fields, selection, insertInvoice } from "../gateways/index.js";
 import { alias, label as cleanLabel } from "./public.js";
 import { allowed, quote, usage, fxRate } from "./pricing.js";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -18,6 +19,7 @@ export const orderSchema = z.object({
     .optional(),
   terms: z.literal(true),
   payment: z.enum(["wallet", "qris"]),
+  ...fields,
 });
 export const offers = `select p.id plan,p.name,p.price,p.unit,p.ram_mb,p.vcpu,s.disk_gb,s.slug,r.account,r.code region,r.name location,i.image,i.name os,m.cost,m.period,a.secret,a.provider,a.weight,a.max_instances,a.budget,a.auto_catalog,m.override_reason from vps_plans p join vps_plan_provider_map m on p.id=m.plan join provider_accounts a on a.id=m.account join vps_sizes s on s.account=a.id and s.slug=m.slug and s.ram_mb=p.ram_mb and s.vcpu=p.vcpu join vps_regions r on r.account=a.id join vps_images i on i.account=a.id and i.region=r.code where a.status='active' and a.synced>now()-interval '26 hours' and r.code=any(a.regions) and r.visible and r.available and i.available and i.visible and s.available and p.active and p.unit is not null`;
 export const event = (q, id, text) =>
@@ -29,6 +31,38 @@ export const job = (q, kind, target) =>
   ]);
 export async function paid(q, id, approved = false) {
   if (!approved) {
+    // An unpaid checkout reserves no capacity. Serialize admission again when
+    // money arrives; a paid order over quota needs review, never silent loss.
+    const [online] = await q(
+      "select account,uid,cost from vps_orders where id=$1 and status='pending' and source='qris'",
+      [id],
+    );
+    if (online) {
+      const [policy] = await q("select * from vps_policy for update");
+      const [provider] = await q(
+        "select max_instances,budget,status from provider_accounts where id=$1",
+        [online.account],
+      );
+      const [owner] = await q(
+        "select count(*)::int n from vps_orders where uid=$1 and status not in ('pending','deleted','refunded','cancelled')",
+        [online.uid],
+      );
+      const used = await usage(q);
+      const account = used.find((x) => x.account === online.account);
+      if (
+        policy.paused ||
+        provider.status !== "active" ||
+        owner.n >= policy.per_user ||
+        (account?.n || 0) >= provider.max_instances ||
+        (account?.spend || 0) + Number(online.cost) > Number(provider.budget) ||
+        used.reduce((s, r) => s + r.spend, Number(online.cost)) >
+          Number(policy.budget) ||
+        used.reduce((s, r) => s + r.recent, 0) >= policy.hourly
+      ) {
+        await q("update vps_orders set status='review' where id=$1", [id]);
+        return event(q, id, "Pembayaran diterima, menunggu tinjauan kuota");
+      }
+    }
     const review = await q(
       `update vps_orders o set status='review' from vps_plans p,vps_policy l where o.id=$1 and o.status='pending' and o.source<>'admin_grant' and p.id=o.plan and p.ram_mb>=16384 and l.review and not exists(select 1 from vps_orders prev join vps_plans pp on prev.plan=pp.id where prev.uid=o.uid and pp.ram_mb>=16384 and prev.status='active') returning o.id`,
       [id],
@@ -78,6 +112,7 @@ export async function checkout(uid, input, grant, make = provider) {
     check(pair, "Pilihan tidak tersedia", 409);
     Object.assign(b, pair);
   }
+  const m = b.payment === "qris" ? await selection(b, undefined, true) : null;
   return tx(async (q) => {
     const [policy] = await q("select * from vps_policy for update");
     const [user] = await q(
@@ -92,6 +127,14 @@ export async function checkout(uid, input, grant, make = provider) {
       b.requestId,
     ]);
     if (prior) {
+      if (prior.invoice)
+        check(
+          (
+            await q("select method from invoices where id=$1", [prior.invoice])
+          )[0]?.method === b.method,
+          "Metode pesanan berbeda",
+          409,
+        );
       check(
         prior.uid === uid &&
           prior.plan === b.plan &&
@@ -109,7 +152,7 @@ export async function checkout(uid, input, grant, make = provider) {
     }
     check(!policy.paused, "Penjualan VPS dijeda", 409);
     const [counts] = await q(
-      `select count(*) filter(where uid=$1 and status not in ('refunded','deleted','cancelled'))::int n,count(*) filter(where aid=$2 and created>=current_date)::int gratis from vps_orders`,
+      `select count(*) filter(where uid=$1 and status not in ('pending','refunded','deleted','cancelled'))::int n,count(*) filter(where aid=$2 and created>=current_date)::int gratis from vps_orders`,
       [uid, grant?.aid],
     );
     check(counts.n < policy.per_user, "Batas VPS akun tercapai", 409);
@@ -141,7 +184,7 @@ export async function checkout(uid, input, grant, make = provider) {
         )
           continue;
         const [pending] = await q(
-          `select count(*) n,coalesce(sum(p.ram_mb),0) ram,coalesce(sum(p.vcpu),0) cpu,coalesce(sum(s.disk_gb),0) disk from vps_orders o join vps_plans p on p.id=o.plan join vps_sizes s on s.account=o.account and o.slug=s.slug where o.account=$1 and o.status in ('pending','paid','review','provisioning')`,
+          `select count(*) n,coalesce(sum(p.ram_mb),0) ram,coalesce(sum(p.vcpu),0) cpu,coalesce(sum(s.disk_gb),0) disk from vps_orders o join vps_plans p on p.id=o.plan join vps_sizes s on s.account=o.account and o.slug=s.slug where o.account=$1 and o.status in ('paid','review','provisioning')`,
           [a.account],
         );
         if (
@@ -165,11 +208,15 @@ export async function checkout(uid, input, grant, make = provider) {
       price = grant ? 0 : a.price;
     const days = grant ? grant.days : { day: 1, week: 7, month: 30 }[a.unit];
     if (invoice)
-      await q("insert into invoices(id,uid,kind,plan) values($1,$2,'vps',$3)", [
+      await insertInvoice(
+        q,
         invoice,
         uid,
+        null,
         { price, name: "VPS " + cleanLabel(a.name, "Cloud"), order: id },
-      ]);
+        "vps",
+        m,
+      );
     await q(
       `insert into vps_orders(id,uid,plan,account,region,image,slug,source,aid,reason,status,price,cost,days,login_key,invoice,terms_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',$11,$12,$13,$14,$15,now())`,
       [

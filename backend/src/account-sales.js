@@ -1,3 +1,4 @@
+import { fields, selection, insertInvoice } from "./gateways/index.js";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import argon2 from "argon2";
@@ -69,9 +70,11 @@ export async function orderAccount(user, input) {
       product: positive,
       price: positive,
       payment: z.enum(["wallet", "qris"]),
+      ...fields,
       terms: z.literal(true),
     })
     .parse(input);
+  const m = b.payment === "qris" ? await selection(b, undefined, true) : null;
   return tx(async (q) => {
     const [u] = await q(
       "select id from users where id=$1 and not suspended for update",
@@ -82,6 +85,16 @@ export async function orderAccount(user, input) {
       b.requestId,
     ]);
     if (previous) {
+      if (previous.invoice)
+        check(
+          (
+            await q("select method from invoices where id=$1", [
+              previous.invoice,
+            ])
+          )[0]?.method === b.method,
+          "Metode pesanan berbeda",
+          409,
+        );
       check(
         previous.uid === user &&
           previous.product === b.product &&
@@ -109,9 +122,14 @@ export async function orderAccount(user, input) {
     );
     const invoice = b.payment === "qris" ? randomUUID() : null;
     if (invoice)
-      await q(
-        "insert into invoices(id,uid,kind,plan) values($1,$2,'cloud_account',$3)",
-        [invoice, user, { name: p.name, price: p.price, order: b.requestId }],
+      await insertInvoice(
+        q,
+        invoice,
+        user,
+        null,
+        { name: p.name, price: p.price, order: b.requestId },
+        "cloud_account",
+        m,
       );
     await q(
       "insert into account_orders(id,uid,product,price,payment,invoice,status,terms_accepted) values($1,$2,$3,$4,$5,$6,'pending',now())",
@@ -132,8 +150,7 @@ export async function orderAccount(user, input) {
 }
 export function accountSales(api, customer, admin, issueInvoice) {
   customer.post("/account-order", limit(), async (req, res) => {
-    if (req.body.payment === "qris")
-      check(process.env.GATEWAY_API_KEY, "QRIS belum tersedia", 503);
+    if (req.body.payment === "qris") await selection(req.body);
     const result = await orderAccount(req.uid, req.body);
     if (result.issue) await issueInvoice(result.invoice, result);
     res.json({ id: result.id, invoice: result.invoice });

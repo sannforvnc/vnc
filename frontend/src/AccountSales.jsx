@@ -1,3 +1,4 @@
+import { PaymentChoice } from "./Payments";
 import React, { useEffect, useState } from "react";
 import { Cloud, KeyRound } from "lucide-react";
 const money = (n) => "Rp" + Number(n).toLocaleString("id-ID");
@@ -25,7 +26,6 @@ function useLoad(api, path) {
 export function AccountCatalog({ api, run, tell }) {
   const [rows, , err] = useLoad(api, "account-catalog"),
     [chosen, set] = useState(),
-    [payment, choose] = useState("wallet"),
     [requestId, newId] = useState(crypto.randomUUID());
   return (
     <section className="shelf">
@@ -68,12 +68,13 @@ export function AccountCatalog({ api, run, tell }) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            const payment = Object.fromEntries(new FormData(e.currentTarget));
             run(async () => {
               const o = await api("account-order", {
                 requestId,
                 product: chosen.id,
                 price: chosen.price,
-                payment,
+                ...payment,
                 terms: true,
               });
               location.assign(o.invoice ? "/payments" : "/my-accounts");
@@ -83,16 +84,10 @@ export function AccountCatalog({ api, run, tell }) {
           <h2>
             Pesan {chosen.name} · {money(chosen.price)}
           </h2>
-          <label>
-            Pembayaran
-            <select value={payment} onChange={(e) => choose(e.target.value)}>
-              <option value="wallet">Saldo</option>
-              <option value="qris">QRIS</option>
-            </select>
-          </label>
+          <PaymentChoice api={api} withWallet price={chosen.price} />
           <p>
-            Jika stok terakhir habis saat QRIS terkonfirmasi, dana masuk ke
-            saldo.
+            Jika stok terakhir habis saat pembayaran online terkonfirmasi, dana
+            masuk ke saldo.
           </p>
           <label>
             <input required type="checkbox" /> Saya memahami batas garansi login

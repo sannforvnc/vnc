@@ -19,7 +19,7 @@ export const fxRate = async (q) =>
   (await q("select * from fx_rates order by id desc limit 1"))[0];
 export async function usage(q) {
   return q(
-    `select account, count(*) filter(where status not in ('deleted','refunded','cancelled'))::int n, sum(cost)::float spend,count(*) filter(where created>now()-interval '1 hour')::int recent from vps_orders where status<>'cancelled' and (created>=date_trunc('month',now()) or created>=now()-interval '1 hour' or status not in ('deleted','refunded')) group by account`,
+    `select account, count(*) filter(where status not in ('deleted','refunded','cancelled'))::int n, sum(cost)::float spend,count(*) filter(where created>now()-interval '1 hour')::int recent from vps_orders where status not in ('cancelled','pending') and (created>=date_trunc('month',now()) or created>=now()-interval '1 hour' or status not in ('deleted','refunded')) group by account`,
   );
 }
 export function allowed(a, policy, fx, used) {

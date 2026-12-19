@@ -1,3 +1,5 @@
+import { methods } from "./gateways/index.js";
+import { webhook as fintarWebhook } from "./gateways/webhook.js";
 import { regionAdmin, verify } from "./region-admin.js";
 import { authentication, googleEnabled, sessionCookie } from "./auth.js";
 import { emailRoutes, webhook } from "./mail/routes.js";
@@ -180,6 +182,11 @@ app.use(
 );
 const api = express.Router();
 app.use("/api", api);
+api.post(
+  "/fintar/webhook",
+  express.raw({ type: "application/json", inflate: false }),
+  fintarWebhook,
+);
 api.use(rateLimit({ limit: 180, windowMs: 60000 }));
 api.get("/health", async (req, res) => res.json(await query("select 1 as ok")));
 // Read only the release published after the main deployment passes its checks.
@@ -207,6 +214,7 @@ api.get("/announcement", async (req, res) =>
   res.json((await query("select announcement from email_settings"))[0]),
 );
 catalog(api);
+api.get("/payment-methods", async (req, res) => res.json(await methods()));
 accountCatalog(api);
 protect(api);
 authentication(api, isAdmin);
@@ -412,7 +420,7 @@ customer.get("/me", async ({ uid, account }, res) => {
       [uid],
     ),
     query(
-      "select * from invoices where uid=$1 order by created desc limit 60",
+      "select id,plan,kind,created,total,status,expires,gateway,method,fee_bearer,fee,livemode,case when status='PENDING' and expires>now() then payment end payment,case when gateway='zetapay' then provider end provider from invoices where uid=$1 order by created desc limit 60",
       [uid],
     ),
     query(
@@ -450,6 +458,7 @@ customer.get("/me", async ({ uid, account }, res) => {
     configs,
     categories,
     wallet: wallet[0],
+    methods: await methods(),
     qr: !!process.env.GATEWAY_API_KEY,
   });
 });
@@ -512,15 +521,24 @@ customer.post("/read", async ({ uid }, res) =>
   ),
 );
 customer.post("/purchase", async ({ uid, body }, res) => {
-  check(process.env.GATEWAY_API_KEY, "QRIS belum tersedia", 503);
-  res.json(await purchase(uid, id.parse(body.id)));
+  res.json(
+    await purchase(uid, id.parse(body.id), undefined, {
+      method: body.method,
+      delivery: body.delivery,
+    }),
+  );
 });
 const rupiah = z
   .union([z.string(), z.number().int().positive().max(Number.MAX_SAFE_INTEGER)])
   .transform(String)
   .pipe(z.string().regex(/^[1-9][0-9]{0,19}$/));
 customer.post("/wallet/topup", async ({ uid, body }, res) =>
-  res.json(await topUp(uid, Number(rupiah.parse(body.amount)))),
+  res.json(
+    await topUp(uid, Number(rupiah.parse(body.amount)), undefined, {
+      method: body.method,
+      delivery: body.delivery,
+    }),
+  ),
 );
 customer.post("/wallet/buy", async ({ uid, body }, res) =>
   res.json(
@@ -714,7 +732,7 @@ admin.get("/me", async ({ account }, res) => {
         withDiagnosis,
       ),
       invoices: await query(
-        "select * from invoices order by created desc limit 200",
+        "select id,uid,plan,kind,created,total,status,expires,gateway,method,fee_bearer,fee,net,livemode,provider from invoices order by created desc limit 200",
       ),
       audit: await query(
         "select coalesce(email,'Sistem') email,action,created from audit_logs left join admins on admins.id=aid order by created desc limit 300",

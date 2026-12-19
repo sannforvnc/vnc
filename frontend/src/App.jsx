@@ -1,3 +1,4 @@
+import { PaymentChoice, Instrument } from "./Payments";
 import { AccountCatalog, AccountOrders, AccountAdmin } from "./AccountSales";
 import {
   CustomerLogin,
@@ -1516,16 +1517,29 @@ function Content({
               });
           }}
           extra={
-            d.qr
+            d.methods?.length
               ? (p) => (
-                  <button
-                    onClick={() => {
-                      if (confirmPackage(p, "QRIS"))
-                        act("purchase", { id: p.id }, () => go("payments"));
-                    }}
+                  <form
+                    onSubmit={submit((b) => {
+                      if (
+                        confirmPackage(
+                          p,
+                          b.method.replace("_", " ").toUpperCase(),
+                        )
+                      )
+                        act("purchase", { ...b, id: p.id }, () =>
+                          go("payments"),
+                        );
+                    })}
                   >
-                    {s ? "Perpanjang lewat QRIS" : "Bayar langsung QRIS"}
-                  </button>
+                    <PaymentChoice methods={d.methods} price={p.price}>
+                      {(_, invalid) => (
+                        <button disabled={invalid}>
+                          {s ? "Perpanjang online" : "Bayar online"}
+                        </button>
+                      )}
+                    </PaymentChoice>
+                  </form>
                 )
               : null
           }
@@ -1550,29 +1564,16 @@ function Content({
                 <input name="code" placeholder="Kode voucher VNC" required />
                 <button>Tukar voucher</button>
               </form>
-              {d.qr ? (
-                <form onSubmit={submit((b) => act("wallet/topup", b))}>
-                  <label>
-                    Nominal top up (Rp)
-                    <input
-                      name="amount"
-                      type="number"
-                      min="1"
-                      max="10000000"
-                      step="1"
-                      inputMode="numeric"
-                      required
-                    />
-                  </label>
-                  <button className="primary">Buat QRIS top up</button>
-                </form>
-              ) : (
-                <p>QRIS top up belum tersedia. Hubungi dukungan.</p>
-              )}
-              <p>
-                Saldo masuk setelah pembayaran terverifikasi. Nominal QRIS dapat
-                berbeda dari saldo yang masuk karena kode unik.
-              </p>
+              <form onSubmit={submit((b) => act("wallet/topup", b))}>
+                <PaymentChoice methods={d.methods}>
+                  {(_, invalid) => (
+                    <button className="primary" disabled={invalid}>
+                      Buat pembayaran top up
+                    </button>
+                  )}
+                </PaymentChoice>
+              </form>
+              <p>Saldo masuk setelah pembayaran terverifikasi.</p>
               <a href="/packages">Lihat paket</a>
             </article>
             <h3>Riwayat saldo</h3>
@@ -1590,7 +1591,7 @@ function Content({
                             vps: "Pembelian VPS",
                             refund: "Pengembalian VPS",
                             renew: "Perpanjangan VPS",
-                          }[entry.kind] || "Top up QRIS"}
+                          }[entry.kind] || "Top up saldo"}
                   </strong>
                   <p>
                     {entry.note} · {date(entry.created)} · {money(entry.amount)}{" "}
@@ -1601,7 +1602,7 @@ function Content({
             </List>
           </>
         )}
-        <h3>Invoice QRIS</h3>
+        <h3>Invoice Pembayaran</h3>
         <List items={invoices}>
           {(i) => (
             <>
@@ -1611,15 +1612,28 @@ function Content({
               <p>
                 {i.plan.name} · {date(i.created)} · {i.id}
               </p>
+              <p>
+                {admin && i.gateway + " · "}
+                {i.method.replace("_", " ").toUpperCase()}
+              </p>
+              {!admin && ["EXPIRED", "FAILED"].includes(i.status) && (
+                <a
+                  className="btn"
+                  href={
+                    {
+                      topup: "/payments",
+                      package: "/packages",
+                      cloud_account: "/cloud-accounts",
+                      vps: "/vps",
+                    }[i.kind]
+                  }
+                >
+                  Buat pembayaran baru
+                </a>
+              )}
               {i.status === "PENDING" && (
                 <>
-                  {!admin && i.provider && (
-                    <img
-                      src={"https://zeetasi.qzz.io/qr/" + i.provider}
-                      width="240"
-                      alt="QRIS"
-                    />
-                  )}
+                  {!admin && <Instrument key={i.id} invoice={i} />}
                   <Countdown end={i.expires} />
                   {!admin && (
                     <p>

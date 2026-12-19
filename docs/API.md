@@ -39,7 +39,37 @@ Semua rute HTTP menggunakan awalan `/api`. Format JSON kecuali upload multipart.
 
 <!-- coderabbit-ai-generated-section:v1:71195a1d2fa5d7e28b8d601915746bbfdfeab9378ea197a83688cc478216a55e -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:eac3584d0dd39f399f5d733d4ab84b59f0df0e94f53def7407ef8d84e02009c7 -->
+
+## Pembayaran online
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b2d731a7fa877796a3bad61ff16e3e82245ddfd385a4e5aba030b89674e0b86a -->
+
+Semua rute memakai awalan `/api`. GET `/payment-methods` dan bidang `methods` pada GET `/me` pelanggan memberikan code, label, min, max, group dan feeBearer untuk Fintar. Katalog Fintar diambil di server, disimpan lima menit dan dibatasi pada metode yang didukung. Jika katalog gagal diambil, server memakai batas bawaan; penyedia tetap bisa menolak transaksi.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+| method | Metode | Minimum nominal |
+|---|---|---:|
+| qris_v1 (bawaan) | ZetaPay, kode unik | Rp500 |
+| qris_v2 | Fintar Direct API, qris | Rp1.000 atau batas katalog yang lebih tinggi |
+| va_bri, va_bni, va_mandiri, va_permata, va_cimb, va_danamon, va_maybank | Virtual Account Fintar | min_amount per bank, bawaan Rp10.000 |
+
+Maksimum Rp10.000.000 atau batas katalog yang lebih rendah. POST `/wallet/topup` menerima misalnya `{"amount":25000,"method":"va_bri"}`. POST `/purchase` menerima id paket dan method. POST `/wallet/buy` untuk kind vps dan `/account-order` tetap memakai payment=qris untuk online, dengan method tambahan; payment=wallet tetap saldo. Harga produk berasal dari database. Untuk Fintar di atas Rp1 juta tampilkan syarat penyerahan digital dan sertakan `delivery` (YYYY-MM-DD hari ini WIB) sebelum mengirim. Server menolak metode yang belum tersedia (503).
+
+FINTAR_FEE_BEARER=customer (bawaan): total bayar = nominal + biaya; net harus sama dengan harga pesanan. merchant: total bayar = harga, biaya mengurangi penerimaan. Batas diperiksa juga pada total jawaban gateway. Saldo dikreditkan sebesar plan.price saja. VA tidak dapat di-refund, tidak memesan stok saat pending; penyelesaian stok habis mengikuti aturan saldo internal. Tidak ada refund API.
+
+POST `/fintar/webhook` memakai Fintar-Event-Id dan Fintar-Signature-V1 (HMAC SHA-256 atas timestamp, titik dan body mentah, toleransi 300 detik). Event payment.paid, payment.expired dan payment.failed memicu GET transaksi. Event valid lain dan duplikat dijawab 200. Hanya GET succeeded dengan identitas, IDR, mode, waktu dan nominal cocok dapat melunasi; pending → PENDING, expired → EXPIRED, failed/canceled → FAILED. Event baru tetap bisa memicu pengecekan setelah gagal/kedaluwarsa. UUID invoice menjadi external_id dan Idempotency-Key; UNKNOWN dicoba ulang dengan data yang sama. Jangan membuat pesanan kedua.
+
+Poller memproses maksimal 20 per putaran sekitar semenit; VA pending lebih dari 30 menit diperiksa tiap 10 menit. Ada cek akhir setelah masa berlaku ditambah 10 menit. Batas GET 1/detik per transaksi dan anggaran 300 permintaan/menit berlaku dalam satu proses; gunakan satu proses per key. Dua portal memakai POST /check dengan id invoice.
+
 ## Zeetasi Pay (ZetaPay)
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Rujukan: https://zeetasi.qzz.io/docs. Isi `GATEWAY_API_KEY` di `.env` pada server ZetaVNC. API key dikirim ke gateway melalui header `X-API-Key`; jangan menyimpannya di frontend. Tidak ada callback URL atau callback secret yang wajib untuk pemeriksaan otomatis. Pengaturan dan pemantauan transaksi di sisi gateway sendiri harus siap, termasuk QRIS dan sesi penyedia yang masih aktif sesuai dokumentasinya.
 
@@ -69,7 +99,13 @@ Webhook adalah opsi tambahan: jika dipakai, isi `CALLBACK_SECRET` pada kedua sis
 
 ## Saldo dan sesi gratis
 
-- Pelanggan: `POST /api/wallet/topup` menerima `amount` (rupiah, Rp1–Rp10.000.000), membuat invoice QRIS, dan memakai verifikasi biasa. Saldo bertambah sesuai nominal top up yang diminta setelah pembayaran sah, tanpa memasukkan selisih kode unik. `GET /api/me` memuat saldo dan 50 transaksi terakhir.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:eb2786b03546206a29b5b03861729f44a159c1cd75d9d983fab596e68c7595bd -->
+
+- Pelanggan: `POST /api/wallet/topup` menerima `amount` dan `method` (batas per metode di atas), membuat invoice pembayaran, dan memakai verifikasi biasa. Saldo bertambah sesuai nominal top up yang diminta setelah pembayaran sah, tanpa memasukkan selisih kode unik atau biaya layanan. `GET /api/me` memuat saldo dan 50 transaksi terakhir.
+
+<!-- /coderabbit-ai-generated:v1 -->
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:89e5f47ccaa67c908b0af9bc4c2877f9cc50fce65803b8c799aff1c11af46ac5 -->
@@ -78,7 +114,13 @@ Webhook adalah opsi tambahan: jika dipakai, isi `CALLBACK_SECRET` pada kedua sis
 
 <!-- coderabbit-ai-generated-section:v1:0088b6acd5c8f51902ea771926330aced90660e017b9ed56f2175056f6efdc1f -->
 
-- Pelanggan: `POST /api/wallet/buy` menerima `id` paket, `price` yang ditampilkan portal, dan `requestId` UUID. Saldo didebit dan paket diaktifkan dalam satu transaksi; ID yang sama untuk transaksi yang sama mencegah pengulangan debit. Pembelian langsung lewat QRIS tetap tersedia. Semua paket dapat dibeli tanpa langganan sebelumnya. Pembelian berikutnya menambah masa aktif dan menetapkan kuota paket sesuai pilihan baru. Slot lama dari transaksi sesi tambahan tetap berlaku sesuai syarat awalnya.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:83508388b57620f04fbbdf8e611001aa8037777d0b585a299433083dbcc7c131 -->
+
+- Pelanggan: `POST /api/wallet/buy` menerima `id` paket, `price` yang ditampilkan portal, dan `requestId` UUID. Saldo didebit dan paket diaktifkan dalam satu transaksi; ID yang sama untuk transaksi yang sama mencegah pengulangan debit. Pembelian langsung lewat QRIS dan VA tetap tersedia. Semua paket dapat dibeli tanpa langganan sebelumnya. Pembelian berikutnya menambah masa aktif dan memakai kuota pilihan baru hanya untuk periode baru. Slot lama dari transaksi sesi tambahan tetap berlaku sesuai syarat awalnya.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

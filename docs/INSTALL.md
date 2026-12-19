@@ -168,7 +168,21 @@ Target server baru Ubuntu 22.04, systemd.
 
 <!-- coderabbit-ai-generated-section:v1:33dbb2dd585f9d9bfd641342e3101d52f4ed2ae90ddeaf24b00e883d3ed3c0ec -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:764e05734f7e985eaa99b5cd6a3067164777c4c815ee779e3d5829ab7d015f21 -->
+
+## Pembayaran Fintar (opsional)
+
+1. Buka [dokumentasi Fintar](https://fintar.id/docs) dan dashboard Developer, buat API key untuk mode yang dipilih. Selesaikan verifikasi KYC sebelum live. Pisahkan database, server, domain webhook dan key uji dari produksi: pembayaran simulasi juga mengaktifkan produk di database yang dihubungkan.
+2. Installer meminta key Fintar secara tersembunyi (Enter untuk lewati). Jika Fintar terisi, ZetaPay boleh dilewati. Untuk instalasi lama, gunakan `sudoedit /opt/zetavnc/.env` sebelum update; pertahankan GATEWAY_API_KEY dan CALLBACK_SECRET untuk invoice lama. Tetapkan FINTAR_API_KEY (awalan ft_test_ atau ft_live_), FINTAR_FEE_BEARER=customer atau merchant, FINTAR_VA_EXPIRES_MINUTES=1440 (1–1440). Jangan simpan key di VITE_ atau masukkan sebagai argumen shell.
+3. Di Developer daftarkan URL HTTPS publik `https://<domain>/api/fintar/webhook` pada mode yang sesuai. Pilih payment.paid, payment.expired, payment.failed. Salin signing secret ke FINTAR_WEBHOOK_SECRET_TEST untuk test atau FINTAR_WEBHOOK_SECRET untuk live. Secret keduanya berbeda. Perpindahan URL tidak mengganti secret. Saat rotasi, dua nilai v1 diterima selama masa transisi penyedia 24 jam; ganti secret server dalam waktu itu.
+4. Pastikan waktu server sinkron dan Cloudflare tidak memberikan challenge JavaScript pada POST webhook. Jaga izin .env root:zetavnc 0640. Jalankan migrasi, build dan restart sesuai prosedur update saat tidak ada sesi AFK. Periksa metode di Pembayaran. Polling tetap berjalan bila webhook terlambat.
+5. Di Sandbox, buat invoice QRIS v2 dan VA lalu gunakan token setelah /p/ dari checkout_url respons create di lingkungan uji privat (portal tidak menyimpan URL itu). Dari server uji POST ke `https://api.fintar.id/api/v1/checkout/{token}/simulate-payment` dengan JSON `{"outcome":"succeeded"}` atau `{"outcome":"expired"}`. Jangan mencatat URL atau token. Pastikan event muncul di dashboard, respons 200, status dan mutasi sesuai, pengiriman ulang tidak menggandakan saldo. QR/VA uji bukan alat pembayaran nyata. QRIS v1 diuji terpisah di ZetaPay.
+
 ## Pengaturan `.env` dan ZetaPay
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

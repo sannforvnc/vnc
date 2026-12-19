@@ -320,6 +320,64 @@ test("VPS transactions and HTTP provider", async (t) => {
     1,
   );
   assert.equal((await query("select balance from users"))[0].balance, "6000");
+  await t.test("Fintar QRIS VPS hanya mengantrekan satu aktivasi", async () => {
+    await query("update vps_policy set hourly=10");
+    process.env.FINTAR_API_KEY = "ft_test_" + randomUUID();
+    const original = global.fetch;
+    let result;
+    try {
+      global.fetch = async (url, opts) => {
+        if (url.startsWith("http://127.0.0.1:")) return original(url, opts);
+        if (url.endsWith("/payment_methods"))
+          return Response.json({ data: [{ code: "qris", type: "qr" }] });
+        if (opts.body) {
+          const body = JSON.parse(opts.body);
+          result = {
+            id: "payreq_" + body.external_id,
+            external_id: body.external_id,
+            status: "pending",
+            amount: 5250,
+            net: 5000,
+            fee: 250,
+            fee_bearer: "customer",
+            currency: "IDR",
+            livemode: false,
+            payment: { type: "qr", qr_string: "sample" },
+            expires_at: new Date(Date.now() + 600000).toISOString(),
+          };
+        }
+        return Response.json(result);
+      };
+      const order = await checkout(
+        1,
+        { ...b, payment: "qris", method: "qris_v2", requestId: randomUUID() },
+        null,
+        make,
+      );
+      await issueInvoice(order.invoice, order);
+      assert.equal(
+        (await query("select * from jobs where target=$1", [order.id])).length,
+        0,
+      );
+      Object.assign(result, {
+        status: "succeeded",
+        paid_at: new Date().toISOString(),
+      });
+      await reconcile(order.invoice, 1);
+      await reconcile(order.invoice, 1);
+      assert.equal(
+        (
+          await query("select * from jobs where target=$1 and kind='create'", [
+            order.id,
+          ])
+        ).length,
+        1,
+      );
+    } finally {
+      global.fetch = original;
+      delete process.env.FINTAR_API_KEY;
+    }
+  });
   await t.test(
     "Civo token connects and discovers selectable sizes without inventing prices",
     async () => {

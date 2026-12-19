@@ -3,87 +3,122 @@ import { paid } from "./vps/orders.js";
 import { createHmac, timingSafeEqual, randomUUID } from "node:crypto";
 import { query, tx, grant, check } from "./db.js";
 import { settleTopup } from "./wallet.js";
-export async function gateway(path, body) {
-  check(process.env.GATEWAY_API_KEY, "QRIS belum tersedia", 503);
-  const res = await fetch("https://zeetasi.qzz.io/" + path, {
-    method: "POST",
-    headers: {
-      "X-API-Key": process.env.GATEWAY_API_KEY,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(12000),
-  });
-  const data = await res.json();
-  check(res.ok && data.success, "Gateway tidak dapat memproses invoice", 502);
-  return data;
-}
-export async function purchase(uid, pid, send = gateway) {
+import * as zetapay from "./gateways/zetapay.js";
+import * as fintar from "./gateways/fintar.js";
+import { selection, insertInvoice } from "./gateways/index.js";
+const { gateway } = zetapay;
+export { gateway };
+export async function purchase(uid, pid, send = gateway, options = {}) {
   const [plan] = await query("select * from packages where id=$1 and active", [
     pid,
   ]);
   check(plan);
-  return createInvoice(uid, pid, { ...plan, addon: false }, "package", send);
-}
-export function topUp(uid, amount, send = gateway) {
-  check(
-    Number.isSafeInteger(amount) && amount >= 1 && amount <= 10000000,
-    "Nominal top up tidak valid",
-    400,
+  return createInvoice(
+    uid,
+    pid,
+    { ...plan, addon: false },
+    "package",
+    send,
+    options,
   );
+}
+export function topUp(uid, amount, send = gateway, options = {}) {
   return createInvoice(
     uid,
     null,
     { name: "Top up saldo", price: amount },
     "topup",
     send,
+    options,
   );
 }
-async function createInvoice(uid, pid, plan, kind, send) {
-  const id = randomUUID();
-  await query(
-    "insert into invoices(id,uid,pid,plan,kind) values($1,$2,$3,$4,$5)",
-    [id, uid, pid, plan, kind],
-  );
-  return issueInvoice(id, plan, send);
+async function createInvoice(uid, pid, plan, kind, send, options) {
+  const m = await selection(options, options.fetchImpl, send !== gateway);
+  const id = await tx(async (q) => {
+    if (m.code !== "qris_v1") {
+      await q("select id from users where id=$1 for update", [uid]);
+      const [prior] = await q(
+        `select id from invoices where uid=$1 and kind=$2 and method=$3 and plan=$4
+   and livemode=$5 and status in ('CREATING','UNKNOWN') limit 1`,
+        [uid, kind, m.code, plan, fintar.mode()],
+      );
+      if (prior) return prior.id;
+    }
+    const id = randomUUID();
+    await insertInvoice(q, id, uid, pid, plan, kind, m);
+    return id;
+  });
+  return issueInvoice(id, plan, send, options.fetchImpl);
 }
-export async function issueInvoice(id, plan, send = gateway) {
+
+const issuing = new Map();
+export async function issueInvoice(id, plan, send = gateway, fetchImpl) {
+  if (issuing.has(id)) return issuing.get(id);
+  const task = issue(id, send, fetchImpl).finally(() => issuing.delete(id));
+  issuing.set(id, task);
+  return task;
+}
+async function issue(id, send, fetchImpl) {
+  const [i] = await query("select * from invoices where id=$1", [id]);
+  check(i);
+  if (!["UNKNOWN", "CREATING"].includes(i.status)) return { id };
+  const modern = i.gateway === "fintar";
   try {
-    const { data: d } = await send("create-qris", {
-      order_id: id,
-      amount: plan.price,
+    const created = modern
+      ? await fintar.create(
+          i,
+          (
+            await query("select * from fintar_creates where invoice=$1", [id])
+          )[0],
+          fetchImpl,
+        )
+      : await zetapay.create(i, send);
+    await tx(async (q) => {
+      await q(
+        `update invoices set provider=$2,total=$3,status='PENDING',expires=$4,payment=$5,fee=$6,net=$7
+    where id=$1 and status in ('CREATING','UNKNOWN')`,
+        [
+          id,
+          created.providerId,
+          created.total,
+          created.expires,
+          created.payment,
+          created.fee,
+          created.net,
+        ],
+      );
+      if (modern) await q("delete from fintar_creates where invoice=$1", [id]);
     });
-    check(
-      d?.order_id === id &&
-        d.amount === plan.price &&
-        d.currency === "IDR" &&
-        d.status === "PENDING" &&
-        Number.isInteger(d.payable_amount) &&
-        d.payable_amount >= plan.price &&
-        Date.parse(d.expires_at) > Date.now() &&
-        d.invoice_id,
-    );
-    await query(
-      `update invoices set provider=$2,total=$3,status='PENDING',expires=$4 where id=$1 and status='CREATING'`,
-      [id, d.invoice_id, d.payable_amount, d.expires_at],
-    );
     return { id };
   } catch (e) {
-    await query(
-      "update invoices set status='UNKNOWN' where id=$1 and status='CREATING'",
-      [id],
-    );
+    const failed = modern && (e.permanent || e.status === 400);
+    await tx(async (q) => {
+      await q(
+        "update invoices set status=$2, webhook_due=case when $2='FAILED' then null else webhook_due end where id=$1 and status in ('CREATING','UNKNOWN')",
+        [id, failed ? "FAILED" : "UNKNOWN"],
+      );
+      if (failed) await q("delete from fintar_creates where invoice=$1", [id]);
+    });
     throw e;
   }
 }
-export async function reconcile(id, uid, send = gateway, event) {
-  const [i] = await query(
+export async function reconcile(id, uid, send = gateway, event, fetchImpl) {
+  let [i] = await query(
     "select * from invoices where id=$1 and ($2::int is null or uid=$2)",
     [id, uid],
   );
   check(i);
+  check(!event || i.gateway === "zetapay");
   if (i.status === "PAID") return { status: i.status };
-  const r = await send("check-payment", { order_id: id });
+  const modern = i.gateway === "fintar";
+  if (modern && !i.provider) {
+    if (i.status === "FAILED") return { status: i.status };
+    await issueInvoice(id, i.plan, send, fetchImpl);
+    [i] = await query("select * from invoices where id=$1", [id]);
+  }
+  const r = modern
+    ? await fintar.fetchStatus(i, fetchImpl)
+    : await zetapay.fetchStatus(i, send);
   const d = r.data;
   check(
     r.order_id === id &&
@@ -102,6 +137,7 @@ export async function reconcile(id, uid, send = gateway, event) {
     const [locked] = await q("select * from invoices where id=$1 for update", [
       id,
     ]);
+    if (modern) fintar.verify(locked, r.raw);
     if (locked.status === "PAID") return { status: "PAID" };
     check(
       ["PAID", "FAILED", "EXPIRED", "PENDING"].includes(r.status) &&
@@ -149,8 +185,21 @@ export async function reconcile(id, uid, send = gateway, event) {
       else await grant(q, i.uid, i.plan, t.paid_at);
     }
     await q(
-      "update invoices set status=$2,provider=$3,total=$4,expires=$5 where id=$1",
-      [id, r.status, d.invoice_id, d.payable_amount, d.expires_at],
+      // Never clear a newer webhook that arrived during the gateway request.
+      `update invoices set status=$2,provider=$3,total=$4,expires=$5,
+       payment_poll_verified_at=case when webhook_due is not null and $2 in ('FAILED','EXPIRED') then null else now() end,
+       webhook_due=case when $2='PAID' or webhook_due=$8 then null else webhook_due end,
+       fee=coalesce($6,fee),net=coalesce($7,net) where id=$1`,
+      [
+        id,
+        r.status,
+        d.invoice_id,
+        d.payable_amount,
+        d.expires_at,
+        r.raw?.fee,
+        r.raw?.net,
+        i.webhook_due,
+      ],
     );
     return { status: r.status };
   });

@@ -27,6 +27,7 @@ done
 source deployment/scripts/portal-common.sh
 if ! { exec 3</dev/tty; } 2>/dev/null; then echo 'Gunakan terminal interaktif.' >&2; exit 1; fi
 source deployment/scripts/gateway-env.sh
+zeta_prompt_fintar .env
 zeta_prompt_gateway .env
 # Prompt before dependency installation so a new installation needs no later input.
 if ! { command -v psql >/dev/null && id zetavnc >/dev/null 2>&1 && runuser -u zetavnc -- psql -d zetavnc -Atqc 'select 1 from admins limit 1' 2>/dev/null | grep -q 1; }; then
@@ -65,6 +66,7 @@ bash deployment/scripts/cloud-key.sh
 configure_portal "" "" "" "" "$force"
 for host in "$WEB_HOST" "$ADMIN_HOST"; do getent ahosts "$host"; done
 zeta_save_gateway .env
+zeta_save_fintar .env
 install -d -o zetavnc -g zetavnc -m700 storage/backups
 npm ci
 build_portal

@@ -1,3 +1,4 @@
+import { PaymentChoice } from "./Payments";
 import React, { useState, useEffect } from "react";
 import {
   Cloud,
@@ -153,8 +154,8 @@ export function Catalog({ path, Logo, ...props }) {
           <h1>VPS Cloud</h1>
           <p>
             Server virtual dengan IP publik dan akses SSH. Pilih lokasi dan
-            sistem operasi, lalu bayar dengan QRIS atau saldo. Verifikasi kontak
-            melalui Bantuan sebelum memesan.
+            sistem operasi, lalu bayar dengan QRIS, VA, atau saldo. Verifikasi
+            kontak melalui Bantuan sebelum memesan.
           </p>
           <a className="btn" href="/my-vps">
             VPS Saya →
@@ -254,7 +255,7 @@ export function Catalog({ path, Logo, ...props }) {
                   Cloud,
                   "Akun Cloud",
                   "Pilihan akun cloud",
-                  "Pilih akun cloud dari stok admin dan bayar melalui QRIS atau saldo.",
+                  "Pilih akun cloud dari stok admin dan bayar dengan QRIS, VA, atau saldo.",
                   "/cloud-accounts",
                 ],
               ].map(([Icon, title, category, description, href]) => (
@@ -290,7 +291,7 @@ export function Catalog({ path, Logo, ...props }) {
               <div>
                 <b>2</b>
                 <h3>Bayar dengan mudah</h3>
-                <p>Gunakan saldo atau QRIS dari dalam portal.</p>
+                <p>Gunakan saldo atau pembayaran online dari dalam portal.</p>
               </div>
               <div>
                 <b>3</b>
@@ -490,10 +491,7 @@ function Shop({ api, run, tell, grant, done }) {
             </>
           ) : (
             <>
-              <select name="payment" aria-label="Pembayaran">
-                <option value="wallet">Saldo</option>
-                <option value="qris">QRIS</option>
-              </select>
+              <PaymentChoice api={api} withWallet price={plan.price} />
               <label>
                 <input required type="checkbox" /> Saya menyetujui ketentuan
                 berikut.
