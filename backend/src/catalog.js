@@ -1,3 +1,4 @@
+import { label, publicOffer } from "./vps/public.js";
 import { available, canStart } from "./capacity.js";
 import { vitals } from "./vitals.js";
 import { query, check } from "./db.js";
@@ -34,7 +35,9 @@ export async function regions(placement = false) {
       return {
         id,
         name: display(name),
-        ...(placement && { gameNetwork: id ? network && !!h?.restricted : local }),
+        ...(placement && {
+          gameNetwork: id ? network && !!h?.restricted : local,
+        }),
         max,
         used,
         uptime,
@@ -88,7 +91,7 @@ export function catalog(api) {
           await query(
             `select distinct name,available from vps_regions r join provider_accounts a on a.id=r.account where visible and a.status='active'`,
           )
-        ).map((r) => ({ ...r, name: display(r.name) })),
+        ).map((r) => ({ ...r, name: label(display(r.name), "Lokasi cloud") })),
       };
       until = Date.now() + 10000;
     }
@@ -105,19 +108,13 @@ export function catalog(api) {
       )
     )
       .filter((a) => allowed(a, policy, fx, used))
-      .map(({ plan, price, region, location, image, os, disk_gb }) => ({
-        plan,
-        price,
-        region,
-        location,
-        image,
-        os,
-        disk_gb,
-      }));
+      .map(publicOffer);
     res.json({
-      plans: await query(
-        "select id,name,price,unit from vps_plans where active order by ram_mb",
-      ),
+      plans: (
+        await query(
+          "select id,name,price,unit from vps_plans where active order by ram_mb",
+        )
+      ).map((p) => ({ ...p, name: label(p.name, "VPS") })),
       options,
       pendingSizes: await query(
         `select distinct s.ram_mb,s.vcpu,s.disk_gb from vps_sizes s join provider_accounts a on a.id=s.account where s.available and a.auto_catalog and a.status='active' and a.synced>now()-interval '26 hours' and (a.quota->>'instance_count')::int>0 and exists(select 1 from vps_regions r join vps_images i on i.account=r.account and i.region=r.code where r.account=a.id and r.visible and r.available and i.available and i.visible) and not exists(select 1 from vps_plan_provider_map m join vps_plans p on p.id=m.plan where m.account=s.account and m.slug=s.slug and p.active and p.unit is not null) order by s.ram_mb,s.vcpu,s.disk_gb`,

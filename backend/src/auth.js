@@ -88,23 +88,30 @@ async function session(q, req, account, admin = false) {
   await q("delete from tokens where token=$1", [
     digest(req.cookies?.[admin ? "admin" : "customer"]),
   ]);
-  await q("insert into tokens(token,uid,aid,device) values($1,$2,$3,$4)", [
-    digest(token),
-    admin ? null : account.id,
-    admin ? account.id : null,
-    device,
-  ]);
-  return token;
+  const remember = !admin && req.body.remember === true;
+  await q(
+    "insert into tokens(token,uid,aid,device,expires,absolute_end) values($1,$2,$3,$4,now()+case when $5 then interval '720 hours' else interval '12 hours' end,case when $5 then now()+interval '2160 hours' end)",
+    [
+      digest(token),
+      admin ? null : account.id,
+      admin ? account.id : null,
+      device,
+      remember,
+    ],
+  );
+  return { token, remember };
 }
-function cookie(res, token, admin = false) {
-  res
-    .cookie(admin ? "admin" : "customer", token, {
-      httpOnly: true,
-      sameSite: "strict",
-      secure: process.env.NODE_ENV === "production",
-      maxAge: 43200000,
-    })
-    .json({ ok: true });
+export function sessionCookie(res, token, admin, maxAge) {
+  res.cookie(admin ? "admin" : "customer", token, {
+    httpOnly: true,
+    sameSite: admin ? "strict" : "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge,
+  });
+}
+function cookie(res, { token, remember }, admin = false) {
+  sessionCookie(res, token, admin, remember ? 2592000000 : 43200000);
+  res.json({ ok: true });
 }
 async function revoke(q, id) {
   await q("delete from tokens where uid=$1", [id]);

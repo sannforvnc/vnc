@@ -12,6 +12,11 @@ async function api(path, data) {
         }
       : {},
   );
+  if (response.status === 401) {
+    sessionStorage.setItem("afterLogin", location.pathname);
+    location.assign("/login");
+    throw Error("Masuk kembali");
+  }
   const result = await response.json();
   if (!response.ok) throw Error(result.error || "Permintaan gagal");
   return result;
@@ -27,6 +32,18 @@ export default function Lite({ id }) {
     [ping, ms] = useState("—"),
     [touch, toggle] = useState(true),
     [busy, wait] = useState(false);
+  useEffect(() => {
+    let next = 0;
+    function activity() {
+      if (Date.now() < next) return;
+      next = Date.now() + 3600000;
+      api("activity", {}).catch(() => {
+        next = Date.now() + 60000;
+      });
+    }
+    window.addEventListener("pointerdown", activity);
+    return () => window.removeEventListener("pointerdown", activity);
+  }, []);
   const route = "sessions/" + id + "/";
   useEffect(() => {
     api(route + "status")

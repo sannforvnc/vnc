@@ -2,6 +2,7 @@ export const prefs = {
   reminder: "reminders",
   receipt: "receipts",
   vps: "servers",
+  vps_action: "servers",
   announcement: "announcements",
 };
 const titles = {
@@ -17,6 +18,7 @@ const titles = {
   device: ["Perangkat baru masuk ke akunmu", "New device signed in"],
   reminder: ["Masa aktif paket Zeta VNC", "Zeta VNC subscription expiry"],
   receipt: ["Kuitansi pembayaran", "Payment receipt"],
+  vps_action: ["Pembaruan VPS", "VPS update"],
   vps: ["VPS kamu sudah siap", "Your VPS is ready"],
   announcement: ["Pengumuman Zeta VNC", "Zeta VNC announcement"],
 };
@@ -71,6 +73,7 @@ export function render(
         reminder: "/packages",
         receipt: "/payments",
         vps: "/my-vps",
+        vps_action: "/my-vps",
         device: "/profile",
       }[kind] || "/login");
   const note = code

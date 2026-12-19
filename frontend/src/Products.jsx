@@ -11,7 +11,7 @@ import "./products.css";
 const money = (n) => "Rp" + n.toLocaleString("id-ID"),
   period = { day: "hari", week: "minggu", month: "30 hari" };
 const terms =
-  "Garansi aktivasi 10 menit sejak siap. Laporkan kendala login dari VPS Saya. Jika penyediaan gagal, dana kembali ke saldo. Setelah 10 menit berlaku SLA provider. Dilarang mining, DDoS, pemindaian, spam, phishing dan konten ilegal. Pelanggaran dapat menyebabkan penangguhan. Cadangkan data sebelum masa sewa berakhir; server dihapus setelah tenggang 24 jam.";
+  "Infrastruktur disediakan oleh mitra cloud pihak ketiga. Garansi aktivasi 10 menit sejak siap. Laporkan kendala login dari VPS Saya. Jika penyediaan gagal, dana kembali ke saldo. Setelah 10 menit berlaku SLA provider. Dilarang mining, DDoS, pemindaian, spam, phishing dan konten ilegal. Pelanggaran dapat menyebabkan penangguhan. Cadangkan data sebelum masa sewa berakhir; server dihapus setelah tenggang 24 jam.";
 function useData(api, path, interval) {
   const [v, set] = useState(),
     [err, error] = useState("");
@@ -19,16 +19,26 @@ function useData(api, path, interval) {
     try {
       set(await api(path));
       error("");
+      return true;
     } catch (e) {
       error(e.message);
     }
   }
   useEffect(() => {
-    load();
-    if (interval) {
-      const t = setInterval(load, interval);
-      return () => clearInterval(t);
+    let timer,
+      stopped = false,
+      delay = interval;
+    async function poll() {
+      const success = await load();
+      if (stopped || !interval) return;
+      delay = success ? interval : Math.min(120000, delay * 2);
+      timer = setTimeout(poll, delay);
     }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, [path]);
   return [v, load, err];
 }
@@ -295,8 +305,9 @@ export function Catalog({ path, Logo, ...props }) {
             dimainkan langsung di browser. Untuk VPS, gunakan klien SSH.
           </details>
           <details>
-            <summary>Bagaimana kalau VPS gagal dibuat?</summary>Dana pesanan
-            yang gagal dibuat dikembalikan ke saldo ZetaVNC.
+            <summary>Bagaimana kalau VPS gagal dibuat?</summary> Infrastruktur
+            berasal dari mitra cloud pihak ketiga. Dana pesanan yang gagal
+            dibuat dikembalikan ke saldo ZetaVNC.
           </details>
         </>
       )}
@@ -501,6 +512,7 @@ function Shop({ api, run, tell, grant, done }) {
 const states = {
   pending: "Menunggu pembayaran",
   review: "Menunggu tinjauan",
+  missing: "Tidak ditemukan",
   paid: "Dibayar",
   provisioning: "Sedang dibuat",
   active: "Aktif",
@@ -539,6 +551,7 @@ function Renew({ o, send }) {
   );
 }
 export function Fleet({ admin = false, api, run, tell }) {
+  const [pending, ask] = useState();
   const [v, load, err] = useData(api, admin ? "cloud/ops" : "vps", 15000),
     [search, find] = useState(""),
     [access, show] = useState(null);
@@ -547,6 +560,42 @@ export function Fleet({ admin = false, api, run, tell }) {
     const t = setTimeout(() => show(null), 30000);
     return () => clearTimeout(t);
   }, [access]);
+  const ids = admin
+    ? ""
+    : v
+        ?.filter(
+          (o) =>
+            !o.busy &&
+            ["active", "stopped"].includes(o.state) &&
+            Date.parse(o.expires) > Date.now(),
+        )
+        .map((o) => o.id)
+        .join(",") || "";
+  useEffect(() => {
+    if (!ids) return;
+    let stopped = false,
+      timer,
+      delay = 15000,
+      i = 0;
+    const list = ids.split(",");
+    async function poll() {
+      if (!document.hidden) {
+        try {
+          await api("vps/status", { id: list[i++ % list.length] });
+          delay = 15000;
+          if (!stopped) await load();
+        } catch {
+          delay = Math.min(delay * 2, 120000);
+        }
+      }
+      if (!stopped) timer = setTimeout(poll, delay);
+    }
+    timer = setTimeout(poll, 2000);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [ids]);
   if (!v) return <p>{err || "Memuat VPS…"}</p>;
   const send = (url, data) =>
     run(async () => {
@@ -577,26 +626,115 @@ export function Fleet({ admin = false, api, run, tell }) {
         value={search}
         onChange={(e) => find(e.target.value)}
       />
+      {!admin && (
+        <details>
+          <summary>Tautkan VPS Saya</summary>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = e.currentTarget;
+              send("vps/claim", Object.fromEntries(new FormData(f)));
+              f.reset();
+            }}
+          >
+            <input name="ip" required placeholder="IP publik" />
+            <input
+              name="code"
+              required
+              placeholder="Kode klaim dari admin"
+              autoComplete="off"
+            />
+            <button>Tautkan</button>
+          </form>
+        </details>
+      )}
+      {pending && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send("cloud/action", {
+              ...pending,
+              ...Object.fromEntries(new FormData(e.currentTarget)),
+            });
+            ask(null);
+          }}
+        >
+          <h3>
+            Konfirmasi {pending.action} · {pending.id}
+          </h3>
+          <input
+            type="password"
+            name="password"
+            required
+            placeholder="Kata sandi admin"
+          />
+          <input name="otp" required placeholder="2FA" />
+          <button>Jalankan</button>
+          <button type="button" onClick={() => ask(null)}>
+            Batal
+          </button>
+        </form>
+      )}
       {!rows.length && <p>Belum ada pesanan yang sesuai.</p>}
       <div className="tiles">
         {rows.map((o) => {
           const id = o.id,
-            act = (action) => {
-              if (
-                action === "delete" &&
-                (!confirm("Hapus permanen termasuk seluruh data server?") ||
-                  prompt("Ketik HAPUS untuk konfirmasi") !== "HAPUS")
-              )
-                return;
+            act = (action, upgrade) => {
+              if (o.busy) return;
+              const b = { id, action, requestId: crypto.randomUUID() };
+              if (upgrade) {
+                if (
+                  !confirm(
+                    "Naikkan ukuran setelah harga disepakati? Biaya infrastruktur naik. Penagihan selisih dilakukan manual.",
+                  )
+                )
+                  return;
+                Object.assign(b, {
+                  plan: upgrade.plan,
+                  price: upgrade.price,
+                  confirm: true,
+                });
+              }
+              if (action === "delete") {
+                b.confirm = prompt(
+                  "Hapus permanen beserta datanya. Ketik " + o.hostname,
+                );
+                if (b.confirm !== o.hostname) return;
+              }
+              if (action === "transfer") {
+                b.email = prompt("Email pemilik baru");
+                if (!b.email) return;
+                b.confirm = prompt(
+                  "Pastikan data lama dibersihkan dan semua akses OS diganti. Ketik " +
+                    o.hostname +
+                    " untuk alih pemilik",
+                );
+                if (b.confirm !== o.hostname) return;
+              }
+              if (action === "tags") {
+                b.tag = prompt("Tag (huruf kecil dan angka, maksimal 24)");
+                if (!b.tag) return;
+              }
+              const warning = {
+                stop: "Matikan VPS?",
+                hard: "Paksa restart seperti mencabut kabel. Data bisa hilang. Lanjutkan?",
+                suspend: "Tangguhkan VPS?",
+                recovery:
+                  "Restart memakai OS pemulihan untuk memperbaiki disk?",
+                normal: "Keluar dari pemulihan dan mulai ulang?",
+              }[action];
+              if (warning) {
+                if (!confirm(warning)) return;
+                b.confirm = true;
+              }
               show(null);
-              send(admin ? "cloud/action" : "vps/action", {
-                id,
-                action,
-                confirm: id,
-              });
+              if (admin) {
+                ask(b);
+                window.scrollTo(0, 0);
+              } else send("vps/action", b);
             };
           return (
-            <article key={id}>
+            <article key={id} id={id}>
               <small>
                 {states[o.status === "active" ? o.state : o.status] ||
                   "Diproses"}{" "}
@@ -608,8 +746,24 @@ export function Fleet({ admin = false, api, run, tell }) {
               <p>
                 {o.os} {o.ip && `${o.username ? o.username + "@" : ""}${o.ip}`}
                 <br />
-                {id}
+                {o.hostname}{" "}
+                {o.vcpu && " · " + o.vcpu + " vCPU · " + o.ram_mb + " MB"}
               </p>
+              {o.source === "manual" && (
+                <p>VPS tertaut · ditangguhkan setelah tenggang 24 jam.</p>
+              )}
+              {o.history?.length > 0 && (
+                <details>
+                  <summary>Aktivitas · {o.history[0].status}</summary>
+                  {o.history.map((h, i) => (
+                    <p key={i}>
+                      {new Date(h.created).toLocaleString("id-ID")} · {h.actor}{" "}
+                      · {h.kind} · {h.status} {h.result}
+                    </p>
+                  ))}
+                </details>
+              )}
+              {o.busy && <p>Sedang diproses…</p>}
               {o.ssh_checked && (
                 <p>
                   Pemeriksaan aktivasi:{" "}
@@ -637,34 +791,36 @@ export function Fleet({ admin = false, api, run, tell }) {
               {o.status === "pending" && !admin && (
                 <a href="/payments">Buka pembayaran</a>
               )}
-              {o.status === "active" && (
+              {o.status === "active" && !o.busy && (
                 <>
                   {!admin && ["active", "stopped"].includes(o.state) && (
                     <>
-                      <details>
-                        <summary>Firewall</summary>
-                        {["ssh", "web", "rdp"].map((a) => (
-                          <button
-                            key={a}
-                            onClick={() => {
-                              if (
-                                confirm(
-                                  "Terapkan preset baru? Port di luar preset ini akan ditutup.",
+                      {o.source !== "manual" && (
+                        <details>
+                          <summary>Firewall</summary>
+                          {["ssh", "web", "rdp"].map((a) => (
+                            <button
+                              key={a}
+                              onClick={() => {
+                                if (
+                                  confirm(
+                                    "Terapkan preset baru? Port di luar preset ini akan ditutup.",
+                                  )
                                 )
-                              )
-                                act(a);
-                            }}
-                          >
-                            {
+                                  act(a);
+                              }}
+                            >
                               {
-                                ssh: "SSH saja",
-                                web: "SSH + Web",
-                                rdp: "SSH + RDP",
-                              }[a]
-                            }
-                          </button>
-                        ))}
-                      </details>
+                                {
+                                  ssh: "SSH saja",
+                                  web: "SSH + Web",
+                                  rdp: "SSH + RDP",
+                                }[a]
+                              }
+                            </button>
+                          ))}
+                        </details>
+                      )}
                       {o.renewable &&
                         Date.parse(o.expires) > Date.now() &&
                         Date.parse(o.ready) < Date.now() - 600000 && (
@@ -729,12 +885,76 @@ export function Fleet({ admin = false, api, run, tell }) {
                       }
                     </button>
                   ))}
-                  {!admin && o.state === "active" && (
+                  {!admin && o.source !== "manual" && o.state === "active" && (
                     <button onClick={() => send("vps/report", { id })}>
                       Lapor tidak bisa login
                     </button>
                   )}
-                  <button onClick={() => act("delete")}>Hapus</button>
+                  {o.state === "active" && (
+                    <>
+                      {admin && (
+                        <>
+                          <button onClick={() => act("reboot")}>Restart</button>
+                          <button onClick={() => act("stop")}>Matikan</button>
+                        </>
+                      )}
+                      <button
+                        onClick={() => act(o.recovery ? "normal" : "recovery")}
+                      >
+                        {o.recovery
+                          ? "Keluar dari pemulihan"
+                          : "Mode Pemulihan"}
+                      </button>
+                      <button onClick={() => act("tags")}>Atur tag</button>
+                      <button
+                        onClick={() => {
+                          if (
+                            confirm("Gunakan nama host ZetaVNC sebagai rDNS?")
+                          )
+                            act("rdns");
+                        }}
+                      >
+                        Atur rDNS
+                      </button>
+                      {admin &&
+                        o.upgrades
+                          ?.filter(
+                            (x) => o.source !== "manual" || x.unit === "month",
+                          )
+                          .map((x) => (
+                            <button
+                              key={x.plan}
+                              onClick={() => act("resize", x)}
+                            >
+                              Naik ke {x.name} · {money(x.price)} /{" "}
+                              {period[x.unit]}
+                            </button>
+                          ))}
+                      {!admin && (
+                        <a className="btn" href="/support">
+                          Minta naik ukuran
+                        </a>
+                      )}
+                      {(admin ||
+                        o.history?.find((h) => h.kind === "reboot")?.status ===
+                          "gagal") && (
+                        <button onClick={() => act("hard")}>
+                          Paksa restart
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {admin && o.source === "manual" && (
+                    <button onClick={() => act("transfer")}>
+                      Alih pemilik
+                    </button>
+                  )}
+                  {admin && o.state === "stopped" && (
+                    <button onClick={() => act("start")}>Nyalakan</button>
+                  )}
+                  {(admin || o.source !== "manual") && (
+                    <button onClick={() => act("delete")}>Hapus</button>
+                  )}
                 </>
               )}
             </article>

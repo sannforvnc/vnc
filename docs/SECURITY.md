@@ -45,7 +45,13 @@ Ganti alamat contoh dengan email admin yang sudah ada.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-- Argon2id, cookie HttpOnly SameSite Strict dan Secure dalam produksi. Token acak disimpan sebagai hash SHA256, masa berlaku 12 jam. Akses menggunakan nama host dan tabel token admin/pelanggan terpisah secara logis. Pengaturan Origin ketat memerlukan Host yang dipertahankan reverse proxy. Batasi akses backend ke loopback.
+- <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:23d304e17ef6a6f2d1e3621366b977e5232e76d4e611cd998bbe1119921a48bd -->
+
+Argon2id, cookie HttpOnly dan Secure dalam produksi, tanpa Domain. Token acak disimpan sebagai hash SHA256. Admin Strict 12 jam dengan 2FA wajib di produksi. Pelanggan Lax 12 jam atau 30 hari bergeser dengan batas 90 hari jika memilih Ingat saya. Lihat [panduan sesi dan VPS](HOME-VPS.md).
+
+<!-- /coderabbit-ai-generated:v1 --> Akses menggunakan nama host dan tabel token admin/pelanggan terpisah secara logis. Pengaturan Origin ketat memerlukan Host yang dipertahankan reverse proxy. Batasi akses backend ke loopback.
 <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:fa12b2c0f862692a64fb8a79d200c321fff87484d5abd3b411b8c49762c0231f -->

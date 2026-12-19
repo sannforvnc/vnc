@@ -87,6 +87,7 @@ export function pricing(admin) {
         id: positive,
         account: positive,
         slug: label,
+        name: label.optional(),
         price: positive,
         unit,
         cost: z.coerce.number().positive(),
@@ -104,7 +105,7 @@ export function pricing(admin) {
       );
       check(s, "Spesifikasi tidak cocok", 400);
       const price = quote(b, fx, policy.margin);
-      const override = b.active && !price.ok && !s.auto_catalog;
+      const override = b.active && !price.ok;
       check(
         !override || (fx && b.reason.length >= 10),
         "Harga di bawah margin minimum atau kurs belum ada",
@@ -116,8 +117,8 @@ export function pricing(admin) {
           `Override margin VPS ${b.id}: ${b.reason}`,
         ]);
       await q(
-        "update vps_plans set price=$2,unit=$3,active=$4,disk_gb=$5 where id=$1",
-        [b.id, b.price, b.unit, b.active, s.disk_gb],
+        "update vps_plans set price=$2,unit=$3,active=$4,disk_gb=$5,name=coalesce($6,name) where id=$1",
+        [b.id, b.price, b.unit, b.active, s.disk_gb, b.name],
       );
       await q(
         "update vps_plan_provider_map set override_reason=null where plan=$1",

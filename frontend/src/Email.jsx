@@ -39,7 +39,18 @@ export function CustomerLogin({ api, run, tell, reg, qs }) {
         .then((r) => enable(r.googleLogin))
         .catch(() => {});
   }, []);
-  const done = () => location.assign(qs ? "/packages" + qs : "/dashboard");
+  const [remember, setRemember] = useState(false);
+  const done = () => {
+    const next = sessionStorage.getItem("afterLogin");
+    sessionStorage.removeItem("afterLogin");
+    location.assign(
+      qs
+        ? "/packages" + qs
+        : next && /^\/[a-z0-9-]+(?:\/[a-f0-9-]+)?(?:[?#].*)?$/.test(next)
+          ? next
+          : "/dashboard",
+    );
+  };
   const switchTo = (m, s = false) => {
     setLink(null);
     hold("");
@@ -58,7 +69,7 @@ export function CustomerLogin({ api, run, tell, reg, qs }) {
     tell("Jika memenuhi syarat, kode dikirim. Periksa juga folder spam.");
   };
   async function googleLogin(idToken, data = {}) {
-    const r = await api("auth/google", { idToken, ...data });
+    const r = await api("auth/google", { idToken, ...data, remember });
     if (r.linkRequired) {
       hold(idToken);
       set("link");
@@ -91,7 +102,7 @@ export function CustomerLogin({ api, run, tell, reg, qs }) {
   }
   const submit = (e) => {
     e.preventDefault();
-    const data = form(e);
+    const data = { ...form(e), remember };
     run(async () => {
       if (proof) return googleLogin(proof, data);
       if (!ordinary && !sent) return send();
@@ -185,6 +196,16 @@ export function CustomerLogin({ api, run, tell, reg, qs }) {
               required={mode !== "link"}
               placeholder="Minimal 12 karakter"
             />
+          </label>
+        )}
+        {mode !== "reset" && (
+          <label>
+            <input
+              type="checkbox"
+              checked={remember}
+              onChange={(e) => setRemember(e.target.checked)}
+            />{" "}
+            Ingat saya di perangkat ini (30 hari)
           </label>
         )}
         {(proof || mode === "login" || (sent && mode !== "reset")) && otp}

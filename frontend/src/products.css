@@ -154,18 +154,9 @@
   :root:not([data-economy="true"]) .intro:before {
     animation: glide 11s ease-in-out infinite alternate;
   }
-  :root:not([data-economy="true"]) .store {
-    animation: appear 0.3s ease-out;
-  }
 }
 @keyframes glide {
   to {
     transform: translateX(-25%);
-  }
-}
-@keyframes appear {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
   }
 }

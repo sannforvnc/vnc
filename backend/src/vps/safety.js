@@ -1,3 +1,4 @@
+import { internal } from "./public.js";
 import { z } from "zod";
 import { tx, check, query } from "../db.js";
 import { checkout, event, paid, refund, job } from "./orders.js";
@@ -6,7 +7,7 @@ export function safety(admin, customer) {
   admin.get("/cloud/ops", async (req, res) =>
     res.json({
       orders: await query(
-        `select o.id,o.source,o.status,o.uid,o.price,o.region,o.reason,o.created,i.status state,i.ssh_checked,i.ssh_reachable,host(i.ip) ip from vps_orders o join vps_instances i using(id) order by created desc limit 200`,
+        `select (select json_agg(json_build_object('plan',p.id,'name',p.name,'price',p.price,'unit',p.unit)) from vps_plan_provider_map m join vps_plans p on p.id=m.plan join vps_sizes s on s.account=m.account and s.slug=m.slug join vps_sizes old on old.account=m.account and old.slug=o.slug where m.account=o.account and p.active and s.available and s.ram_mb>old.ram_mb and s.vcpu>=old.vcpu and s.disk_gb>=old.disk_gb) upgrades,o.id,concat('vps-',left(replace(o.id::text,'-',''),12)) hostname,o.source,o.status,o.uid,o.price,o.region,o.reason,o.created,i.status state,i.recovery,exists(select from jobs where target=o.id::text and kind<>'warranty') busy,i.ssh_checked,i.ssh_reachable,host(i.ip) ip from vps_orders o join vps_instances i using(id) order by created desc limit 200`,
       ),
       orphans: await query(
         "select * from vps_orphans order by seen desc limit 100",
@@ -63,10 +64,11 @@ export function safety(admin, customer) {
     res.json({ ok: true });
   });
   customer.post("/vps/report", async ({ body, uid }, res) => {
+    body.id = internal(body.id);
     const id = z.uuid().parse(body.id);
     await tx(async (q) => {
       const [o] = await q(
-        `select i.ready>now()-interval '10 minutes' covered from vps_instances i join vps_orders o using(id) where i.id=$1 and o.uid=$2 and o.status='active' and i.status='active' for update`,
+        `select i.ready>now()-interval '10 minutes' covered from vps_instances i join vps_orders o using(id) where i.id=$1 and o.uid=$2 and o.source<>'manual' and o.status='active' and i.status='active' for update`,
         [id, uid],
       );
       check(o);

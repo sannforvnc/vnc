@@ -65,7 +65,13 @@ Harga, nama, dan spesifikasi yang sudah diedit admin dipertahankan; satuan paket
 
 <!-- /coderabbit-ai-generated:v1 --> Civo tidak mengembalikan harga jual IDR atau durasi dalam daftar ukuran; ukuran lain memerlukan harga sebelum dijual.
 
-<!-- /coderabbit-ai-generated:v1 --> Untuk katalog otomatis, harga di bawah biaya tidak lagi diblokir oleh margin. <!-- coderabbit-ai-generated:v1 -->
+<!-- /coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:999d8e8f15d454349e480a570e3c521b1c320488ef41d6e3609794bd6bcbfa7d -->
+
+Saat **menerbitkan** harga katalog otomatis, periksa kurs dan margin; penyimpangan perlu alasan tercatat. Lihat [portal dan VPS](HOME-VPS.md).
+
+<!-- /coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated-section:v1:5ba8f0cd3e7ef4571f00d47a3debb9da4a1663b453c17d75ebe0255202b8de6f -->
 
@@ -78,7 +84,13 @@ Batas belanja global dan akun, kuota, serta tombol penghentian tetap berlaku; ak
 5. Pelanggan memilih `/vps` lalu membayar via saldo atau QRIS dan melihat `/my-vps`. Akses awal: pengguna `zeta`, kata sandi acak atau SSH Ed25519. Ubah kata sandi SSH setelah login. Kata sandi awal bukan kata sandi terkini. Aksi tersedia: mulai, matikan, mulai ulang, firewall SSH/Web/RDP (port saja, tidak memasang layanan), perpanjang saldo setelah jendela aktivasi sebelum kedaluwarsa, hapus permanen dengan konfirmasi. Mematikan server tidak mengakhiri biaya. Hapus otomatis setelah lewat tenggang 24 jam. Tidak ada snapshot otomatis.
 6. Garansi aktivasi 10 menit sejak provider aktif dengan IP: pemeriksaan status dan keterjangkauan TCP 22 IPv4 pada IP pesanan yang cocok, bukan verifikasi password. Kegagalan provider yang terkonfirmasi saat aktivasi mengembalikan dana ke saldo; penolakan SSH saja dapat disebabkan konfigurasi pelanggan dan perlu pemeriksaan manual. Aksi **Lapor tidak bisa login** membuat laporan. Pantau laporan, tag `zeta-order-…`, pesanan tertunda dan anomali setiap hari. Periksa sumber daya yang belum cocok langsung di provider; sistem tidak menghapus yatim secara spekulatif. Bila ada penyalahgunaan, tangguhkan dari pesanan, simpan bukti dan hubungi provider. Pengawasan otomatis CPU/trafik dan tindakan abuse berbasis telemetri belum tersedia.
 
-Referensi operator: [Civo Instances](https://www.civo.com/api/instances), [quota](https://www.civo.com/api/quota), [VPC](https://www.civo.com/api/vpc), [harga](https://www.civo.com/pricing). DigitalOcean, Linode, Vultr, Hetzner dan AWS Lightsail belum dibuka untuk penjualan. Validasi ulang syarat reseller dan biaya saat berhenti untuk masing-masing sebelum membuka penjualan. Belum ada implementasi EC2, reinstall, reset password SSH, rDNS, resize dari panel, atau perpindahan otomatis setelah permintaan pembuatan yang ambigu.
+Referensi operator: [Civo Instances](https://www.civo.com/api/instances), [quota](https://www.civo.com/api/quota), [VPC](https://www.civo.com/api/vpc), [harga](https://www.civo.com/pricing). DigitalOcean, Linode, Vultr, Hetzner dan AWS Lightsail belum dibuka untuk penjualan. Validasi ulang syarat reseller dan biaya saat berhenti untuk masing-masing sebelum membuka penjualan. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:2ad8f312170cec32513bbd55ce6838983607ec06a3ce18f4d3a5903e30c1170b -->
+
+rDNS dan kenaikan ukuran lewat admin dijelaskan di [panduan VPS](HOME-VPS.md). Belum ada implementasi EC2, reinstall, reset password SSH atau perpindahan otomatis setelah permintaan pembuatan yang ambigu.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

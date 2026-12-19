@@ -1,5 +1,5 @@
-import { regionAdmin } from "./region-admin.js";
-import { authentication, googleEnabled } from "./auth.js";
+import { regionAdmin, verify } from "./region-admin.js";
+import { authentication, googleEnabled, sessionCookie } from "./auth.js";
 import { emailRoutes, webhook } from "./mail/routes.js";
 import { enqueue } from "./mail/queue.js";
 import { accountSales, accountCatalog } from "./account-sales.js";
@@ -9,6 +9,7 @@ import { protect, edge } from "./edge.js";
 import { catalog, waitlist, regions } from "./catalog.js";
 import { safety } from "./vps/safety.js";
 import { pricing } from "./vps/pricing.js";
+import { inventory } from "./vps/inventory.js";
 import { vps } from "./vps/routes.js";
 import { accounts } from "./vps/accounts.js";
 import { control, revokePeer, sweep } from "./runtime.js";
@@ -24,7 +25,7 @@ import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import cookies from "cookie-parser";
 import argon2 from "argon2";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import multer from "multer";
 import { z } from "zod";
 import os from "node:os";
@@ -104,10 +105,18 @@ export async function identity(req) {
   const [account] = await query(
     admin
       ? "select a.id,a.email,a.role,r.permissions from admins a join roles r on r.name=a.role join tokens t on t.aid=a.id where token=$1 and expires>now()"
-      : "select u.id,u.email,u.name,u.theme,u.email_verified_at,u.google_sub is not null google_linked,u.hash is not null has_password,(select deadline from email_settings) verification_deadline from users u join tokens t on t.uid=u.id where token=$1 and expires>now() and not suspended",
+      : "select u.id,u.email,u.name,u.theme,u.home_layout,u.email_verified_at,u.google_sub is not null google_linked,u.hash is not null has_password,(select deadline from email_settings) verification_deadline from users u join tokens t on t.uid=u.id where token=$1 and expires>now() and (absolute_end is null or absolute_end>now()) and not suspended",
     [token],
   );
   check(account, "Silakan masuk kembali", 401);
+  if (production && admin && req.headers.upgrade)
+    check(
+      (
+        await query("select 1 from factors where owner=$1 and enabled", [
+          "admin:" + account.id,
+        ])
+      ).length,
+    );
   return { account, token, admin };
 }
 export const app = express();
@@ -207,9 +216,51 @@ api.get("/packages", async (req, res) =>
 api.use(async (req, res, next) => {
   Object.assign(req, await identity(req));
   req.uid = req.account.id;
+  if (
+    production &&
+    req.admin &&
+    !(
+      await query("select 1 from factors where owner=$1 and enabled", [
+        "admin:" + req.uid,
+      ])
+    ).length
+  ) {
+    if (req.path === "/me")
+      return res.json({ account: req.account, enroll: true });
+    check(
+      ["/factor", "/logout", "/logout-all"].includes(req.path),
+      "Aktifkan 2FA admin",
+    );
+  }
   next();
 });
 factors(api);
+api.post("/activity", async (req, res) => {
+  check(!req.admin);
+  const [row] = await query(
+    `update tokens set expires=least(now()+interval '720 hours',absolute_end)
+ where token=$1 and expires>now() and expires<now()+interval '360 hours' and absolute_end>expires
+ returning extract(epoch from expires-now())*1000 as ttl`,
+    [req.token],
+  );
+  if (row) sessionCookie(res, req.cookies.customer, false, Math.floor(row.ttl));
+  res.json({ ok: true });
+});
+api.post("/home-layout", async (req, res) => {
+  check(!req.admin);
+  const layout = z
+    .object({
+      order: z
+        .array(z.number().int().min(0).max(7))
+        .length(8)
+        .refine((a) => new Set(a).size === 8),
+      hidden: z.array(z.number().int().min(0).max(7)).max(8),
+      accent: z.enum(["iris", "sea", "rose"]),
+    })
+    .parse(req.body);
+  await query("update users set home_layout=$1 where id=$2", [layout, req.uid]);
+  res.json({ ok: true });
+});
 api.post("/logout-all", async (req, res) => {
   await query(
     req.admin
@@ -217,10 +268,12 @@ api.post("/logout-all", async (req, res) => {
       : "delete from tokens where uid=$1",
     [req.uid],
   );
+  res.clearCookie(req.admin ? "admin" : "customer");
   res.json({ ok: true });
 });
 api.post("/logout", async (req, res) => {
   await query("delete from tokens where token=$1", [req.token]);
+  res.clearCookie(req.admin ? "admin" : "customer");
   res.json({ ok: true });
 });
 api.post(
@@ -313,6 +366,22 @@ customer.post(
 const cloudAction = vps(customer);
 accountSales(api, customer, admin, issueInvoice);
 customer.post("/waitlist", waitlist);
+customer.post(
+  "/voucher",
+  rateLimit({ limit: 6, windowMs: 60000 }),
+  async ({ uid, body }, res) => {
+    const code = hash(z.string().trim().min(16).max(64).parse(body.code));
+    await tx(async (q) => {
+      const [voucher] = await q(
+        "update rental_vouchers set redeemed_by=$2, redeemed_at=now() where digest=$1 and redeemed_by is null and expires>now() returning plan",
+        [code, uid],
+      );
+      check(voucher, "Voucher tidak berlaku", 409);
+      await grant(q, uid, voucher.plan, new Date());
+    });
+    res.json({ ok: true });
+  },
+);
 customer.get("/placement", async (_req, res) => {
   res.json({ regions: await regions(true) });
 });
@@ -370,6 +439,10 @@ customer.get("/me", async ({ uid, account }, res) => {
     profiles,
     runs: runs.map(withDiagnosis),
     sub: plans[0],
+    periods: await query(
+      "select name,slots,afk_slots,starts,ends from rental_periods where uid=$1 and starts>now() order by starts limit 20",
+      [uid],
+    ),
     invoices,
     notes,
     tickets,
@@ -393,7 +466,7 @@ customer.post("/favorite", async ({ uid, body }, res) =>
     ),
   ),
 );
-customer.post("/profile", async ({ uid, body, token }, res) => {
+customer.post("/profile", async ({ uid, body }, res) => {
   const theme = z
     .enum(["Midnight Glass", "Aurora Glass", "Light Glass", "Dark Minimal"])
     .parse(body.theme);
@@ -415,7 +488,7 @@ customer.post("/profile", async ({ uid, body, token }, res) => {
         uid,
         await argon2.hash(password.parse(body.password)),
       ]);
-      await q("delete from tokens where uid=$1 and token<>$2", [uid, token]);
+      await q("delete from tokens where uid=$1", [uid]);
       await q(
         "update email_codes set used_at=now() where uid=$1 and used_at is null",
         [uid],
@@ -614,6 +687,7 @@ accounts(admin);
 edge(admin);
 pricing(admin);
 safety(admin, customer);
+inventory(admin, customer);
 admin.post(
   "/cloud/action",
   rateLimit({ limit: 10, windowMs: 60000 }),
@@ -633,7 +707,7 @@ admin.get("/me", async ({ account }, res) => {
       admins: await query("select id,email,role from admins"),
       presets: await query("select * from control_presets order by name"),
       users: await query(
-        "select u.id,u.email,u.name,u.suspended,u.vnc_ip_lock,u.created,u.balance,host(u.vpn_ip) as vpn_ip,s.expires,s.slots from users u left join subscriptions s on s.uid=u.id order by u.id desc",
+        "select u.id,u.email,u.name,u.suspended,u.vnc_ip_lock,u.created,u.balance,host(u.vpn_ip) as vpn_ip,s.expires,s.slots from users u left join current_rental s on s.uid=u.id order by u.id desc",
       ),
       packages: await query("select * from packages order by price"),
       runs: (await query(runsSql + " order by created desc limit 200")).map(
@@ -746,6 +820,20 @@ admin.post("/users/vnc-lock", async ({ body }, res) => {
   disconnectExternal(uid);
   res.json({ ok: true });
 });
+admin.post(
+  "/packages/voucher",
+  rateLimit({ limit: 6, windowMs: 60000 }),
+  async (req, res) => {
+    await verify(req);
+    const code = randomBytes(18).toString("base64url");
+    const [v] = await query(
+      "insert into rental_vouchers(digest,plan,aid) select $1,to_jsonb(p)||jsonb_build_object('addon',false),$2 from packages p where id=$3 and active returning expires",
+      [hash(code), req.uid, id.parse(req.body.id)],
+    );
+    check(v, "Paket tidak aktif", 400);
+    res.set("Cache-Control", "no-store").json({ code, expires: v.expires });
+  },
+);
 admin.post("/packages", async ({ body }, res) => {
   const p = plan.parse(body);
   res.json(
@@ -943,11 +1031,14 @@ app.use((err, req, res, next) => {
     err.code === "22P02";
   if (!bad && !err.status) console.error(err.code || err.name);
   res.status(bad ? 400 : err.status || 500).json({
-    error: bad
-      ? "Data tidak valid atau sudah digunakan"
-      : err.status && err.type === undefined
-        ? err.message
-        : "Permintaan tidak dapat diproses",
+    error:
+      !req.admin && err.status === 503 && err.message?.startsWith("Provider:")
+        ? "Layanan VPS belum tersedia"
+        : bad
+          ? "Data tidak valid atau sudah digunakan"
+          : err.status && err.type === undefined
+            ? err.message
+            : "Permintaan tidak dapat diproses",
   });
 });
 for (const [admin, folder] of [

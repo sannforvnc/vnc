@@ -93,7 +93,10 @@ export default function Pricing({ api, run, tell }) {
               submit("plan", { id: x.id, account, slug })(e);
             }}
           >
-            <h3>{x.name}</h3>
+            <label>
+              Nama paket
+              <input name="name" defaultValue={x.name} required />
+            </label>
             <input type="number" name="price" defaultValue={x.price} required />
             <select name="unit" required defaultValue={x.unit || ""}>
               <option value="">Perlu ditetapkan</option>

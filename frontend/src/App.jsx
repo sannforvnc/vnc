@@ -9,7 +9,8 @@ import {
 import { Factors } from "./Factors";
 import { challenge } from "./challenge";
 import { Catalog, Fleet } from "./Products";
-import CloudPanel from "./Cloud";
+import { HomeGrid, QuickFind } from "./HomeGrid";
+
 import { GhostBanner } from "./Safety";
 import Appearance from "./Appearance";
 import { Presets, Options, normal } from "./Afk";
@@ -52,6 +53,7 @@ import "@fontsource-variable/plus-jakarta-sans";
 import "./style.css";
 import "./landing.css";
 import "./portal.css";
+import "./home.css";
 import ViewerHelp from "./ViewerHelp";
 import SessionBuilder, { ProfileField, RegionField } from "./SessionBuilder";
 const Player = lazy(() => import("./Player"));
@@ -79,6 +81,7 @@ export async function api(route, body) {
   const data = await r.json().catch(() => ({ error: "Coba lagi nanti" }));
   if (!r.ok)
     throw Object.assign(Error(data.error), {
+      status: r.status,
       needsVerification: data.needsVerification,
     });
   return data;
@@ -406,7 +409,7 @@ const routes = {
   "my-accounts": ["Akun Saya", Cloud],
   "account-sales": ["Jual Akun Cloud", Cloud],
 };
-export default function App({ admin = false }) {
+export default function App({ admin = false, CloudPanel }) {
   const [plans, setPlans] = useState(),
     [data, set] = useState(),
     [msg, tell] = useState(""),
@@ -419,8 +422,14 @@ export default function App({ admin = false }) {
     try {
       set(await api("me"));
     } catch (e) {
-      if (e.message?.includes("masuk kembali")) go("login");
-      else tell(e.message);
+      if (e.status === 401) {
+        if (!admin)
+          sessionStorage.setItem(
+            "afterLogin",
+            location.pathname + location.search + location.hash,
+          );
+        go("login");
+      } else tell(e.message);
     }
   }
   useEffect(() => {
@@ -430,8 +439,23 @@ export default function App({ admin = false }) {
         .catch((e) => tell(e.message));
     if (!home && !auth) {
       load();
+      let next = 0;
+      const activity = () => {
+        if (admin || Date.now() < next || document.hidden) return;
+        next = Date.now() + 3600000;
+        api("activity", {}).catch(() => {
+          next = Date.now() + 60000;
+        });
+      };
+      activity();
+      window.addEventListener("pointerdown", activity);
+      window.addEventListener("keydown", activity);
       const timer = setInterval(load, 20000);
-      return () => clearInterval(timer);
+      return () => {
+        clearInterval(timer);
+        window.removeEventListener("pointerdown", activity);
+        window.removeEventListener("keydown", activity);
+      };
     }
   }, []);
   async function run(fn) {
@@ -516,10 +540,27 @@ export default function App({ admin = false }) {
         <Auth admin={admin} run={run} tell={tell} />
       ) : !data ? (
         <div className="loading" role="status">
-          Memuat ZetaVNC…
+          {msg ? (
+            <button onClick={load}>Coba lagi</button>
+          ) : (
+            <span className="skeleton">Memuat ZetaVNC…</span>
+          )}
         </div>
+      ) : admin && data.enroll ? (
+        <main className="auth">
+          <article>
+            <h2>Aktifkan 2FA admin</h2>
+            <Factors {...{ api, run, tell }} />
+            <button onClick={() => location.reload()}>
+              Sudah menyimpan kode · Lanjutkan
+            </button>
+            <button onClick={() => act("logout", {}, () => go("login"))}>
+              Keluar
+            </button>
+          </article>
+        </main>
       ) : (
-        <div className="shell">
+        <div className="shell" data-accent={data.account.home_layout?.accent}>
           <aside className={open ? "show" : ""} id="portal-navigation">
             <Logo />
             <p className="side-label">
@@ -555,6 +596,7 @@ export default function App({ admin = false }) {
                 <Menu />
               </button>
               <h2>{routes[current]?.[0] || "ZetaVNC"}</h2>
+              <QuickFind {...{ links, routes, data, admin, api }} />{" "}
               <a href="/notifications" aria-label="Notifikasi">
                 <Bell />
                 {data.notes?.filter((n) => !n.seen).length || ""}
@@ -578,12 +620,23 @@ export default function App({ admin = false }) {
               </>
             )}
             <Content
-              {...{ data, admin, act, plans, run, current, tell, load, busy }}
+              {...{
+                data,
+                admin,
+                act,
+                plans,
+                run,
+                current,
+                tell,
+                load,
+                busy,
+                CloudPanel,
+              }}
             />
           </main>
           {!admin && (
             <nav className="dock" aria-label="Menu cepat">
-              {["dashboard", "games", "emulators", "payments", "profile"].map(
+              {["dashboard", "emulators", "my-vps", "payments", "profile"].map(
                 (k) => {
                   const [label, Icon] = routes[k];
                   return (
@@ -593,7 +646,15 @@ export default function App({ admin = false }) {
                       href={"/" + k}
                     >
                       <Icon />
-                      {label}
+                      {
+                        {
+                          dashboard: "Beranda",
+                          emulators: "Sesi",
+                          "my-vps": "VPS",
+                          payments: "Dompet",
+                          profile: "Akun",
+                        }[k]
+                      }
                     </a>
                   );
                 },
@@ -615,6 +676,7 @@ function List({ items, children }) {
   );
 }
 function Content({
+  CloudPanel,
   data: d,
   admin,
   act,
@@ -1049,6 +1111,12 @@ function Content({
       </form>
     );
   }
+  if (k === "dashboard")
+    return (
+      <HomeGrid
+        {...{ admin, active, stats, d, api, load, run, money, Countdown }}
+      />
+    );
   if (k === "dashboard" || k === "subscription")
     return (
       <>
@@ -1339,8 +1407,8 @@ function Content({
     );
   function confirmPackage(p, method) {
     const currentExtra = s ? s.quota - s.slots : 0;
-    const quotaAfter = p.slots + currentExtra;
-    const details = `Paket berlaku ${p.days} hari${s ? " tambahan" : ""}, dengan ${p.slots} slot sesi bersamaan.`;
+    const quotaAfter = s?.quota ?? p.slots + currentExtra;
+    const details = `Paket berlaku ${p.days} hari${s ? " tambahan" : ""}, dengan ${p.slots} slot sesi bersamaan.${s ? " Kuota baru mulai setelah masa aktif berakhir. Sesi melebihi batas baru akan dihentikan." : ""}`;
     const full =
       s && s.used >= quotaAfter
         ? " Semua slot setelah pembelian masih terpakai. Hentikan sesi aktif untuk membuka slot."
@@ -1363,6 +1431,32 @@ function Content({
                 {p.name} · {money(p.price)}
               </summary>
               {packageForm(p)}
+              {p.active && a.role === "superadmin" && (
+                <form
+                  onSubmit={submit((b, f) => {
+                    f.reset();
+                    run(async () => {
+                      const v = await api("packages/voucher", {
+                        ...b,
+                        id: p.id,
+                      });
+                      prompt(
+                        "Simpan voucher sekali pakai · berlaku 7 hari",
+                        v.code,
+                      );
+                    });
+                  })}
+                >
+                  <input
+                    name="password"
+                    type="password"
+                    required
+                    placeholder="Kata sandi admin"
+                  />
+                  <input name="otp" required placeholder="2FA" />
+                  <button>Buat voucher</button>
+                </form>
+              )}
             </details>
           )}
         </List>
@@ -1379,6 +1473,12 @@ function Content({
           {s && (
             <>
               <p>Berlaku hingga {date(s.expires)}.</p>
+              {d.periods?.map((p) => (
+                <p key={p.starts}>
+                  {date(p.starts)} – {date(p.ends)}: {p.name}, {p.slots} slot ·
+                  AFK {p.afk_slots}
+                </p>
+              ))}
               <a
                 className="btn"
                 href={
@@ -1439,6 +1539,17 @@ function Content({
           <>
             <article>
               <h3>Saldo: {money(balance)}</h3>
+              <form
+                onSubmit={submit((b, f) =>
+                  act("voucher", b, () => {
+                    f.reset();
+                    go("packages");
+                  }),
+                )}
+              >
+                <input name="code" placeholder="Kode voucher VNC" required />
+                <button>Tukar voucher</button>
+              </form>
               {d.qr ? (
                 <form onSubmit={submit((b) => act("wallet/topup", b))}>
                   <label>

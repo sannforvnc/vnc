@@ -33,6 +33,8 @@ export function normalize(s) {
   if (!s.id) throw failure("respons");
   return {
     id: s.id,
+    hostname: s.hostname,
+    slug: s.size,
     tags: Array.isArray(s.tags) ? s.tags : [],
     ip: s.public_ip,
     status:
@@ -159,7 +161,11 @@ export function compute(call, http) {
     async createServer(o, password) {
       return normalize(
         await call("instances", o.region, "POST", {
-          hostname: o.tag + "." + new URL(process.env.PUBLIC_URL).hostname,
+          hostname:
+            "vps-" +
+            o.id.replaceAll("-", "").slice(0, 12) +
+            "." +
+            new URL(process.env.PUBLIC_URL).hostname,
           size: o.slug,
           network_id: o.network,
           template_id: o.image,
@@ -176,7 +182,13 @@ export function compute(call, http) {
     getServer: async (id, r) => normalize(await call(endpoint(id), r)),
     powerOn: run("/start", "PUT"),
     powerOff: run("/stop", "PUT"),
-    reboot: run("/reboots", "POST"),
+    reboot: run("/soft_reboots", "POST"),
+    hard: run("/hard_reboots", "POST"),
+    recovery: run("/recovery", "PUT"),
+    normal: run("/recovery", "DELETE"),
+    recoveryStatus: run("/recovery", "GET"),
+    tags: run("/tags", "PUT"),
+    update: run("", "PUT"),
     resize: run("/resize", "PUT"),
     setFirewall: run("/firewall", "PUT"),
     delete: run("", "DELETE"),

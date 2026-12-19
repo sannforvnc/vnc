@@ -1,3 +1,4 @@
+import { alias, label as cleanLabel } from "./public.js";
 import { allowed, quote, usage, fxRate } from "./pricing.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -67,6 +68,16 @@ export async function refund(q, id) {
 }
 export async function checkout(uid, input, grant, make = provider) {
   const b = orderSchema.parse(input);
+  if (b.region.startsWith("loc_")) {
+    const pair = (
+      await query("select distinct region,image from vps_images")
+    ).find(
+      (o) =>
+        alias("loc", o.region) === b.region && alias("os", o.image) === b.image,
+    );
+    check(pair, "Pilihan tidak tersedia", 409);
+    Object.assign(b, pair);
+  }
   return tx(async (q) => {
     const [policy] = await q("select * from vps_policy for update");
     const [user] = await q(
@@ -157,7 +168,7 @@ export async function checkout(uid, input, grant, make = provider) {
       await q("insert into invoices(id,uid,kind,plan) values($1,$2,'vps',$3)", [
         invoice,
         uid,
-        { price, name: "VPS " + a.name, order: id },
+        { price, name: "VPS " + cleanLabel(a.name, "Cloud"), order: id },
       ]);
     await q(
       `insert into vps_orders(id,uid,plan,account,region,image,slug,source,aid,reason,status,price,cost,days,login_key,invoice,terms_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending',$11,$12,$13,$14,$15,now())`,
@@ -192,7 +203,7 @@ export async function checkout(uid, input, grant, make = provider) {
         vpsOrder: id,
         kind: "vps",
         delta: -price,
-        note: a.name,
+        note: cleanLabel(a.name, "VPS"),
       });
     if (!invoice) await paid(q, id);
     return { id, invoice, issue: !!invoice, price };
@@ -221,6 +232,27 @@ export async function renew(uid, input) {
       );
       return { ok: true };
     }
+    const [manual] = await q(
+      "select o.price from vps_orders o join vps_instances i using(id) where o.id=$1 and o.uid=$2 and o.source='manual' and o.status='active' and i.status in ('active','stopped') and i.expires>now() for update",
+      [id, uid],
+    );
+    if (manual) {
+      check(price === manual.price && unit === "month" && !policy.paused);
+      await move(q, {
+        uid,
+        requestId,
+        vpsOrder: id,
+        kind: "renew",
+        delta: -price,
+        note: "Perpanjangan VPS",
+      });
+      await q(
+        "update vps_instances set expires=expires+interval '720 hours' where id=$1",
+        [id],
+      );
+      await event(q, id, "Perpanjangan manual dari saldo");
+      return { ok: true };
+    }
     const [a] = await q(
       `select p.price,p.unit,m.cost,m.period,m.override_reason,p.name,a.auto_catalog from vps_orders o join vps_instances i using(id) join vps_plans p on p.id=o.plan join vps_plan_provider_map m on m.plan=p.id and m.account=o.account and m.slug=o.slug join provider_accounts a on a.id=o.account join users u on u.id=o.uid where o.id=$1 and o.uid=$2 and not u.suspended and p.active and a.status='active' and o.status='active' and i.status in ('active','stopped') and i.expires>now() and i.ready<now()-interval '10 minutes' and not exists(select from jobs where target=o.id::text and kind='delete') for update of i,o`,
       [id, uid],
@@ -243,7 +275,7 @@ export async function renew(uid, input) {
       vpsOrder: id,
       kind: "renew",
       delta: -price,
-      note: a.name,
+      note: cleanLabel(a.name, "VPS"),
     });
     await q(
       "update vps_instances set expires=expires+make_interval(days=>$2) where id=$1",

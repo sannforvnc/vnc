@@ -14,7 +14,7 @@ try {
     await q("set transaction isolation level repeatable read read only");
     const [account] = await q(
       `select u.id,u.suspended,u.balance::text,s.name as base_plan,s.expires as base_expires
-       from users u left join subscriptions s on s.uid=u.id where u.id=$1`,
+       from users u left join current_rental s on s.uid=u.id where u.id=$1`,
       [uid],
     );
     if (!account) throw new Error("ID pelanggan tidak ditemukan");

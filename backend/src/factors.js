@@ -118,6 +118,10 @@ export function factors(api) {
               [uid],
             );
           if (body.action === "disable" && f.enabled) {
+            check(
+              !admin || process.env.NODE_ENV !== "production",
+              "2FA admin wajib aktif",
+            );
             await q("delete from factors where owner=$1", [key]);
             return { off: true };
           }

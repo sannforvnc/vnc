@@ -120,7 +120,7 @@ function run(c, command, input, progress) {
     });
   });
 }
-async function verify(req) {
+export async function verify(req) {
   check(req.account.role === "superadmin");
   check(process.env.NODE_ENV !== "production" || req.secure, "Gunakan HTTPS");
   const [a] = await query("select hash from admins where id=$1", [req.uid]);

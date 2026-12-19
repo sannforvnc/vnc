@@ -60,7 +60,7 @@ export const backoff = (n) => Math.min(300000, 10000 * 2 ** n);
 export async function checkSlots(q, uid, id, config) {
   if (!uid || config.mode === "normal") return;
   const [r] = await q(
-    `select coalesce((select afk_slots from subscriptions where uid=$1 and expires>now()),case when exists(select 1 from emulator_instances where id=$2 and created_by_admin is not null) then 1 else 0 end) > (select count(*) from emulator_instances where uid=$1 and id<>$2 and ended is null and afk->>'mode'<>'normal') ok`,
+    `select coalesce((select afk_slots from current_rental where uid=$1 and expires>now()),case when exists(select 1 from emulator_instances where id=$2 and created_by_admin is not null) then 1 else 0 end) > (select count(*) from emulator_instances where uid=$1 and id<>$2 and ended is null and afk->>'mode'<>'normal') ok`,
     [uid, id],
   );
   check(r.ok, "Kuota AFK paket sudah penuh", 409);

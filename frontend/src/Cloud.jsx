@@ -15,6 +15,7 @@ export default function Cloud({ api, run, tell }) {
   }, []);
   return (
     <section className="cloud stack">
+      <Inventory {...{ api, run, rows }} />
       <h2>Hubungkan Civo</h2>
       <p>
         Setelah token diperiksa, ukuran, lokasi dan OS yang tersedia akan
@@ -219,5 +220,105 @@ export default function Cloud({ api, run, tell }) {
         </p>
       )}
     </section>
+  );
+}
+function Inventory({ api, run, rows }) {
+  const [items, set] = useState([]),
+    [ip, search] = useState(""),
+    [code, show] = useState("");
+  const refresh = async () => set(await api("cloud/inventory"));
+  useEffect(() => {
+    if (code) {
+      const t = setTimeout(() => show(""), 60000);
+      return () => clearTimeout(t);
+    }
+  }, [code]);
+  return (
+    <details
+      onToggle={(e) => {
+        if (e.currentTarget.open) run(refresh);
+        else show("");
+      }}
+    >
+      <summary>Inventaris · Tautkan VPS manual</summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          const form = e.currentTarget,
+            b = Object.fromEntries(new FormData(form)),
+            id = e.nativeEvent.submitter.value;
+          form.elements.password.value = "";
+          form.elements.otp.value = "";
+          show("");
+          run(async () => {
+            const item = items[Number(id)];
+            const result = await api(
+              "cloud/inventory",
+              id === "sync"
+                ? { ...b, sync: true }
+                : {
+                    ...b,
+                    account: item.account,
+                    ip: item.ip,
+                    remote: item.remote_id,
+                    end: new Date(b.end).toISOString(),
+                  },
+            );
+            show(result.code || "");
+            await refresh();
+          });
+        }}
+      >
+        <select name="account">
+          {rows
+            .filter((a) => a.provider === "civo")
+            .map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.label}
+              </option>
+            ))}
+        </select>
+        <input
+          name="password"
+          type="password"
+          required
+          placeholder="Sandi admin"
+        />
+        <input name="otp" required placeholder="Kode 2FA" />
+        <button value="sync">Sinkronkan semua region</button>
+        <input
+          placeholder="Cari IP"
+          value={ip}
+          onChange={(e) => search(e.target.value)}
+        />
+        <input
+          type="email"
+          name="email"
+          placeholder="Email pemilik · kosongkan untuk kode"
+        />
+        <label>
+          Kedaluwarsa
+          <input type="datetime-local" name="end" />
+        </label>
+        <input type="number" name="price" placeholder="Harga per 30 hari" />
+        {code && (
+          <p>
+            Kode sekali pakai · berlaku 15 menit: <code>{code}</code>
+          </p>
+        )}
+        {items.map((o, i) =>
+          !ip || o.ip?.includes(ip) ? (
+            <article key={i}>
+              {o.hostname} · {o.region} · {o.slug} · {o.ip} · {o.state} ·{" "}
+              {o.tags?.join(", ")}
+              {o.uid
+                ? " • Pelanggan #" + o.uid
+                : o.state === "active" &&
+                  o.ip && <button value={i}>Tautkan / buat kode</button>}
+            </article>
+          ) : null,
+        )}
+      </form>
+    </details>
   );
 }

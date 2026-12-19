@@ -39,7 +39,7 @@ const localDocker = async (...args) =>
   ).stdout.trim();
 const live = new Map(),
   name = (id) => "zeta-" + id;
-export const quota = `select s.*,s.slots+coalesce((select sum(slots) from subscription_sessions where uid=s.uid and expires>now()),0)::int as quota from subscriptions s join users u on u.id=s.uid where s.uid=$1 and not u.suspended and s.expires>now()`;
+export const quota = `select s.*,s.slots+coalesce((select sum(slots) from subscription_sessions where uid=s.uid and expires>now()),0)::int as quota from current_rental s join users u on u.id=s.uid where s.uid=$1 and not u.suspended and s.expires>now()`;
 export const sessionDiagnosis = (id) => diagnosis(live.get(id));
 export function spawnDocker(region, args, options) {
   return region ? remoteSpawn(region, args) : spawn("docker", args, options);

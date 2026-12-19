@@ -1,0 +1,218 @@
+.landing.landing :is(.product, .shelf article, details, .storeNav) {
+  background: #fffdf8dc;
+  border: 1px solid #fff;
+  border-radius: 28px;
+  box-shadow: 0 14px 36px #55307012;
+}
+.landing.landing a.btn.primary {
+  background: #5136b8;
+  color: white;
+  border-color: #5136b8;
+  box-shadow: 0 6px 18px #42309321;
+}
+.landing.landing .storeNav {
+  padding: 10px 16px;
+}
+.shell,
+.landing.landing {
+  background:
+    radial-gradient(ellipse at 12% 4%, #ff935937, transparent 48%),
+    radial-gradient(ellipse at 93% 35%, #5e8bff38, transparent 56%), var(--base);
+  min-height: 100dvh;
+}
+.shell[data-accent="sea"] {
+  --primary: #056760;
+}
+.shell[data-accent="rose"] {
+  --primary: #a22e58;
+}
+.shell .page .bar,
+.shell .dock {
+  border: 1px solid var(--border);
+  border-radius: 32px;
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--solid) 85%, transparent);
+  box-shadow: 0 12px 40px #251c5010;
+  gap: 6px;
+}
+.shell .bar h2 {
+  font-size: clamp(16px, 2vw, 22px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.shell .bar .findHome {
+  margin-left: auto;
+  border-radius: 30px;
+  min-width: 44px;
+}
+.shell .bar .homeNav {
+  display: flex;
+  gap: 5px;
+}
+.shell .bar .homeNav a,
+.homeDialog a {
+  display: flex;
+  width: auto;
+  min-height: 44px;
+  padding: 0 10px;
+  align-items: center;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+.shell .bar > a,
+.shell .bar button,
+.homeGrid button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.shell .homeDialog {
+  width: min(440px, 92vw);
+  max-height: 80dvh;
+  color: var(--ink);
+  background: var(--solid);
+  border-radius: 26px;
+  padding: 20px;
+  overflow: auto;
+}
+.homeDialog::backdrop {
+  background: #1411277a;
+}
+.homeDialog .between {
+  margin: 8px 0;
+}
+.homeGrid header,
+.homeGrid article > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.homeGrid header {
+  justify-content: space-between;
+  margin: 18px 0 26px;
+  flex-wrap: wrap;
+}
+.homeGrid h1 {
+  font-size: clamp(30px, 4vw, 52px);
+  letter-spacing: -0.05em;
+  line-height: 1.17;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.homeGrid header small {
+  letter-spacing: 0.17em;
+  font-weight: 800;
+}
+.bento {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 16px;
+}
+.shell .page .bento article {
+  border-radius: 28px;
+  padding: 22px;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 18px;
+  min-width: 0;
+  box-shadow:
+    inset 0 1px #ffffff55,
+    0 12px 36px #20194e0c;
+  background: color-mix(in srgb, var(--solid) 76%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border) 60%, white);
+}
+.panel1 strong {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.bento strong {
+  font-size: clamp(21px, 2vw, 28px);
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.bento small {
+  display: block;
+  font-size: 14px;
+}
+.shell .page .bento .panel0 {
+  background: linear-gradient(125deg, var(--primary), #413579);
+  color: white;
+}
+.shell .bento article .btn {
+  background: var(--solid);
+  color: var(--ink);
+  border-radius: 26px;
+  min-height: 44px;
+}
+.meter {
+  display: grid;
+  place-items: center;
+  float: right;
+  margin-left: 10px;
+  width: 68px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(closest-side, var(--solid) 78%, transparent 80%),
+    conic-gradient(var(--primary) var(--fill), var(--border) 0);
+  font-size: 16px;
+}
+.shell .panel1 strong {
+  font-size: 20px;
+}
+.auth .logo span,
+.shell .logo span {
+  color: var(--accent);
+}
+.skeleton {
+  padding: 24px;
+  background: var(--glass);
+  border-radius: 24px;
+}
+@media (max-width: 1250px) {
+  .shell .bar .homeNav {
+    display: none;
+  }
+}
+@media (max-width: 780px) {
+  .shell .bar .findHome span {
+    display: none;
+  }
+  .shell .dock {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    padding: 4px;
+  }
+  .shell .dock a {
+    min-width: 0;
+    min-height: 48px;
+  }
+  .shell .page .bar {
+    gap: 4px;
+    padding: 5px;
+  }
+  .shell .bar button {
+    padding: 6px;
+  }
+}
+@media (prefers-reduced-transparency: no-preference) {
+  html[data-economy="false"] .shell:not(:has(.player)) :is(.bar, .dock) {
+    backdrop-filter: blur(14px);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .shell .page .bento article:not(.panel0),
+  .shell .bar,
+  .shell .dock {
+    background: var(--solid);
+    backdrop-filter: none;
+  }
+}
+html[data-economy="true"] .shell :is(.bar, .dock, aside, article) {
+  backdrop-filter: none;
+}
+.shell:has(.player) :is(.bar, .dock) {
+  display: none;
+}
