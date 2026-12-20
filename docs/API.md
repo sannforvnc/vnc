@@ -49,31 +49,67 @@ Semua rute HTTP menggunakan awalan `/api`. Format JSON kecuali upload multipart.
 
 <!-- coderabbit-ai-generated-section:v1:b2d731a7fa877796a3bad61ff16e3e82245ddfd385a4e5aba030b89674e0b86a -->
 
-Semua rute memakai awalan `/api`. GET `/payment-methods` dan bidang `methods` pada GET `/me` pelanggan memberikan code, label, min, max, group dan feeBearer untuk Fintar. Katalog Fintar diambil di server, disimpan lima menit dan dibatasi pada metode yang didukung. Jika katalog gagal diambil, server memakai batas bawaan; penyedia tetap bisa menolak transaksi.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:bd0bd3e0f976db9bad70a083b37c46d2d4cbe2d497324ed2e9e0e22f8367aa31 -->
+
+Produksi hanya menawarkan QRIS dan VA melalui Fintar. Semua rute memakai awalan `/api`. GET `/payment-methods` dan bidang `methods` pada GET `/me` pelanggan memberikan code, label, min, max, group dan feeBearer untuk Fintar. Katalog Fintar diambil di server, disimpan lima menit dan dibatasi pada metode yang didukung. Jika katalog gagal diambil, server memakai batas bawaan; penyedia tetap bisa menolak transaksi. Kode historis qris_v1 hanya untuk tampilan riwayat; invoice lama tidak diperiksa atau dilunasi dari gateway lama.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:faa291bd4d576a31a2d94575e9a472e08fd144eb84a6f24ccb59ca69093380f9 -->
+
 | method | Metode | Minimum nominal |
 |---|---|---:|
-| qris_v1 (bawaan) | ZetaPay, kode unik | Rp500 |
-| qris_v2 | Fintar Direct API, qris | Rp1.000 atau batas katalog yang lebih tinggi |
+| qris_v1 | Riwayat pembayaran lama | Tidak tersedia untuk invoice baru |
+| qris_v2 (bawaan produksi) | Fintar Direct API, qris | Rp1.000 atau batas katalog yang lebih tinggi |
 | va_bri, va_bni, va_mandiri, va_permata, va_cimb, va_danamon, va_maybank | Virtual Account Fintar | min_amount per bank, bawaan Rp10.000 |
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Maksimum Rp10.000.000 atau batas katalog yang lebih rendah. POST `/wallet/topup` menerima misalnya `{"amount":25000,"method":"va_bri"}`. POST `/purchase` menerima id paket dan method. POST `/wallet/buy` untuk kind vps dan `/account-order` tetap memakai payment=qris untuk online, dengan method tambahan; payment=wallet tetap saldo. Harga produk berasal dari database. Untuk Fintar di atas Rp1 juta tampilkan syarat penyerahan digital dan sertakan `delivery` (YYYY-MM-DD hari ini WIB) sebelum mengirim. Server menolak metode yang belum tersedia (503).
 
 FINTAR_FEE_BEARER=customer (bawaan): total bayar = nominal + biaya; net harus sama dengan harga pesanan. merchant: total bayar = harga, biaya mengurangi penerimaan. Batas diperiksa juga pada total jawaban gateway. Saldo dikreditkan sebesar plan.price saja. VA tidak dapat di-refund, tidak memesan stok saat pending; penyelesaian stok habis mengikuti aturan saldo internal. Tidak ada refund API.
 
-POST `/fintar/webhook` memakai Fintar-Event-Id dan Fintar-Signature-V1 (HMAC SHA-256 atas timestamp, titik dan body mentah, toleransi 300 detik). Event payment.paid, payment.expired dan payment.failed memicu GET transaksi. Event valid lain dan duplikat dijawab 200. Hanya GET succeeded dengan identitas, IDR, mode, waktu dan nominal cocok dapat melunasi; pending → PENDING, expired → EXPIRED, failed/canceled → FAILED. Event baru tetap bisa memicu pengecekan setelah gagal/kedaluwarsa. UUID invoice menjadi external_id dan Idempotency-Key; UNKNOWN dicoba ulang dengan data yang sama. Jangan membuat pesanan kedua.
+<!-- coderabbit-ai-generated:v1 -->
 
-Poller memproses maksimal 20 per putaran sekitar semenit; VA pending lebih dari 30 menit diperiksa tiap 10 menit. Ada cek akhir setelah masa berlaku ditambah 10 menit. Batas GET 1/detik per transaksi dan anggaran 300 permintaan/menit berlaku dalam satu proses; gunakan satu proses per key. Dua portal memakai POST /check dengan id invoice.
+<!-- coderabbit-ai-generated-section:v1:f9f69078c8b45a107bbe75535df9195b29b096f034c555835d2a3c1e44c0d1ce -->
 
-## Zeetasi Pay (ZetaPay)
+POST `/fintar/webhook` memverifikasi Fintar-Event-Id dan Fintar-Signature-V1 pada body mentah dengan toleransi 300 detik. Event yang cocok dicatat dan masuk antrean dalam satu transaksi. Respons 200 tidak menunggu API Fintar. Poller memeriksa pembayaran lewat GET transaksi; pelunasan tetap membutuhkan kecocokan identitas, mata uang, mode, waktu dan nominal. Event yang sama hanya dicatat sekali. `GET /payment-events` dan `POST /payment-events/retry` tersedia untuk superadmin.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Rujukan: https://zeetasi.qzz.io/docs. Isi `GATEWAY_API_KEY` di `.env` pada server ZetaVNC. API key dikirim ke gateway melalui header `X-API-Key`; jangan menyimpannya di frontend. Tidak ada callback URL atau callback secret yang wajib untuk pemeriksaan otomatis. Pengaturan dan pemantauan transaksi di sisi gateway sendiri harus siap, termasuk QRIS dan sesi penyedia yang masih aktif sesuai dokumentasinya.
+Poller memproses maksimal 20 per putaran sekitar semenit; VA pending lebih dari 30 menit diperiksa tiap 10 menit. Ada cek akhir setelah masa berlaku ditambah 10 menit. Batas GET 1/detik per transaksi dan anggaran 300 permintaan/menit berlaku dalam satu proses; gunakan satu proses per key. Dua portal memakai POST /check dengan id invoice.
 
-POST `/purchase` membuat order UUID dan snapshot paket, lalu memanggil `/create-qris`. Backend memeriksa invoice melalui `/check-payment` saat layanan mulai dan sekitar setiap menit setelah putaran sebelumnya selesai, hingga 20 invoice per putaran. Invoice tertunda atau tidak pasti tetap diperiksa setelah layanan hidup kembali. Invoice `EXPIRED` mendapat pemeriksaan terakhir setelah masa tenggang gateway 10 menit. Gangguan gateway akan dicoba ulang; antrean besar dapat menambah waktu tunggu. Pelanggan juga dapat memakai tombol Cek status.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:f06d508817b898c07e2bd7a03a509d42e3b8d8c8b15d06560b8e9fd0f71b48f7 -->
+
+## Riwayat pembayaran ZetaPay
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4271c2817adc786e418346fc80c646da2ccf7838ce4d681a1e3e48fbe1f1472a -->
+
+Konfigurasi kunci ZetaPay tidak digunakan pada instalasi produksi baru.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:fea50a5351a7c8856b2dad03c3d629698110fa5cf59b74fb8979104e693d4b7b -->
+
+Invoice lama tetap dapat dilihat. Untuk pembayaran yang sudah dilakukan ke metode lama, cocokkan catatan transaksi secara manual melalui Bantuan.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -87,7 +123,13 @@ Aktivasi hanya terjadi setelah gateway menyatakan `paid: true`, status `PAID`, d
 
 <!-- coderabbit-ai-generated-section:v1:0d7e46aac48e70057155ee6e3b20976fc9da1f79c2a3b75a3d217e5fdac49c72 -->
 
-Webhook adalah opsi tambahan: jika dipakai, isi `CALLBACK_SECRET` pada kedua sisi dan atur URL gateway ke `https://zetavnc.zeetasi.cloud/api/callback`. Handler memverifikasi HMAC dan tetap memeriksa status ke gateway. Pembayaran merchant nyata dan kontrak nominal dengan kode unik masih harus diuji.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c26ae7ca66dd2ab38698509e57414b9c6356f81e0c9855b7259f854e270cd638 -->
+
+Route ZetaPay lama tidak tersedia pada server dengan NODE_ENV=production.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

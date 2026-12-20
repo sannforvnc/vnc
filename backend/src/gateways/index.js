@@ -2,6 +2,9 @@ import { z } from "zod";
 import { check } from "../db.js";
 import { mode, request, createBody } from "./fintar.js";
 
+export const legacyEnabled = () =>
+  process.env.NODE_ENV !== "production" && !!process.env.GATEWAY_API_KEY;
+
 const banks = [
   "va_bri",
   "va_bni",
@@ -12,7 +15,7 @@ const banks = [
   "va_maybank",
 ];
 export const fields = {
-  method: z.enum(["qris_v1", "qris_v2", ...banks]).default("qris_v1"),
+  method: z.enum(["qris_v1", "qris_v2", ...banks]).optional(),
   delivery: z.iso.date().optional(),
 };
 const legacy = {
@@ -40,7 +43,7 @@ async function catalog(fetchImpl) {
   return result;
 }
 export async function methods(fetchImpl) {
-  const list = process.env.GATEWAY_API_KEY ? [legacy] : [];
+  const list = legacyEnabled() ? [legacy] : [];
   const feeBearer = process.env.FINTAR_FEE_BEARER || "customer";
   if (mode() === null || !["customer", "merchant"].includes(feeBearer))
     return list;
@@ -72,10 +75,16 @@ export async function methods(fetchImpl) {
 }
 
 export async function selection(input, fetchImpl, allowLegacy = false) {
-  const { method, delivery } = z.object(fields).parse(input);
+  const parsed = z.object(fields).parse(input);
+  const { delivery } = parsed;
+  const method =
+    parsed.method ||
+    ((allowLegacy && process.env.NODE_ENV !== "production") || legacyEnabled()
+      ? "qris_v1"
+      : "qris_v2");
   if (method === "qris_v1") {
     check(
-      allowLegacy || process.env.GATEWAY_API_KEY,
+      process.env.NODE_ENV !== "production" && (allowLegacy || legacyEnabled()),
       "QRIS v1 belum tersedia",
       503,
     );

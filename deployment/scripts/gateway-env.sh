@@ -48,24 +48,48 @@ zeta_save_gateway() {
 }
 
 zeta_prompt_fintar() {
-  zeta_gateway_configured "$1" FINTAR_API_KEY && return 0
-  [[ ! -L $1 ]] || return 1
+  local file=$1 old_key= secret_field= prefix=
+  [[ ! -L $file ]] || return 1
+  if zeta_gateway_configured "$file" FINTAR_API_KEY; then
+    old_key=$(awk -F= '/^FINTAR_API_KEY=ft_(live|test)_[A-Za-z0-9_-]+$/ {key=$2} END {print key}' "$file")
+  else
+    while :; do
+      IFS= read -r -s -u 3 -p 'API key Fintar (opsional, Enter untuk lewati): ' ZETA_FINTAR_KEY || return 1
+      echo >&2
+      [[ -z $ZETA_FINTAR_KEY || $ZETA_FINTAR_KEY =~ ^ft_(live|test)_[A-Za-z0-9_-]+$ ]] && break
+      echo 'Format key Fintar tidak valid. Gunakan key live atau test dari dashboard.' >&2
+    done
+  fi
+  prefix=${ZETA_FINTAR_KEY:-$old_key}
+  case "$prefix" in
+    ft_live_*) secret_field=FINTAR_WEBHOOK_SECRET;;
+    ft_test_*) secret_field=FINTAR_WEBHOOK_SECRET_TEST;;
+    *) return 0;;
+  esac
+  zeta_gateway_configured "$file" "$secret_field" && return 0
   while :; do
-    IFS= read -r -s -u 3 -p 'API key Fintar (opsional, Enter untuk lewati): ' ZETA_FINTAR_KEY || return 1
+    IFS= read -r -s -u 3 -p 'Signing secret webhook Fintar (Enter untuk atur nanti): ' ZETA_FINTAR_SIGNING || return 1
     echo >&2
-    [[ -z $ZETA_FINTAR_KEY || $ZETA_FINTAR_KEY =~ ^ft_(live|test)_[A-Za-z0-9_-]+$ ]] && return 0
-    echo 'Format key Fintar tidak valid. Gunakan key live atau test dari dashboard.' >&2
+    [[ $ZETA_FINTAR_SIGNING =~ ^[A-Za-z0-9_-]{0,250}$ ]] && break
+    echo 'Signing secret mengandung karakter yang tidak didukung.' >&2
   done
+  ZETA_FINTAR_FIELD=$secret_field
 }
 zeta_save_fintar() {
-  [[ -n ${ZETA_FINTAR_KEY:-} ]] || return 0
+  [[ -n ${ZETA_FINTAR_KEY:-} || -n ${ZETA_FINTAR_SIGNING:-} ]] || return 0
   local file=$1 temp
   [[ -f $file && ! -L $file ]] || return 1
   temp=$(mktemp "$(dirname "$file")/.env.XXXXXXXX")
-  if ! { cp --preserve=mode,ownership -- "$file" "$temp" && printf '\nFINTAR_API_KEY=%s\n' "$ZETA_FINTAR_KEY" >> "$temp" && mv -f -- "$temp" "$file"; }; then
+  if ! {
+    cp --preserve=mode,ownership -- "$file" "$temp" &&
+    {
+      [[ -z ${ZETA_FINTAR_KEY:-} ]] || printf '\nFINTAR_API_KEY=%s\n' "$ZETA_FINTAR_KEY"
+      [[ -z ${ZETA_FINTAR_SIGNING:-} ]] || printf '\n%s=%s\n' "$ZETA_FINTAR_FIELD" "$ZETA_FINTAR_SIGNING"
+    } >> "$temp" &&
+    mv -f -- "$temp" "$file"
+  }; then
     rm -f -- "$temp"
-    unset ZETA_FINTAR_KEY
     return 1
   fi
-  unset ZETA_FINTAR_KEY
+  unset ZETA_FINTAR_KEY ZETA_FINTAR_SIGNING ZETA_FINTAR_FIELD
 }

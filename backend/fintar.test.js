@@ -177,6 +177,29 @@ test("migrasi, checkout dan konfirmasi", async (t) => {
     const { body } = await top(method, amount, extra).expect(200);
     return remote.get("payreq_" + body.id);
   };
+  await t.test(
+    "produksi hanya menawarkan Fintar meski key lama masih dipasang",
+    async () => {
+      const previous = process.env.NODE_ENV;
+      process.env.NODE_ENV = "production";
+      try {
+        assert.deepEqual(
+          (await me()).body.methods.map((m) => m.code),
+          ["qris_v2", "va_bri"],
+        );
+        await top("qris_v1", 1000).expect(503);
+        const { body } = await post("wallet/topup", { amount: 1523 }).expect(
+          200,
+        );
+        const invoice = await row(body.id);
+        assert.equal(invoice.gateway, "fintar");
+        assert.equal(invoice.method, "qris_v2");
+      } finally {
+        if (previous === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = previous;
+      }
+    },
+  );
   await t.test("metode aktif dan batas", async () => {
     assert.deepEqual(
       (await me()).body.methods.map((x) => x.min),
@@ -277,6 +300,36 @@ test("migrasi, checkout dan konfirmasi", async (t) => {
       );
     },
   );
+  await t.test(
+    "webhook tidak menunggu jaringan dan antrean pulih dari DB",
+    async () => {
+      const d = pay(await create("qris_v2", 4321));
+      const e = event(d);
+      const before = global.fetch;
+      let requests = 0;
+      global.fetch = async (...args) => {
+        requests++;
+        return before(...args);
+      };
+      try {
+        await hook(e).expect(200);
+        await hook(e).expect(200);
+        assert.equal(requests, 0);
+        assert.equal((await row(d.external_id)).status, "PENDING");
+        assert.equal((await row(d.external_id)).webhook_due, e.id);
+        await pollPayments();
+        assert.equal((await row(d.external_id)).status, "PAID");
+        const [delivery] = await query(
+          "select outcome,checked_at from payment_webhooks where event=$1",
+          [e.id],
+        );
+        assert.equal(delivery.outcome, "paid");
+        assert.ok(delivery.checked_at);
+      } finally {
+        global.fetch = before;
+      }
+    },
+  );
   await t.test("GET wajib cocok dan berhasil", async () => {
     for (const patch of [
       { status: "pending" },
@@ -290,6 +343,7 @@ test("migrasi, checkout dan konfirmasi", async (t) => {
         e = event(d);
       Object.assign(pay(d), patch);
       await hook(e).expect(200);
+      await pollPayments();
       assert.equal((await row(e.data.external_id)).status, "PENDING");
     }
   });
@@ -348,9 +402,10 @@ test("migrasi, checkout dan konfirmasi", async (t) => {
       const d = await create("va_bri", 12000);
       d.status = status;
       await hook(event(d, "payment." + status)).expect(200);
+      await pollPayments();
       assert.equal((await row(d.external_id)).status, status.toUpperCase());
       await query(
-        "update invoices set created=now()-interval '2 hours',expires=now()-interval '20 minutes',payment_poll_verified_at=now()-interval '19 minutes' where id=$1",
+        "update invoices set created=now()-interval '2 hours',expires=now()-interval '20 minutes',payment_poll_verified_at=now()-interval '19 minutes',payment_poll_attempt_at=null where id=$1",
         [d.external_id],
       );
       pay(d);
@@ -367,6 +422,8 @@ test("migrasi, checkout dan konfirmasi", async (t) => {
     }).expect(200);
     const d = pay(remote.get("payreq_" + body.id));
     await hook(event(d)).expect(200);
+    await pollPayments();
+    assert.equal((await row(body.id)).status, "PAID");
     assert.equal((await row(body.id)).total, d.net + 250);
     assert.equal(
       (await query("select * from rental_periods where uid=2")).length,
@@ -391,6 +448,7 @@ test("migrasi, checkout dan konfirmasi", async (t) => {
     await hook(event(pay(remote.get("payreq_" + order.body.invoice)))).expect(
       200,
     );
+    await pollPayments();
     assert.equal(
       (await query("select order_id from account_stock"))[0].order_id,
       order.body.id,

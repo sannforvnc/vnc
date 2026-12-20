@@ -1,4 +1,4 @@
-import { PaymentChoice, Instrument } from "./Payments";
+import { PaymentChoice, Instrument, PaymentEvents } from "./Payments";
 import { AccountCatalog, AccountOrders, AccountAdmin } from "./AccountSales";
 import {
   CustomerLogin,
@@ -397,6 +397,7 @@ const routes = {
   subscription: ["Langganan", Ticket],
   packages: ["Paket", Layers],
   payments: ["Pembayaran", Wallet],
+  "payment-events": ["Webhook Fintar", Activity],
   profile: ["Pengaturan", Settings],
   support: ["Bantuan", LifeBuoy],
   notifications: ["Notifikasi", Bell],
@@ -502,6 +503,7 @@ export default function App({ admin = false, CloudPanel }) {
             "emulators",
             "packages",
             "payments",
+            "payment-events",
             "monitoring",
             "notifications",
             "support",
@@ -512,7 +514,20 @@ export default function App({ admin = false, CloudPanel }) {
             "cloud",
             "account-sales",
           ]
-        : [...Object.keys(routes).slice(0, 10), "my-vps", "my-accounts"];
+        : [
+            "dashboard",
+            "games",
+            "emulators",
+            "sessions",
+            "subscription",
+            "packages",
+            "payments",
+            "profile",
+            "support",
+            "notifications",
+            "my-vps",
+            "my-accounts",
+          ];
   return (
     <div data-theme={data?.account.theme}>
       {!admin && <Announcement api={api} />}
@@ -1545,6 +1560,8 @@ function Content({
         />
       </>
     );
+  if (k === "payment-events" && admin)
+    return <PaymentEvents {...{ api, run, tell }} />;
   if (k === "payments")
     return (
       <>
@@ -1643,7 +1660,7 @@ function Content({
                   )}
                 </>
               )}
-              {i.status !== "PAID" && (
+              {i.status !== "PAID" && i.gateway !== "zetapay" && (
                 <button onClick={() => act("check", { id: i.id })}>
                   Cek status
                 </button>

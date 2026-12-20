@@ -1,3 +1,4 @@
+import { legacyEnabled } from "./gateways/index.js";
 import { mode } from "./gateways/fintar.js";
 import { query } from "./db.js";
 import { reconcile } from "./pay.js";
@@ -18,20 +19,25 @@ export async function pollPayments() {
             (payment_poll_verified_at <= coalesce(expires,created+interval '15 minutes') + interval '10 minutes'
             and (gateway='zetapay' or now()>expires+interval '10 minutes'))))
       )
-      and created <= now() - interval '5 seconds'
+      and (webhook_due is not null or created <= now() - interval '5 seconds')
       and (payment_poll_attempt_at is null or payment_poll_attempt_at <= now() -
         case when webhook_due is null and status='PENDING' and method like 'va%' and created<now()-interval '30 minutes'
              then interval '10 minutes' else interval '55 seconds' end)
       order by (webhook_due is not null) desc,payment_poll_attempt_at asc nulls first, created asc, id asc
       limit 20 for update skip locked
-    ) returning id
+    ) returning id,webhook_due
   `,
-    [!!process.env.GATEWAY_API_KEY, mode()],
+    [legacyEnabled(), mode()],
   );
   for (const invoice of invoices) {
     try {
       await reconcile(invoice.id, null);
     } catch (error) {
+      if (invoice.webhook_due)
+        await query(
+          "update payment_webhooks set outcome='retry',checked_at=now() where event=$1 and outcome in ('queued','retry')",
+          [invoice.webhook_due],
+        );
       console.error(
         "Rekonsiliasi pembayaran tertunda:",
         invoice.id,
@@ -47,7 +53,7 @@ export function startPaymentPolling({ intervalMs = 60000 } = {}) {
   let timer;
   async function tick() {
     try {
-      if (process.env.GATEWAY_API_KEY || mode() !== null) await pollPayments();
+      if (legacyEnabled() || mode() !== null) await pollPayments();
     } catch (error) {
       console.error("Pemeriksaan pembayaran gagal:", error.code || error.name);
     } finally {

@@ -43,10 +43,13 @@ if ! command -v git >/dev/null; then
   apt-get update
   DEBIAN_FRONTEND=noninteractive apt-get install -y git ca-certificates
 fi
+# The systemd service runs as zetavnc; checkout and build assets must be readable.
+# Secret files are created separately by install.sh with restricted permissions.
+umask 022
 git clone --no-checkout --single-branch --branch coderabbit/fix-package-activation/6ac1678d https://github.com/sannforvnc/vnc.git /opt/zetavnc
 git -C /opt/zetavnc cat-file -e "$revision^{commit}" || { echo 'Commit tidak ditemukan pada branch. Periksa rilis.' >&2; exit 1; }
 git -C /opt/zetavnc checkout -B coderabbit/fix-package-activation/6ac1678d "$revision"
-echo 'Pasang Node dan layanan. Siapkan kata sandi admin dan API key SMTP2GO; key Fintar boleh dilewati.'
+echo 'Pasang Node dan layanan. Siapkan kata sandi admin dan API key SMTP2GO. Siapkan API key dan signing secret Fintar jika ingin langsung mengaktifkan pembayaran.'
 echo 'Viewer publik akan diaktifkan pada vnc.zeetasi.cloud. Koneksi RealVNC publik tidak terenkripsi.'
 export SSH_PORT="$ssh_port"
 exec bash /opt/zetavnc/deployment/scripts/install.sh --update-vnc-public

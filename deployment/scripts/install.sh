@@ -94,7 +94,6 @@ if ! runuser -u zetavnc -- psql -d zetavnc -Atc 'select 1 from admins limit 1' |
 fi
 for unit in deployment/systemd/*; do [[ -e /etc/systemd/system/${unit##*/} ]] || install -m644 "$unit" /etc/systemd/system/; done
 systemctl daemon-reload
-systemctl enable --now zetavnc zetavnc-backup.timer
 [[ -e /etc/nginx/sites-available/zetavnc ]] || node deployment/scripts/portal-config.mjs template "$WEB_HOST" "$ADMIN_HOST" >/etc/nginx/sites-available/zetavnc
 [[ -e /etc/nginx/sites-enabled/zetavnc ]] || ln -s /etc/nginx/sites-available/zetavnc /etc/nginx/sites-enabled/
 nginx -t
@@ -105,8 +104,13 @@ ufw --force enable
 bash deployment/scripts/setup-egress.sh
 if ((public)); then bash deployment/scripts/vnc-public.sh; fi
 certbot --nginx --redirect --keep-until-expiring -m "$ADMIN_EMAIL" --agree-tos -n -d "$WEB_HOST" -d "$ADMIN_HOST"
+systemctl enable --now zetavnc zetavnc-backup.timer
 deployment/scripts/health-check.sh
+for host in "$WEB_HOST" "$ADMIN_HOST"; do
+  curl -fsS --max-time 15 --resolve "$host:443:127.0.0.1" "https://$host/api/health" >/dev/null
+done
 bash deployment/scripts/publish-worker-release.sh
 echo "Instalasi selesai. Pelanggan: https://$WEB_HOST"
 echo "Admin: https://$ADMIN_HOST/login ($ADMIN_EMAIL)"
 summary
+echo "URL webhook Fintar: https://$WEB_HOST/api/fintar/webhook (daftarkan di dashboard Fintar)."

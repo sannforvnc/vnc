@@ -232,14 +232,12 @@ export function Instrument({ invoice: i }) {
   if (expired || Date.parse(i.expires) <= Date.now())
     return <p>Waktu pembayaran habis. Periksa status.</p>;
   const p = i.payment;
-  if (i.method === "qris_v1" && i.provider)
+  if (i.method === "qris_v1")
     return (
-      <img
-        style={{ maxWidth: "100%" }}
-        src={"https://zeetasi.qzz.io/qr/" + i.provider}
-        width="240"
-        alt="QRIS v1"
-      />
+      <p>
+        Metode lama ditutup. Buat pembayaran baru atau hubungi Bantuan jika
+        sudah membayar.
+      </p>
     );
   if (!p) return <p>Periksa status untuk memperbarui instruksi.</p>;
   return (
@@ -282,5 +280,85 @@ export function Instrument({ invoice: i }) {
         </>
       )}
     </div>
+  );
+}
+
+export function PaymentEvents({ api, run, tell }) {
+  const [events, set] = useState();
+  const [error, setError] = useState("");
+  async function load() {
+    try {
+      set(await api("payment-events"));
+      setError("");
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+  useEffect(() => {
+    void load();
+  }, []);
+  const outcome = {
+    queued: "Dalam antrean",
+    retry: "Cek ulang dijadwalkan",
+    checked: "Status dicek",
+    paid: "Lunas",
+    superseded: "Digantikan event baru",
+    unmatched: "Invoice tidak cocok",
+    ignored: "Tidak perlu diproses",
+  };
+  return (
+    <section className="shelf">
+      <article>
+        <h3>50 event Fintar terakhir</h3>
+        <p>
+          Daftar hanya memuat event yang lolos verifikasi. Pemeriksaan invoice
+          berjalan di latar.
+        </p>
+        <button type="button" onClick={load}>
+          Muat ulang
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </article>
+      {!events && !error && <p role="status">Memuat event…</p>}
+      {events?.length === 0 && <p>Belum ada event yang diterima.</p>}
+      {events?.map((e) => (
+        <article key={e.event}>
+          <h3>{outcome[e.outcome] || "Menunggu"}</h3>
+          <p>
+            {e.event_type} · {e.livemode ? "Live" : "Sandbox"} ·{" "}
+            {new Date(e.received).toLocaleString("id-ID")}
+          </p>
+          <p>
+            <code>{e.event}</code>
+          </p>
+          {e.invoice && (
+            <p>
+              Invoice: <code>{e.invoice}</code> · {e.invoice_status}
+            </p>
+          )}
+          {e.checked_at && (
+            <p>
+              Terakhir diperiksa:{" "}
+              {new Date(e.checked_at).toLocaleString("id-ID")}
+            </p>
+          )}
+          {e.invoice_status !== "PAID" &&
+            ["queued", "retry", "checked"].includes(e.outcome) && (
+              <button
+                type="button"
+                onClick={() =>
+                  run(async () => {
+                    await api("payment-events/retry", { event: e.event });
+                    await load();
+                    tell("Event masuk antrean pemeriksaan.");
+                  })
+                }
+              >
+                Antrekan ulang
+              </button>
+            )}
+        </article>
+      ))}
+    </section>
   );
 }

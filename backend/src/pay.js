@@ -5,7 +5,7 @@ import { query, tx, grant, check } from "./db.js";
 import { settleTopup } from "./wallet.js";
 import * as zetapay from "./gateways/zetapay.js";
 import * as fintar from "./gateways/fintar.js";
-import { selection, insertInvoice } from "./gateways/index.js";
+import { selection, insertInvoice, legacyEnabled } from "./gateways/index.js";
 const { gateway } = zetapay;
 export { gateway };
 export async function purchase(uid, pid, send = gateway, options = {}) {
@@ -63,6 +63,11 @@ async function issue(id, send, fetchImpl) {
   check(i);
   if (!["UNKNOWN", "CREATING"].includes(i.status)) return { id };
   const modern = i.gateway === "fintar";
+  check(
+    modern || process.env.NODE_ENV !== "production",
+    "Metode lama sudah ditutup",
+    410,
+  );
   try {
     const created = modern
       ? await fintar.create(
@@ -111,6 +116,8 @@ export async function reconcile(id, uid, send = gateway, event, fetchImpl) {
   check(!event || i.gateway === "zetapay");
   if (i.status === "PAID") return { status: i.status };
   const modern = i.gateway === "fintar";
+  if (!modern && process.env.NODE_ENV === "production")
+    return { status: i.status };
   if (modern && !i.provider) {
     if (i.status === "FAILED") return { status: i.status };
     await issueInvoice(id, i.plan, send, fetchImpl);
@@ -184,6 +191,14 @@ export async function reconcile(id, uid, send = gateway, event, fetchImpl) {
       else if (locked.kind === "vps") await paid(q, locked.plan.order);
       else await grant(q, i.uid, i.plan, t.paid_at);
     }
+    if (
+      locked.webhook_due &&
+      (r.status === "PAID" || locked.webhook_due === i.webhook_due)
+    )
+      await q(
+        "update payment_webhooks set outcome=$2,checked_at=now() where event=$1",
+        [locked.webhook_due, r.status === "PAID" ? "paid" : "checked"],
+      );
     await q(
       // Never clear a newer webhook that arrived during the gateway request.
       `update invoices set status=$2,provider=$3,total=$4,expires=$5,
@@ -210,7 +225,8 @@ export async function callback(req, res) {
     req.get("X-Gateway-Signature"),
   );
   check(
-    secret &&
+    legacyEnabled() &&
+      secret &&
       m &&
       Math.abs(Date.now() / 1000 - Number(m[1])) < 300 &&
       timingSafeEqual(

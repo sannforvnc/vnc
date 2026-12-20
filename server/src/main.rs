@@ -1,0 +1,130 @@
+use argon2::{Argon2, PasswordHasher, password_hash::SaltString};
+use axum::{Router, extract::State, http::StatusCode, response::IntoResponse, routing::get};
+use sqlx::{
+    PgPool,
+    postgres::{PgConnectOptions, PgPoolOptions, PgSslMode},
+};
+use std::{env, error::Error, fs, io, path::Path};
+use tokio::net::TcpListener;
+
+type Result<T> = std::result::Result<T, Box<dyn Error>>;
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+async fn connect() -> Result<PgPool> {
+    // Development parity checks connect only to the local peer-authenticated socket.
+    let db = env::var("PGDATABASE").unwrap_or_else(|_| "zetavnc".into());
+    let pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect_with(
+            PgConnectOptions::new()
+                .socket("/var/run/postgresql")
+                .database(&db)
+                .ssl_mode(PgSslMode::Disable),
+        )
+        .await
+        .map_err(|_| io::Error::other("Koneksi PostgreSQL lokal gagal"))?;
+    Ok(pool)
+}
+
+async fn migrate(pool: &PgPool, folder: &Path) -> Result<()> {
+    let mut files = fs::read_dir(folder)?.collect::<std::io::Result<Vec<_>>>()?;
+    files.sort_unstable_by_key(|entry| entry.file_name());
+    let mut tx = pool.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(68131)")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("create table if not exists migrations(name text primary key)")
+        .execute(&mut *tx)
+        .await?;
+    for file in files {
+        let name = file.file_name();
+        let name = name
+            .to_str()
+            .ok_or_else(|| invalid("Nama migrasi harus UTF-8"))?;
+        if !name.ends_with(".sql") || !file.file_type()?.is_file() {
+            return Err(invalid("Direktori migrasi harus berisi file SQL saja").into());
+        }
+        if sqlx::query("insert into migrations values($1) on conflict do nothing")
+            .bind(name)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+            > 0
+        {
+            sqlx::raw_sql(&fs::read_to_string(file.path())?)
+                .execute(&mut *tx)
+                .await
+                .map_err(|_| io::Error::other(format!("Migrasi gagal: {name}")))?;
+        }
+    }
+    if let Ok(password) = env::var("ADMIN_PASSWORD")
+        && password.encode_utf16().count() >= 12
+    {
+        let email =
+            env::var("ADMIN_EMAIL").map_err(|_| invalid("Isi ADMIN_EMAIL untuk admin pertama"))?;
+        if email.is_empty() {
+            return Err(invalid("Isi ADMIN_EMAIL untuk admin pertama").into());
+        }
+        let mut bytes = [0u8; 16];
+        use std::io::Read;
+        fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+        let salt = SaltString::encode_b64(&bytes)
+            .map_err(|_| io::Error::other("Salt Argon2 tidak dapat dibuat"))?;
+        let hash = Argon2::default()
+            .hash_password(password.as_bytes(), &salt)
+            .map_err(|_| io::Error::other("Hash Argon2 gagal dibuat"))?;
+        sqlx::query("insert into admins(email,hash) values($1,$2) on conflict do nothing")
+            .bind(email)
+            .bind(hash.to_string())
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn health(State(pool): State<PgPool>) -> impl IntoResponse {
+    if matches!(
+        sqlx::query_scalar::<_, i32>("select 1")
+            .fetch_one(&pool)
+            .await,
+        Ok(1)
+    ) {
+        (
+            StatusCode::OK,
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            "[{\"api\":\"porting\",\"ok\":1}]",
+        )
+    } else {
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            "[{\"api\":\"porting\",\"ok\":0}]",
+        )
+    }
+}
+
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<()> {
+    let args = env::args().skip(1).collect::<Vec<_>>();
+    match args.as_slice() {
+        [mode, folder] if mode == "migrate" => {
+            migrate(&connect().await?, Path::new(folder)).await?
+        }
+        [mode] if mode == "check" => {
+            let server = TcpListener::bind("127.0.0.1:3300").await?;
+            axum::serve(
+                server,
+                Router::new()
+                    .route("/api/health", get(health))
+                    .with_state(connect().await?),
+            )
+            .await?;
+        }
+        _ => return Err(invalid("Gunakan migrate <folder-sql> atau check").into()),
+    }
+    Ok(())
+}

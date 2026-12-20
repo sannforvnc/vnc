@@ -97,7 +97,7 @@ class InstallerFlowTest(unittest.TestCase):
                 (app / 'deployment/scripts' / name).chmod(0o755)
             bin_dir = root / 'bin'
             bin_dir.mkdir()
-            for command in ['apt-get', 'systemctl', 'ufw', 'nginx', 'certbot', 'docker', 'npm', 'node', 'psql', 'groupadd']:
+            for command in ['apt-get', 'systemctl', 'ufw', 'nginx', 'certbot', 'curl', 'docker', 'npm', 'node', 'psql', 'groupadd']:
                 (bin_dir / command).write_text('#!/bin/bash\nexit 0\n')
             (bin_dir / 'ss').write_text('#!/bin/bash\necho sshd\n')
             (bin_dir / 'timedatectl').write_text('#!/bin/bash\necho yes\n')
@@ -157,11 +157,13 @@ exec /usr/bin/install "${args[@]}"
                 self.assertEqual(len(list(recovery.glob('pending-*.csv'))), 1)
                 return
             fintar = 'ft_' + 'test_' + os.urandom(12).hex()
-            code, output = execute(installer, app, env, {'API key Fintar': fintar, 'API key SMTP2GO (tersembunyi)': 'sample-only', 'Kata sandi admin pertama (minimal 12 karakter)': PASSWORD})
+            code, output = execute(installer, app, env, {'API key Fintar': fintar, 'Signing secret webhook Fintar': 'hiddentestvalue', 'API key SMTP2GO (tersembunyi)': 'sample-only', 'Kata sandi admin pertama (minimal 12 karakter)': PASSWORD})
             self.assertEqual(code, 0, output)
             self.assertIn('Instalasi selesai', output)
             self.assertNotIn('API key gateway', output)
             self.assertNotIn(fintar, output)
+            self.assertNotIn("hiddentestvalue", output)
+            self.assertIn(b"FINTAR_WEBHOOK_SECRET_TEST=hiddentestvalue", (app / ".env").read_bytes())
             self.assertNotIn(PASSWORD, output)
             config = app / '.env'
             self.assertEqual(config.stat().st_mode & 0o777, 0o640)

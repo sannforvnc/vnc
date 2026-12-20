@@ -1,5 +1,9 @@
 import { methods } from "./gateways/index.js";
-import { webhook as fintarWebhook } from "./gateways/webhook.js";
+import {
+  webhook as fintarWebhook,
+  deliveries,
+  requeue,
+} from "./gateways/webhook.js";
 import { regionAdmin, verify } from "./region-admin.js";
 import { authentication, googleEnabled, sessionCookie } from "./auth.js";
 import { emailRoutes, webhook } from "./mail/routes.js";
@@ -168,7 +172,7 @@ app.use(
                 ]
               : []),
           ],
-          "img-src": ["'self'", "data:", "https://zeetasi.qzz.io"],
+          "img-src": ["'self'", "data:"],
           "upgrade-insecure-requests": production ? [] : null,
         },
       },
@@ -203,7 +207,8 @@ api.get("/worker-release", async (_req, res) => {
   res.type("text/plain").send(version.trim());
 });
 api.post("/smtp2go/webhook", express.json({ limit: "64kb" }), webhook);
-api.post("/callback", express.raw({ type: "application/json" }), callback);
+if (!production)
+  api.post("/callback", express.raw({ type: "application/json" }), callback);
 api.use(express.json({ limit: "48kb" }), (req, res, next) => {
   res.set("Cache-Control", "no-store");
   if (req.method !== "GET") origin(req);
@@ -420,7 +425,7 @@ customer.get("/me", async ({ uid, account }, res) => {
       [uid],
     ),
     query(
-      "select id,plan,kind,created,total,status,expires,gateway,method,fee_bearer,fee,livemode,case when status='PENDING' and expires>now() then payment end payment,case when gateway='zetapay' then provider end provider from invoices where uid=$1 order by created desc limit 60",
+      "select id,plan,kind,created,total,status,expires,gateway,method,fee_bearer,fee,livemode,case when status='PENDING' and expires>now() then payment end payment from invoices where uid=$1 order by created desc limit 60",
       [uid],
     ),
     query(
@@ -459,7 +464,6 @@ customer.get("/me", async ({ uid, account }, res) => {
     categories,
     wallet: wallet[0],
     methods: await methods(),
-    qr: !!process.env.GATEWAY_API_KEY,
   });
 });
 customer.post("/games", files, async (req, res) =>
@@ -1036,6 +1040,14 @@ admin.post("/instances/delete", async ({ account, body }, res) => {
 admin.post("/stop", async ({ body }, res) => {
   await stop(uuid.parse(body.id));
   res.json({ ok: true });
+});
+admin.get("/payment-events", async ({ account }, res) => {
+  check(account.permissions.includes("*"), "Akses ditolak", 403);
+  res.json(await deliveries());
+});
+admin.post("/payment-events/retry", async ({ account, body }, res) => {
+  check(account.permissions.includes("*"), "Akses ditolak", 403);
+  res.json(await requeue(body.event));
 });
 admin.post("/check", async ({ body }, res) =>
   res.json(await reconcile(uuid.parse(body.id), null)),
