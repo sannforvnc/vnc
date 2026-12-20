@@ -78,11 +78,11 @@ pub(super) async fn section(
         }
         "sesi" => {
             let rows=sqlx::query_as::<_,(String,String,bool)>("select coalesce(g.name,'Game'),coalesce(i.state,'–'),i.ended is null from emulator_instances i left join game_versions v on i.version=v.id left join games g on v.game=g.id where i.uid=$1 order by i.created desc limit 50").bind(uid).fetch_all(db).await?;
-            html! {h1{"Riwayat sesi"}@if rows.is_empty(){p.card{"Belum ada sesi. " a href="/game"{"Buka katalog"}}}@for (game,status,active) in rows{article.card{(game)" · "(if active{&status}else{"Selesai"})}}}
+            html! {h1{"Riwayat sesi"}a.btn href="/main/"{"Buka pemutar"}@if rows.is_empty(){p.card{"Belum ada sesi. " a href="/game"{"Buka katalog"}}}@for (game,status,active) in rows{article.card{(game)" · "(if active{&status}else{"Selesai"})}}}
         }
         "game" => {
             let games=sqlx::query_as::<_,(i32,String,bool)>("select g.id,g.name,f.uid is not null from games g left join favorites f on f.game=g.id and f.uid=$1 where g.active and (g.owner is null or g.owner=$1) order by 3 desc,g.name").bind(uid).fetch_all(db).await?;
-            html! {h1{"Katalog game"}@if games.is_empty(){p.card{"Katalog masih kosong. Game yang ditambahkan akan muncul di sini."}}div.grid{@for (id,title,fav) in games{form.card method="post"{h2{(title)}button name="id" value=(id){(if fav{"Hapus dari favorit"}else{"Tambah favorit"})}}}}}
+            html! {h1{"Katalog game"}a.btn href="/main/"{"Mulai bermain"}@if games.is_empty(){p.card{"Katalog masih kosong. Game yang ditambahkan akan muncul di sini."}}div.grid{@for (id,title,fav) in games{form.card method="post"{h2{(title)}button name="id" value=(id){(if fav{"Hapus dari favorit"}else{"Tambah favorit"})}}}}}
         }
         _ => return Err(Error(404, "Halaman tidak tersedia")),
     };

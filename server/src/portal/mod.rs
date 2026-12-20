@@ -16,8 +16,10 @@ use tower_http::{compression::CompressionLayer, services::ServeDir};
 mod account;
 mod admin;
 mod auth;
+mod engine;
 mod pages;
 mod payment;
+mod player;
 
 struct Config {
     db: PgPool,
@@ -27,6 +29,8 @@ struct Config {
     catalog: checkout::Catalog,
     bearer: String,
     minutes: i32,
+    bridge: bool,
+    viewers: Arc<tokio::sync::Semaphore>,
 }
 type App = Arc<Config>;
 #[derive(Clone)]
@@ -68,7 +72,7 @@ fn rupiah(n: impl ToString) -> String {
     }
     format!("Rp{s}")
 }
-pub async fn serve(db: PgPool) -> crate::Result<()> {
+pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
     let customer = env::var("WEB_HOST")?;
     let admin = env::var("ADMIN_HOST")?;
     if customer == admin || customer.is_empty() || admin.is_empty() {
@@ -95,8 +99,30 @@ pub async fn serve(db: PgPool) -> crate::Result<()> {
         catalog: Default::default(),
         bearer,
         minutes,
+        bridge,
+        viewers: Arc::new(tokio::sync::Semaphore::new(32)),
     });
-    let mut router = Router::new()
+    let play = Router::new()
+        .route("/main/", get(player::index))
+        .route("/main/{id}", get(player::screen));
+    if bridge {
+        let router = play
+            .route_layer(middleware::from_fn_with_state(app.clone(), auth::guard))
+            .with_state(app)
+            .route("/main/health/ready", get(crate::health).with_state(db))
+            .nest_service("/main/static", ServeDir::new("server/assets"))
+            .layer(middleware::from_fn(headers));
+        return Ok(axum::serve(
+            tokio::net::TcpListener::bind(("127.0.0.1", port)).await?,
+            router,
+        )
+        .await?);
+    }
+    let mut router = play
+        .route("/main/api/start", post(engine::start))
+        .route("/main/api/access", post(engine::access))
+        .route("/main/api/session", post(engine::stop))
+        .route("/main/ws/{id}", get(engine::stream))
         .route("/", get(pages::home))
         .route("/status", get(pages::status))
         .route("/masuk", get(auth::login_form).post(auth::login))
@@ -117,6 +143,7 @@ pub async fn serve(db: PgPool) -> crate::Result<()> {
                 .route("/api/health", get(crate::health))
                 .with_state(db.clone()),
         )
+        .nest_service("/main/static", ServeDir::new("server/assets"))
         .nest_service("/assets", ServeDir::new("server/assets"));
     if app.api.is_some() {
         let secret = env::var("FINTAR_WEBHOOK_SECRET_TEST")?;
@@ -144,6 +171,7 @@ pub async fn serve(db: PgPool) -> crate::Result<()> {
     });
     tokio::spawn(async move {
         loop {
+            engine::sweep(&db).await;
             if slots::reconcile(&db).await.is_err() {
                 eprintln!("Docker tidak tersedia, slot dipertahankan")
             }

@@ -136,7 +136,10 @@ async fn main() -> Result<()> {
         }
         [mode] if mode=="portal" => {
             verify_test_database()?;
-            portal::serve(connect().await?).await?;
+            portal::serve(connect().await?,false).await?;
+        }
+        [mode] if mode=="player" => {
+            portal::serve(connect().await?,true).await?;
         }
         [mode] if mode == "check" => {
             let server = TcpListener::bind("127.0.0.1:3300").await?;

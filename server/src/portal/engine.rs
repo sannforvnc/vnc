@@ -1,0 +1,183 @@
+// Only the isolated portal owns local containers. The live player uses the existing
+// session manager until all workers are migrated.
+use super::*;
+use axum::{
+    Json,
+    extract::ws::{Message, WebSocketUpgrade},
+};
+use serde_json::{Value, json};
+use std::process::Stdio;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::Command,
+    time::{sleep, timeout},
+};
+
+const FAILED: Error = Error(503, "Emulator belum siap. Periksa layanan Docker.");
+fn key(id: &str) -> Result<String> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use hmac::{Hmac, Mac};
+    let secret = env::var("PLAYER_SECRET").map_err(|_| FAILED)?;
+    if secret.len() < 32 {
+        return Err(FAILED);
+    }
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).map_err(|_| FAILED)?;
+    mac.update(id.as_bytes());
+    Ok(STANDARD.encode(mac.finalize().into_bytes())[..8].into())
+}
+#[derive(Deserialize)]
+pub(super) struct Launch {
+    game: i32,
+    profile: String,
+}
+#[derive(Deserialize)]
+pub(super) struct Session {
+    id: String,
+}
+fn docker() -> Command {
+    let mut cmd = Command::new("docker");
+    cmd.kill_on_drop(true)
+        .stderr(Stdio::null())
+        .stdout(Stdio::null());
+    cmd
+}
+async fn remove(db: &PgPool, id: &str) -> Result<()> {
+    let name = format!("zeta-{id}");
+    let removed = timeout(
+        Duration::from_secs(10),
+        docker().args(["rm", "-f", &name]).status(),
+    )
+    .await;
+    if !matches!(removed,Ok(Ok(s)) if s.success()) {
+        let found = timeout(
+            Duration::from_secs(5),
+            docker()
+                .args(["ps", "-aq", "--filter", &format!("name=^/{name}$")])
+                .stdout(Stdio::piped())
+                .output(),
+        )
+        .await;
+        if !matches!(found,Ok(Ok(out)) if out.status.success() && out.stdout.is_empty()) {
+            return Err(FAILED);
+        }
+    }
+    sqlx::query("update emulator_instances set state='Stopped',ended=now() where id=$1::text::uuid and ended is null and region_id is null").bind(id).execute(db).await?;
+    Ok(())
+}
+pub(super) async fn sweep(db: &PgPool) {
+    let ids=sqlx::query_scalar::<_,String>("select i.id::text from emulator_instances i join users u on i.uid=u.id where ended is null and region_id is null and created_by_admin is null and (u.suspended or (state='Starting' and i.created<now()-interval '90 seconds') or not exists(select 1 from current_rental where uid=u.id and expires>now()))").fetch_all(db).await;
+    if let Ok(ids) = ids {
+        for id in ids {
+            let _ = remove(db, &id).await;
+        }
+    }
+}
+pub(super) async fn start(
+    State(app): State<App>,
+    Extension(user): Extension<User>,
+    Json(data): Json<Launch>,
+) -> Result {
+    let uid = customer(&user)?;
+    let mut tx = app.db.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(8123)")
+        .execute(&mut *tx)
+        .await?;
+    let free:bool=sqlx::query_scalar("select exists(select 1 from current_rental r join users u on u.id=r.uid where uid=$1 and not suspended and email_verified_at is not null and r.expires>now() and r.slots+coalesce((select sum(slots) from subscription_sessions where uid=$1 and expires>now()),0)>(select count(*) from emulator_instances where uid=$1 and ended is null and created_by_admin is null))").bind(uid).fetch_one(&mut *tx).await?;
+    if !free {
+        return Err(Error(
+            409,
+            "Periksa masa aktif paket dan ketersediaan slot.",
+        ));
+    }
+    let (id,w,h,jar)=sqlx::query_as::<_,(String,i32,i32,Vec<u8>)>("with booked as (insert into emulator_instances(id,uid,version,profile,width,height,state) select gen_random_uuid(),$1,g.current_id,p.name,p.width,p.height,'Starting' from games g join game_files f on f.version=g.current_id cross join emulator_profiles p where g.active and (g.owner is null or g.owner=$1) and g.id=$2 and not needs_network and p.name=$3 and p.width between 96 and 640 and p.height between 96 and 800 and length(f.jar) between 1 and 10485760 returning *) select id::text,width,height,jar from booked join game_files using(version)").bind(uid).bind(data.game).bind(data.profile).fetch_optional(&mut *tx).await?.ok_or(Error(422,"Game tidak tersedia atau membutuhkan jaringan."))?;
+    let password = key(&id)?;
+    tx.commit().await?;
+    // Complete startup or cleanup even if the browser disconnects.
+    tokio::spawn(async move{
+        let name=format!("zeta-{id}");
+        let boot=async {
+            // Separate creation from start: a slow image unpack must never launch
+            // a game after the startup timeout has already released its slot.
+            let created = docker().args(["create","--pull=never","--rm","--init","-i","--name",&name,"--network=none","--user=12001:12001","--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--memory=512m","--cpus=1","--pids-limit=128","--tmpfs","/tmp:size=64m,mode=1777","--log-opt","max-size=5m","--log-opt","max-file=2","-v",&format!("{name}:/save"),"zetavnc",&w.to_string(),&h.to_string()]).status().await.map_err(|_| FAILED)?;
+            if !created.success() { return Err(FAILED); }
+            let mut child=docker().args(["start","-ai",&name]).stdin(Stdio::piped()).spawn().map_err(|_|FAILED)?;
+            let mut input=child.stdin.take().ok_or(FAILED)?;
+            input.write_all(format!("{password}\n").as_bytes()).await.map_err(|_|FAILED)?;
+            input.write_all(&jar).await.map_err(|_|FAILED)?;
+            drop(input);
+            loop{
+                sleep(Duration::from_millis(500)).await;
+                if child.try_wait().map_err(|_|FAILED)?.is_some(){return Err(FAILED)}
+                if docker().args(["exec",&name,"bash","-c","read -rt 2 banner </dev/tcp/127.0.0.1/5900 && [[ $banner == RFB* ]] && grep -qx java /proc/[0-9]*/comm"]).status().await.is_ok_and(|s|s.success()){break}
+            }
+            if sqlx::query("update emulator_instances set state='Online' where id::text=$1 and ended is null and state='Starting'").bind(&id).execute(&app.db).await?.rows_affected()!=1{return Err(FAILED)}
+            tokio::spawn(async move{let _=child.wait().await;});
+            Ok(())
+        };
+        match timeout(Duration::from_secs(60),boot).await{
+            Ok(Ok(()))=>Ok(Json(json!({"id":id})).into_response()),
+            _=>{remove(&app.db,&id).await?;Err(FAILED)}
+        }
+    }).await.map_err(|_|FAILED)?
+}
+async fn owned(app: &App, uid: i32, id: &str) -> Result<()> {
+    if !sqlx::query_scalar::<_,bool>("select exists(select 1 from emulator_instances i join current_rental r using(uid) join users u on u.id=i.uid where i.id::text=$1 and i.uid=$2 and not suspended and ended is null and region_id is null and state='Online' and r.expires>now())").bind(id).bind(uid).fetch_one(&app.db).await?{return Err(Error(404,"Sesi tidak aktif."))}
+    Ok(())
+}
+pub(super) async fn stop(
+    State(app): State<App>,
+    Extension(user): Extension<User>,
+    Json(data): Json<Session>,
+) -> Result {
+    owned(&app, customer(&user)?, &data.id).await?;
+    remove(&app.db, &data.id).await?;
+    Ok(Json(json!({"ok":true})).into_response())
+}
+pub(super) async fn access(
+    State(app): State<App>,
+    Extension(user): Extension<User>,
+    Json(data): Json<Session>,
+) -> Result<Json<Value>> {
+    owned(&app, customer(&user)?, &data.id).await?;
+    Ok(Json(json!({"password":key(&data.id)?})))
+}
+pub(super) async fn stream(
+    State(app): State<App>,
+    Extension(user): Extension<User>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    ws: WebSocketUpgrade,
+) -> Result {
+    let uid = customer(&user)?;
+    owned(&app, uid, &id).await?;
+    let token = digest(crate::sessions::cookie(&headers, "customer").ok_or(FAILED)?);
+    let permit = app
+        .viewers
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| Error(429, "Pemutar sedang penuh."))?;
+    Ok(ws.protocols(["binary"]).max_message_size(65536).on_upgrade(move|mut socket|async move{
+        let _permit=permit;
+        let Ok(mut proc)=docker().args(["exec","-i",&format!("zeta-{id}"),"socat","-","TCP:127.0.0.1:5900"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn() else{return};
+        let (Some(mut input),Some(mut output))=(proc.stdin.take(),proc.stdout.take()) else{return};
+        let mut buf=[0;32768];
+        let mut tick=tokio::time::interval(Duration::from_secs(20));
+        loop{
+            tokio::select!{
+                _=tick.tick()=>{
+                    if owned(&app,uid,&id).await.is_err() || !matches!(sqlx::query_scalar::<_,bool>("select exists(select 1 from tokens where token=$1 and uid=$2 and expires>now() and (absolute_end is null or absolute_end>now()))").bind(&token).bind(uid).fetch_one(&app.db).await,Ok(true)){break}
+                    if socket.send(Message::Ping(Default::default())).await.is_err(){break}
+                }
+                read=output.read(&mut buf)=>{
+                    let Ok(n)=read else{break};
+                    if n==0 || !matches!(timeout(Duration::from_secs(10),socket.send(Message::Binary(buf[..n].to_vec().into()))).await,Ok(Ok(()))){break}
+                }
+                msg=socket.recv()=>match msg{
+                    Some(Ok(Message::Binary(bytes)))=>if !matches!(timeout(Duration::from_secs(10),input.write_all(&bytes)).await,Ok(Ok(()))){break},
+                    Some(Ok(Message::Ping(_)|Message::Pong(_)))=>(),
+                    _=>break,
+                }
+            }
+        }
+    }))
+}

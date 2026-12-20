@@ -24,7 +24,9 @@ pub(super) async fn guard(State(app): State<App>, mut req: Request, next: Next) 
     if !admin && host != app.customer {
         return Err(Error(421, "Host tidak dikenal"));
     }
-    if req.method() != "GET" && req.method() != "HEAD" {
+    if req.uri().path().starts_with("/main/ws/")
+        || (req.method() != "GET" && req.method() != "HEAD")
+    {
         let origin = req
             .headers()
             .get(header::ORIGIN)
@@ -77,7 +79,7 @@ pub(super) async fn guard(State(app): State<App>, mut req: Request, next: Next) 
         && !matches!(path, "/masuk" | "/status" | "/daftar" | "/lupa")
         && (admin || path != "/")
     {
-        return Ok(Redirect::to("/masuk").into_response());
+        return Ok(Redirect::to(if app.bridge { "/login" } else { "/masuk" }).into_response());
     }
     let mut response = next.run(req).await;
     if let Some(c) = renewed
@@ -209,7 +211,7 @@ pub(super) async fn logout(State(app): State<App>, Extension(u): Extension<User>
     .await?;
     Ok((
         [(header::SET_COOKIE, cookie(u.admin, "", 0)?)],
-        Redirect::to("/masuk"),
+        Redirect::to(if app.bridge { "/login" } else { "/masuk" }),
     )
         .into_response())
 }

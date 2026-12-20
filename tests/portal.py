@@ -142,7 +142,7 @@ def exercise():
     token=r.getheader("Set-Cookie")
     assert all(s in token for s in ["SameSite=Lax","HttpOnly","Secure","Max-Age=2592000"])
     cookie=token.split(";")[0]
-    for page in ["/","/game","/sesi","/voucher","/bantuan","/akun","/deposit","/paket"]:
+    for page in ["/","/game","/main/","/sesi","/voucher","/bantuan","/akun","/deposit","/paket"]:
         _,text=request(page,cookie=cookie)
         assert not re.search(r"\b(ram|disk|cpu|vcpu|load|ip|provider|2fa|otp)\b",text,re.I)
     assert "5.678" in request("/deposit",cookie=cookie)[1]
@@ -152,6 +152,13 @@ def exercise():
     db("insert into games(name) values('Tes katalog')")
     request("/game",{"id":1},cookie,status=303)
     assert 'Hapus dari favorit' in request("/game",cookie=cookie)[1]
+    request("/main/",status=303)
+    request("/main/ws/none",cookie=cookie,status=403)
+    headers={"Origin":"https://"+web,"Content-Type":"application/json"}
+    request("/main/api/start",json.dumps({"game":1,"profile":"Nokia 240x320"}),cookie,status=409,headers=headers)
+    assert db("select count(*) from emulator_instances") == "0"
+    for action in ("access","session"):
+        request("/main/api/"+action,'{"id":"none"}',cookie,status=404,headers=headers)
     request("/admin",cookie=cookie,status=403)
     request("/",cookie=cookie,host=admin,status=303)
     request("/bantuan",{"text":"Tes"},cookie,status=403,headers={"Origin":"https://other.test"})

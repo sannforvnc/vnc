@@ -1,0 +1,125 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+[[ $EUID == 0 && $(uname -m) == x86_64 ]] || { echo "Butuh Linux x86_64 dan sudo."; exit 1; }
+host=zetavnc.zeetasi.cloud
+site=/etc/nginx/sites-available/zetavnc
+base=/opt/zetavnc-player
+hash=@HASH@
+release=$base/$hash
+exec 9>/run/zetavnc-player.lock
+flock -n 9 || { echo "Update lain sedang berjalan."; exit 1; }
+[[ -f "$site" && ! -L "$site" ]] || { echo "Konfigurasi Nginx ZetaVNC tidak ditemukan."; exit 1; }
+systemctl is-active --quiet zetavnc
+nginx -t
+curl -fsS --max-time 6 -H "Host: $host" http://127.0.0.1:3000/api/health >/dev/null
+(cd / && runuser -u zetavnc -- psql -X -v ON_ERROR_STOP=1 -d zetavnc -qc 'select t.absolute_end,g.needs_network,i.state,f.version from tokens t, games g, emulator_instances i, game_files f limit 0')
+install -d -m755 "$base"
+work=$(mktemp -d "$base/.update.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+sed '1,/^__DATA__$/d' "$0" | base64 -d >"$work/package"
+echo "$hash  $work/package" | sha256sum -c -
+if [[ ! -d $release ]]; then
+  mkdir "$work/files"
+  tar -xzf "$work/package" -C "$work/files"
+  chmod -R a+rX "$work/files"
+  mv "$work/files" "$release"
+fi
+port=3317
+if grep -q '# zeta-player 3317' "$site"; then port=3318; fi
+unit=zetavnc-player-$port.service
+file=/etc/systemd/system/$unit
+previous=$(grep -oE '# zeta-player 331[78]' "$site" | awk '{print $3}' || :)
+probe(){
+  curl --max-time 5 --fail --silent --show-error --resolve "$host:443:127.0.0.1" "https://$host/main/health/ready" | grep -q '"ok":1'
+}
+if [[ $previous && -f /etc/systemd/system/zetavnc-player-$previous.service ]] &&
+   grep -Fxq "WorkingDirectory=$release" "/etc/systemd/system/zetavnc-player-$previous.service" && probe; then
+  echo "Pemutar sudah aktif: https://$host/main/"
+  exit 0
+fi
+if [[ -e $file ]] && ! grep -q '^# ZetaVNC player$' "$file"; then echo 'Nama layanan sudah dipakai.'; exit 1; fi
+if ss -H -ltn "sport = :$port" | grep -q .; then echo "Port $port sudah dipakai."; exit 1; fi
+backup=/var/backups/zetavnc/player-$(date -u +%Y%m%dT%H%M%SZ)-$$
+install -d -m700 "$backup"
+cp -p "$site" "$backup/nginx"
+python3 - "$site" "$port" "$work/site" <<'PY'
+import re,sys,pathlib
+src,port,out=sys.argv[1:]
+text=pathlib.Path(src).read_text()
+text=re.sub(r'(?ms)^ *# zeta-player 331[78]\n.*?^ *# end zeta-player\n','',text)
+loc=list(re.finditer(r'(?m)^\s*location\s+/\s*\{',text))
+if len(loc)!=1 or re.search(r'location\s+[^\n{]*/main',text):
+    sys.exit("Vhost khusus terdeteksi. Update dibatalkan.")
+pos=loc[0].start()
+# noVNC loads more modules than the default API burst permits.
+zone="limit_req_zone $binary_remote_addr zone=zeta_player_assets:1m rate=30r/s;\n"
+if zone not in text:
+    text=zone+text
+    pos+=len(zone)
+path=f"""    # zeta-player {port}
+    location ^~ /main/static/ {{
+        limit_req zone=zeta_player_assets burst=120 nodelay;
+        proxy_pass http://127.0.0.1:{port};
+        proxy_set_header Host $host;
+    }}
+    location ^~ /main/ {{
+        proxy_pass http://127.0.0.1:{port};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_cache off;
+    }}
+    # end zeta-player
+"""
+pathlib.Path(out).write_text(text[:pos]+path+text[pos:])
+PY
+rollback(){
+  trap - ERR INT TERM
+  set +e
+  cp -p "$backup/nginx" "$site"
+  if nginx -t && systemctl reload nginx; then
+    systemctl disable --now "$unit"
+    echo "Update gagal. Konfigurasi Nginx dipulihkan."
+  else
+    echo "Periksa Nginx. Cadangan: $backup"
+  fi
+  exit 1
+}
+trap rollback ERR INT TERM
+cat >"$file" <<EOF
+# ZetaVNC player
+[Unit]
+After=postgresql.service
+[Service]
+User=zetavnc
+WorkingDirectory=$release
+Environment=WEB_HOST=$host ADMIN_HOST=admin.zeetasi.cloud PORT=$port PGUSER=zetavnc PGDATABASE=zetavnc
+ExecStart=$release/player player
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+MemoryMax=128M
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 644 "$file"
+systemctl daemon-reload
+systemctl enable --now "$unit"
+curl --retry 6 --retry-connrefused --retry-delay 1 -fsS --max-time 5 "http://127.0.0.1:$port/main/health/ready" | grep -q '"ok":1'
+systemctl is-active --quiet "$unit"
+cat "$work/site" >"$site"
+nginx -t
+systemctl reload nginx
+sleep 1
+probe
+[[ $(curl --max-time 5 -sS --resolve "$host:443:127.0.0.1" -o /dev/null -w '%{http_code}' "https://$host/main/") == 303 ]]
+trap - ERR INT TERM
+if [[ $previous =~ ^331[78]$ && $previous != "$port" ]]; then
+  systemctl disable --now "zetavnc-player-$previous.service" || echo 'Periksa pemutar versi sebelumnya.'
+fi
+echo "Berhasil. Buka https://$host/main/ · Cadangan: $backup"
+exit 0
+__DATA__
