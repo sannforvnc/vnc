@@ -1,0 +1,64 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+[[ $EUID == 0 && $(uname -m) == x86_64 ]] || { echo 'Jalankan dengan sudo bash pada Linux x86_64.'; exit 1; }
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+for cmd in openssl python3 psql createdb runuser useradd; do command -v "$cmd" >/dev/null || { echo "Belum tersedia: $cmd"; exit 1; }; done
+work=$(mktemp -d /var/tmp/zeta-sample.XXXXXXXX)
+sample=zsample_$(openssl rand -hex 6)
+db=zeta_rust_test_$sample
+account= role= database= cid=
+pg(){ runuser -u postgres -- env -i PATH="$PATH" "$@"; }
+cleanup(){
+  set +e
+  if [[ $cid ]]; then docker rm -fv "$cid" >/dev/null || echo "Periksa kontainer sampel $cid"; fi
+  if [[ $database ]]; then pg dropdb --force "$db" || echo "Periksa database sampel $db"; fi
+  if [[ $role ]]; then pg dropuser "$sample" || echo "Periksa peran $sample"; fi
+  if [[ $account ]]; then userdel "$sample" || echo "Periksa akun sementara $sample"; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+sed '1,/^__DATA__$/d' "$0" | base64 -d >"$work/data"
+cd "$work"
+echo '@HASH@  data' | sha256sum -c -
+tar -xzf data
+rm data
+pg pg_isready
+useradd --system --no-create-home --shell /usr/sbin/nologin "$sample"
+account=1
+pg createuser "$sample"
+role=1
+pg createdb -O "$sample" "$db"
+database=1
+chgrp -R "$(id -gn "$sample")" .
+chmod -R g+rX .
+echo '1/2 Portal Rust, PostgreSQL sementara, Fintar simulasi'
+runuser -u "$sample" -- env -i PATH="$PATH" PGDATABASE="$db" bash -eu <<'TEST'
+export ADMIN_PASSWORD="$(openssl rand -hex 20)" ADMIN_EMAIL=admin@example.test
+server/target/debug/zetavnc-port migrate database/migrations
+psql -Xq -v ON_ERROR_STOP=1 <<'SQL'
+insert into users(name,email,hash,email_verified_at) select 'José & Co.','user@example.test',hash,now() from admins;
+insert into invoices(id,uid,kind,plan,status) values(gen_random_uuid(),1,'topup','{"price":5678}','EXPIRED');
+SQL
+python3 -I tests/portal.py
+TEST
+echo '2/2 Pemeriksaan emulator lokal tanpa jaringan'
+if (( $(awk '/MemAvailable:/{print $2}' /proc/meminfo) < 1048576 )); then
+  echo 'Tes emulator ditunda: memori tersedia kurang dari 1 GiB.'
+  exit 2
+fi
+docker image inspect zetavnc >/dev/null
+cid=$(docker create -i --network none --user 12001:12001 --cap-drop ALL --read-only --security-opt=no-new-privileges --memory=512m --cpus=1 --pids-limit=128 --tmpfs /tmp:size=64m,mode=1777 --tmpfs /save:size=16m,uid=12001,gid=12001 zetavnc 240 320)
+{ openssl rand -hex 4; cat Orbit.jar; } | docker start -ai "$cid" >/dev/null &
+runner=$!
+for _ in {1..25}; do
+  sleep 1
+  kill -0 "$runner" 2>/dev/null || { echo 'Emulator gagal dimulai.'; exit 1; }
+  if docker top "$cid" -eo comm | grep -qx java && timeout 3 docker exec "$cid" bash -c 'read -rt 2 banner </dev/tcp/127.0.0.1/5900 && [[ $banner == RFB* ]]'; then
+    echo 'Java aktif dan VNC merespons. Sampel lulus; permainan dan pembayaran nyata belum diuji.'
+    exit 0
+  fi
+done
+echo 'Java atau VNC tidak siap dalam waktu uji.'
+exit 1
+__DATA__
