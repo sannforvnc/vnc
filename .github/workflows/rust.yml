@@ -1,0 +1,28 @@
+name: Portal Rust staging
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Siapkan PostgreSQL lokal
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres createuser --createdb "$(id -un)"
+          rustup component add clippy rustfmt
+      - name: Uji transaksi, migrasi, dan portal
+        run: scripts/verify.sh --local
+      - name: Kemas hanya untuk staging
+        run: |
+          cargo build --release --manifest-path server/Cargo.toml --locked -j 2
+          tar -czf staging.tar.gz server/assets database/migrations -C server/target/release zetavnc-port
+          sha256sum staging.tar.gz > staging.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portal-staging
+          path: |
+            staging.tar.gz
+            staging.tar.gz.sha256
