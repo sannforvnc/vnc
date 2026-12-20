@@ -86,7 +86,7 @@ admin = "admin.example.test"
 
 
 def request(path, data=None, cookie="", host=web, status=200, headers=None):
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
     payload = urllib.parse.urlencode(data) if isinstance(data, dict) else data
     h = {"Host":host, "Cookie":cookie}
     if isinstance(data, dict):

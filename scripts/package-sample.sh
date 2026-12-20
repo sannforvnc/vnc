@@ -4,6 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 bin=${1:-server/target/release/zetavnc-port}
 out=${2:-zeta-sample.sh}
+# Ubuntu 22.04 ships glibc 2.35. Refuse a host-built binary that would
+# fail on the VPS even if it works in the build sandbox.
+max_glibc=$(objdump -T "$bin" | sed -n 's/.*(GLIBC_\([0-9.]*\)).*/\1/p' | sort -V | tail -1)
+if [[ -n $max_glibc && $(printf '%s\n' 2.35 "$max_glibc" | sort -V | tail -1) != 2.35 ]]; then
+  echo "Binary memerlukan glibc $max_glibc; build di Ubuntu 22.04." >&2
+  exit 1
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/server/target/debug" "$tmp/database" "$tmp/tests"

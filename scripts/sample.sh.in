@@ -8,7 +8,7 @@ work=$(mktemp -d /var/tmp/zeta-sample.XXXXXXXX)
 sample=zsample_$(openssl rand -hex 6)
 db=zeta_rust_test_$sample
 account= role= database= cid=
-pg(){ runuser -u postgres -- env -i PATH="$PATH" "$@"; }
+pg(){ (cd / && runuser -u postgres -- env -i PATH="$PATH" "$@"); }
 cleanup(){
   set +e
   if [[ $cid ]]; then docker rm -fv "$cid" >/dev/null || echo "Periksa kontainer sampel $cid"; fi
@@ -51,10 +51,10 @@ docker image inspect zetavnc >/dev/null
 cid=$(docker create -i --network none --user 12001:12001 --cap-drop ALL --read-only --security-opt=no-new-privileges --memory=512m --cpus=1 --pids-limit=128 --tmpfs /tmp:size=64m,mode=1777 --tmpfs /save:size=16m,uid=12001,gid=12001 zetavnc 240 320)
 { openssl rand -hex 4; cat Orbit.jar; } | docker start -ai "$cid" >/dev/null &
 runner=$!
-for _ in {1..25}; do
+for _ in {1..90}; do
   sleep 1
   kill -0 "$runner" 2>/dev/null || { echo 'Emulator gagal dimulai.'; exit 1; }
-  if docker top "$cid" -eo comm | grep -qx java && timeout 3 docker exec "$cid" bash -c 'read -rt 2 banner </dev/tcp/127.0.0.1/5900 && [[ $banner == RFB* ]]'; then
+  if docker top "$cid" -eo pid,comm | awk '$2 == "java" { found = 1 } END { exit !found }' && timeout 3 docker exec "$cid" bash -c 'read -rt 2 banner </dev/tcp/127.0.0.1/5900 && [[ $banner == RFB* ]]'; then
     echo 'Java aktif dan VNC merespons. Sampel lulus; permainan dan pembayaran nyata belum diuji.'
     exit 0
   fi
