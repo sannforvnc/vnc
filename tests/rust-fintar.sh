@@ -12,3 +12,5 @@ createdb "$PGDATABASE"
 trap 'dropdb "$PGDATABASE"' EXIT
 "$binary" migrate database/migrations
 node tests/rust-fintar.mjs "$binary"
+node tests/rust-fintar-poll.mjs "$binary"
+node tests/rust-sessions.mjs "$binary"

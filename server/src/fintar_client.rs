@@ -1,0 +1,205 @@
+use chrono::{DateTime, Utc};
+use reqwest::{Client, Url, redirect::Policy};
+use serde::Deserialize;
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+#[derive(Debug, Clone, Copy)]
+pub enum Status {
+    Paid,
+    Pending,
+    Expired,
+    Failed,
+}
+
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Paid => "PAID",
+            Self::Pending => "PENDING",
+            Self::Expired => "EXPIRED",
+            Self::Failed => "FAILED",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct RemoteInvoice {
+    pub id: String,
+    pub external_id: String,
+    pub livemode: bool,
+    pub currency: String,
+    pub status: String,
+    pub payment_method: Option<String>,
+    pub amount: i32,
+    pub fee: i32,
+    pub net: i32,
+    pub fee_bearer: String,
+    pub expires_at: DateTime<Utc>,
+    pub paid_at: Option<DateTime<Utc>>,
+}
+
+impl RemoteInvoice {
+    pub fn status(&self) -> Option<Status> {
+        match self.status.as_str() {
+            "succeeded" => Some(Status::Paid),
+            "pending" => Some(Status::Pending),
+            "expired" => Some(Status::Expired),
+            "failed" | "canceled" => Some(Status::Failed),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct ProviderError {
+    pub code: &'static str,
+    pub request_id: Option<String>,
+}
+
+impl ProviderError {
+    fn named(code: &'static str) -> Self {
+        Self {
+            code,
+            request_id: None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Budget {
+    recent: VecDeque<Instant>,
+    per_invoice: HashMap<String, Instant>,
+    pause_until: Option<Instant>,
+}
+
+pub struct Fintar {
+    api: Url,
+    key: String,
+    client: Client,
+    budget: Mutex<Budget>,
+}
+
+impl Fintar {
+    // The only caller is a CLI smoke-test command with a synthetic test key and
+    // a loopback HTTP server; no configuration can override a live endpoint.
+    pub fn fixture(port: u16) -> Result<Self, Box<dyn std::error::Error>> {
+        let api = Url::parse(&format!("http://127.0.0.1:{port}/v1/transactions/"))?;
+        Ok(Self {
+            api,
+            key: "ft_test_fixture".into(),
+            client: Client::builder()
+                .timeout(Duration::from_secs(12))
+                .redirect(Policy::none())
+                .no_proxy()
+                .build()?,
+            budget: Mutex::new(Budget::default()),
+        })
+    }
+
+    pub async fn read(&self, reference: &str) -> Result<RemoteInvoice, ProviderError> {
+        if !reference.strip_prefix("payreq_").is_some_and(|s| {
+            !s.is_empty()
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+        }) {
+            return Err(ProviderError::named("invalid_reference"));
+        }
+        {
+            let mut budget = self
+                .budget
+                .lock()
+                .map_err(|_| ProviderError::named("budget"))?;
+            let now = Instant::now();
+            while budget
+                .recent
+                .front()
+                .is_some_and(|&t| now.duration_since(t) >= Duration::from_secs(60))
+            {
+                budget.recent.pop_front();
+            }
+            budget.per_invoice.retain(|_, until| *until > now);
+            if budget.recent.len() >= 300
+                || budget.per_invoice.contains_key(reference)
+                || budget.pause_until.is_some_and(|t| t > now)
+            {
+                return Err(ProviderError::named("rate_limited"));
+            }
+            budget.recent.push_back(now);
+            budget
+                .per_invoice
+                .insert(reference.into(), now + Duration::from_secs(1));
+        }
+        let mut response = self
+            .client
+            .get(
+                self.api
+                    .join(reference)
+                    .map_err(|_| ProviderError::named("invalid_reference"))?,
+            )
+            .bearer_auth(&self.key)
+            .send()
+            .await
+            .map_err(|_| ProviderError::named("network"))?;
+        let status = response.status();
+        if status.as_u16() == 429 {
+            let retry_after = response
+                .headers()
+                .get(reqwest::header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|v| *v > 0);
+            let now = Instant::now();
+            let mut budget = self
+                .budget
+                .lock()
+                .map_err(|_| ProviderError::named("budget"))?;
+            if let Some(t) = retry_after {
+                budget
+                    .per_invoice
+                    .insert(reference.into(), now + Duration::from_secs(t.min(86_400)));
+            } else {
+                budget.pause_until = Some(now + Duration::from_secs(1));
+            }
+        }
+        let mut body = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| ProviderError::named("network"))?
+        {
+            if body.len() + chunk.len() > 128 * 1024 {
+                return Err(ProviderError::named("response_too_large"));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        if !status.is_success() {
+            let request_id = serde_json::from_slice::<serde_json::Value>(&body)
+                .ok()
+                .and_then(|value| {
+                    value["error"]["request_id"]
+                        .as_str()
+                        .filter(|s| {
+                            s.starts_with("req_")
+                                && s.len() <= 100
+                                && s.bytes()
+                                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+                        })
+                        .map(str::to_owned)
+                });
+            return Err(ProviderError {
+                code: match status.as_u16() {
+                    429 => "rate_limited",
+                    401 | 403 => "unauthorized",
+                    500..=599 => "upstream",
+                    _ => "rejected",
+                },
+                request_id,
+            });
+        }
+        serde_json::from_slice(&body).map_err(|_| ProviderError::named("invalid_response"))
+    }
+}
