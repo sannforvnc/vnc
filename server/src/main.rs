@@ -7,6 +7,8 @@ use sqlx::{
 use std::{env, error::Error, fs, io, path::Path};
 use tokio::net::TcpListener;
 
+mod fintar_webhook;
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn invalid(message: &str) -> io::Error {
@@ -124,7 +126,41 @@ async fn main() -> Result<()> {
             )
             .await?;
         }
-        _ => return Err(invalid("Gunakan migrate <folder-sql> atau check").into()),
+        [mode] if mode == "check-fintar" => {
+            let database = env::var("PGDATABASE").unwrap_or_default();
+            if !database.starts_with("zeta_rust_test_") || database == "zeta_rust_test_" {
+                return Err(invalid("Gunakan database uji dengan awalan zeta_rust_test_").into());
+            }
+            let key = env::var("FINTAR_API_KEY").unwrap_or_default();
+            let live = if key.strip_prefix("ft_live_").is_some_and(|s| !s.is_empty()) {
+                true
+            } else if key.strip_prefix("ft_test_").is_some_and(|s| !s.is_empty()) {
+                false
+            } else {
+                return Err(invalid("Mode Fintar belum dikonfigurasi").into());
+            };
+            let secret = env::var(if live {
+                "FINTAR_WEBHOOK_SECRET"
+            } else {
+                "FINTAR_WEBHOOK_SECRET_TEST"
+            })
+            .unwrap_or_default();
+            if secret.is_empty() {
+                return Err(invalid("Signing secret Fintar belum dikonfigurasi").into());
+            }
+            let pool = connect().await?;
+            let port = env::var("ZETA_TEST_PORT").map_or(Ok(3300), |s| s.parse::<u16>())?;
+            let server = TcpListener::bind(("127.0.0.1", port)).await?;
+            axum::serve(
+                server,
+                Router::new()
+                    .route("/api/health", get(health))
+                    .with_state(pool.clone())
+                    .merge(fintar_webhook::routes(pool, live, secret)),
+            )
+            .await?;
+        }
+        _ => return Err(invalid("Gunakan migrate <folder-sql>, check, atau check-fintar").into()),
     }
     Ok(())
 }
