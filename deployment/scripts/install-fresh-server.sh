@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Jalankan via sudo bash -s -- <commit> <IP publik> dari terminal interaktif.
+# Jalankan via sudo env SSH_CONNECTION="${SSH_CONNECTION:-}" bash -s -- <commit> <IP publik>.
 set -euo pipefail
 umask 077
 set +x
@@ -14,10 +14,29 @@ if getent passwd zetavnc >/dev/null || getent group zetavnc >/dev/null || comman
   echo 'Akun layanan atau PostgreSQL sudah ada. Periksa mesin sebelum pemasangan; tidak ada yang dihapus.' >&2
   exit 1
 fi
-read -r -p 'Port SSH yang sedang dipakai untuk koneksi ini: ' ssh_port </dev/tty
+read -r -a ssh_connection <<< "${SSH_CONNECTION:-}"
+if (( ${#ssh_connection[@]} == 4 )); then
+  ssh_port=${ssh_connection[3]}
+else
+  read -r -p 'Port SSH yang sedang dipakai untuk koneksi ini: ' ssh_port </dev/tty
+fi
 [[ $ssh_port =~ ^[1-9][0-9]{0,4}$ ]] && ((ssh_port <= 65535)) || { echo 'Port SSH tidak valid.' >&2; exit 1; }
-ss -H -lntp "sport = :$ssh_port" | grep -Eq 'sshd|systemd' &&
-  /usr/sbin/sshd -T 2>/dev/null | grep -qx "port $ssh_port" || { echo 'Port SSH tidak terdeteksi. Periksa port sebelum melanjutkan.' >&2; exit 1; }
+if (( ${#ssh_connection[@]} == 4 )); then
+  echo "Port SSH koneksi ini: $ssh_port"
+else
+  # sshd -T does not describe a listener inherited from systemd socket activation.
+  listeners=$(ss -H -lntp "sport = :$ssh_port") || { echo 'Gagal membaca listener SSH.' >&2; exit 1; }
+  if [[ $listeners != *'("sshd",'* ]]; then
+    socket_listeners=
+    if [[ $listeners == *'("systemd",'* ]] && systemctl is-active --quiet ssh.socket; then
+      socket_listeners=$(systemctl show ssh.socket --property=Listen --value) || socket_listeners=
+    fi
+    if ! grep -Eq ":${ssh_port}[[:space:]]+\\(Stream\\)([[:space:]]|$)" <<< "$socket_listeners"; then
+      echo 'Port SSH tidak terdeteksi. Jalankan dari sesi SSH dan teruskan SSH_CONNECTION melalui sudo.' >&2
+      exit 1
+    fi
+  fi
+fi
 python3 - "$public_ip" <<'PY'
 import ipaddress, socket, sys
 try:
