@@ -14,9 +14,11 @@ unset SMTP2GO_API_KEY
 force=0
 yes=0
 public=0
+restore=0
 while (($#)); do
  case "$1" in
  --smtp2go-key-file) input_key=$(<"$2"); shift;;
+ --restore) restore=1;;
  --force) force=1;;
  --yes) yes=1;;
  --update-vnc-public) public=1;;
@@ -27,10 +29,17 @@ done
 source deployment/scripts/portal-common.sh
 if ! { exec 3</dev/tty; } 2>/dev/null; then echo 'Gunakan terminal interaktif.' >&2; exit 1; fi
 source deployment/scripts/gateway-env.sh
-zeta_prompt_fintar .env
-zeta_prompt_gateway .env
+if ((restore)); then
+  source deployment/scripts/restore-node.sh
+  recovery_preflight
+elif [[ -e .restore-pending ]]; then
+  echo 'Pemulihan belum selesai. Periksa panduan RECOVERY sebelum melanjutkan.' >&2
+  exit 1
+else
+  zeta_prompt_fintar .env
+fi
 # Prompt before dependency installation so a new installation needs no later input.
-if ! { command -v psql >/dev/null && id zetavnc >/dev/null 2>&1 && runuser -u zetavnc -- psql -d zetavnc -Atqc 'select 1 from admins limit 1' 2>/dev/null | grep -q 1; }; then
+if ((!restore)) && ! { command -v psql >/dev/null && id zetavnc >/dev/null 2>&1 && runuser -u zetavnc -- psql -d zetavnc -Atqc 'select 1 from admins limit 1' 2>/dev/null | grep -q 1; }; then
   echo 'Kata sandi ini hanya dipakai jika admin pertama belum ada.' >&2
   while :; do
     IFS= read -r -s -u 3 -p 'Kata sandi admin pertama (minimal 12 karakter): ' ZETA_ADMIN_PASSWORD || { echo >&2; exit 1; }
@@ -53,25 +62,28 @@ fi
 systemctl enable --now postgresql docker nginx
 getent group zetavnc >/dev/null || groupadd --system zetavnc
 id zetavnc >/dev/null 2>&1 || useradd --system --gid zetavnc --create-home --shell /usr/sbin/nologin zetavnc
+if ((restore)); then recovery_stage; fi
 runuser -u postgres -- psql -tAc "select 1 from pg_roles where rolname='zetavnc'" | grep -q 1 || runuser -u postgres -- createuser zetavnc
-runuser -u postgres -- psql -tAc "select 1 from pg_database where datname='zetavnc'" | grep -q 1 || runuser -u postgres -- createdb -O zetavnc zetavnc
-if [[ -e .env ]]; then
+if ((!restore)); then runuser -u postgres -- psql -tAc "select 1 from pg_database where datname='zetavnc'" | grep -q 1 || runuser -u postgres -- createdb -O zetavnc zetavnc; fi
+if ((restore)); then
+  recovery_import
+elif [[ -e .env ]]; then
   [[ -f .env && ! -L .env ]] || exit 1
   install -d -m700 /var/backups/zetavnc
   install -m600 .env "/var/backups/zetavnc/install-$(date +%s)-$$.env"
 else
   install -o root -g zetavnc -m640 .env.example .env
 fi
-bash deployment/scripts/cloud-key.sh
+if ((!restore)); then bash deployment/scripts/cloud-key.sh; fi
 configure_portal "" "" "" "" "$force"
 for host in "$WEB_HOST" "$ADMIN_HOST"; do getent ahosts "$host"; done
-zeta_save_gateway .env
-zeta_save_fintar .env
+if ((!restore)); then zeta_save_fintar .env; fi
 install -d -o zetavnc -g zetavnc -m700 storage/backups
 npm ci
 build_portal
 deployment/scripts/emulator.sh
 runuser -u zetavnc -- npm run db
+if ((restore)); then recovery_verify; fi
 mail_key
 runuser -u zetavnc -- npm run seed:starter
 if ! runuser -u zetavnc -- psql -d zetavnc -Atc 'select 1 from admins limit 1' | grep -q 1; then

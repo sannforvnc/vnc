@@ -112,7 +112,13 @@ rDNS dan kenaikan ukuran lewat admin dijelaskan di [panduan VPS](HOME-VPS.md). B
 
 Masuk ke https://admin.zeetasi.cloud/login. Superadmin mengelola peran di Administrasi. Peran terbatas dapat mengakses modul games dan/atau support. Ubah izin dengan menyimpan nama peran yang sama. Operator tidak dapat memberikan akses atau melihat data pembayaran. Audit menampilkan 300 aktivitas terakhir, cari dengan tanggal ISO, aksi atau email lalu unduh CSV.
 
-**Superadmin → Email**: atur batas verifikasi akun lama (awal 30 hari sejak migrasi), lihat DNS, status SMTP2GO, masa berlaku TLS/RDAP, jumlah bounce/komplain/berhenti berlangganan, dan 100 log terbaru per ID pelanggan. Log tidak berisi kode. Masukkan ID pengguna untuk mengirim ulang verifikasi. Pengumuman berupa banner, opsi email dibatasi kuota dan preferensi. Kosongkan banner untuk menutupnya. Tanggal tidak diketahui perlu diperiksa di registrar. **Tetap perpanjang zeetasi.my.id**, karena alamat RealVNC vnc.zeetasi.my.id harus tetap DNS-only.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3e6cab43ca68887b23e5eb1871a633be0a7c53e5bb64d0c355c0bcbb462c8c8f -->
+
+**Superadmin → Email**: atur batas verifikasi akun lama (awal 30 hari sejak migrasi), lihat DNS, status SMTP2GO, masa berlaku TLS/RDAP, jumlah bounce/komplain/berhenti berlangganan, dan 100 log terbaru per ID pelanggan. Log tidak berisi kode. Masukkan ID pengguna untuk mengirim ulang verifikasi. Pengumuman berupa banner, opsi email dibatasi kuota dan preferensi. Kosongkan banner untuk menutupnya. Tanggal tidak diketahui perlu diperiksa di registrar. **Tetap perpanjang zeetasi.cloud**, karena alamat RealVNC vnc.zeetasi.cloud harus tetap DNS-only.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Pelanggan lama dapat masuk, tetapi wajib verifikasi sebelum pembelian, top up atau memulai ulang sesi setelah tenggat. Verifikasi alamat email tidak menggantikan verifikasi kontak VPS. Pelanggan bisa mengeluarkan perangkat, mengatur preferensi, ganti email dengan dua kode atau menutup akun di Pengaturan. Penutupan menyamarkan profil dan membatalkan akses, bukan menghapus catatan layanan dan keuangan. Lihat [migrasi](DOMAIN.md) dan [email](SMTP2GO.md).
 
@@ -146,7 +152,13 @@ Server menampilkan RAM, disk, load dan uptime host. Pembayaran menampilkan invoi
 
 <!-- coderabbit-ai-generated-section:v1:e4eed5f7bf5016ef27bbd9d8bbf1022f17b6f06d330f861bf98c29e82a095b9a -->
 
-Alias `/jar-manager` dan `/jad-manager` membuka koleksi, `/vnc` dan `/instances` membuka sesi, `/subscriptions` membuka pelanggan dan `/servers` membuka monitoring. Hubungi admin@zeetasi.cloud atau support@zeetasi.my.id, WhatsApp 085762554515.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:7ca66bcf34d8859fa18853881f4136de196457d78a1c469491cf229309d0b18c -->
+
+Alias `/jar-manager` dan `/jad-manager` membuka koleksi, `/vnc` dan `/instances` membuka sesi, `/subscriptions` membuka pelanggan dan `/servers` membuka monitoring. Hubungi admin@zeetasi.cloud atau support@zeetasi.cloud, WhatsApp 085762554515.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->
 

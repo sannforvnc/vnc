@@ -175,15 +175,27 @@ Browser tetap dapat digunakan tanpa VPN. Jika sudah memakai konfigurasi lain, pe
 
 Contoh rancangan: interface server `wg0` dengan `10.77.0.1/24`, port WireGuard UDP 51820, dan setiap perangkat pelanggan `10.77.0.2/32`, `10.77.0.3/32`, dan seterusnya. Pada konfigurasi server WireGuard, daftarkan hanya public key dan `AllowedIPs = 10.77.0.X/32` masing-masing peer, jangan memberi rentang milik pelanggan lain. Pelanggan mengimpor profil WireGuard yang cocok melalui jalur aman dan mengaktifkannya sebelum Viewer. `AllowedIPs` pada profil klien perlu mencakup `10.77.0.0/24` dan `Endpoint` menunjuk domain publik VPS serta port UDP WireGuard. Simpan private key secara rahasia.
 
-Pastikan DNS `vnc.zeetasi.my.id` pada perangkat pelanggan saat VPN aktif menyelesaikan ke `10.77.0.1`. Tambahkan pada `/opt/zetavnc/.env`:
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:62cf574b8d558973b8e4f76034aa9292d17ba49a10a68e2f39a186c95e6f1980 -->
+
+Pastikan DNS `vnc.zeetasi.cloud` pada perangkat pelanggan saat VPN aktif menyelesaikan ke `10.77.0.1`. Tambahkan pada `/opt/zetavnc/.env`:
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ce045a8cf52bac0e60587b97ca2478b937acc70e6da21b9000c7d718f5ccb3e0 -->
 
 ```dotenv
 VNC_VPN_INTERFACE=wg0
 VNC_VPN_ADDRESS=10.77.0.1
-VNC_VPN_HOST=vnc.zeetasi.my.id
+VNC_VPN_HOST=vnc.zeetasi.cloud
 VNC_VPN_PORT_START=5900
 VNC_VPN_PORT_END=5999
 ```
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

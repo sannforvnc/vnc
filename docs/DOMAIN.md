@@ -2,7 +2,13 @@
 
 # Pindah domain tanpa mengubah alamat Viewer
 
-Tujuan: https://zetavnc.zeetasi.cloud dan https://admin.zeetasi.cloud. **Perpanjang zeetasi.my.id walaupun pemberitahuan sudah berakhir**. RealVNC tetap memakai vnc.zeetasi.my.id (DNS-only); pertahankan record, IP, port dan aturan aksesnya. Skrip tidak mengubah DNS atau konfigurasi Viewer.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:93126437aaa625f1d283668b89b85f491efb8af90230549bb40c76d5d76ff084 -->
+
+Jika hanya IP server berubah dan kedua nama portal tetap, gunakan [pemulihan VPS](RECOVERY.md). Contoh di bawah khusus perubahan nama host: ganti kedua nama example.org dengan host asal yang berbeda dari tujuan. Viewer vnc.zeetasi.cloud tetap DNS-only.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Sebelum mulai
 
@@ -10,12 +16,18 @@ Tujuan: https://zetavnc.zeetasi.cloud dan https://admin.zeetasi.cloud. **Perpanj
 2. Atur [Firebase](FIREBASE.md), kedua hostname Turnstile dan [SMTP2GO](SMTP2GO.md) sebelum menerima pendaftaran. Pakai email kontak Certbot yang aktif. Periksa kapasitas disk untuk dump, dependensi dan build.
 3. Jalankan di instalasi Git /opt/zetavnc, Node 24, Ubuntu, PostgreSQL socket standar, nginx dengan vhost sites-available/zetavnc aktif dan sertifikat lama dalam blok server, backend port 3000. Gunakan checkout rilis baru atau skrip dari SHA rilis dengan --release SHA. Uji dulu:
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:3fe19968a8f859ddd9c9c7bafd118d3cd1e268dbd024dfb7d265bd6baf062c3d -->
+
 ```bash
 cd /opt/zetavnc
-args=(--old-web zetavnc.zeetasi.my.id --old-admin admin.zeetasi.my.id --new-web zetavnc.zeetasi.cloud --new-admin admin.zeetasi.cloud --keep-vnc vnc.zeetasi.my.id --certbot-email admin@zeetasi.cloud --notice-days 30)
+args=(--old-web web-lama.example.org --old-admin admin-lama.example.org --new-web zetavnc.zeetasi.cloud --new-admin admin.zeetasi.cloud --keep-vnc vnc.zeetasi.cloud --certbot-email admin@zeetasi.cloud --notice-days 30)
 sudo bash deployment/scripts/change-domain.sh "${args[@]}" --dry-run
 sudo bash deployment/scripts/change-domain.sh "${args[@]}" --yes
 ```
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 

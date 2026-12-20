@@ -24,7 +24,13 @@ Perbarui portal dahulu, lalu worker saat kosong. Gunakan update-task-release.sh 
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-**Migrasi instalasi lama:** gunakan [pindah domain](DOMAIN.md) saat tidak ada sesi aktif. Jangan pakai update biasa untuk migrasi. Siapkan [SMTP2GO](SMTP2GO.md) dan [Google](FIREBASE.md) terlebih dahulu. Installer meminta kunci gateway, sandi awal dan kunci SMTP2GO secara tersembunyi. Untuk kunci SMTP2GO saja tersedia --smtp2go-key-file atau variabel SMTP2GO_API_KEY. Gunakan --force hanya untuk menimpa nilai Firebase. ADMIN_HOST wajib; login admin lama tidak diganti oleh perubahan DNS.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:505eb15d339d94c45944390d57d9fd53e783d57ca4722532575f2bda02b8b999 -->
+
+**Migrasi instalasi lama:** gunakan [pindah domain](DOMAIN.md) saat tidak ada sesi aktif. Jangan pakai update biasa untuk migrasi. Siapkan [SMTP2GO](SMTP2GO.md) dan [Google](FIREBASE.md) terlebih dahulu. Untuk [pemulihan VPS](RECOVERY.md), gunakan mode --restore. Installer biasa meminta kunci Fintar opsional, sandi awal dan kunci SMTP2GO secara tersembunyi. Untuk kunci SMTP2GO saja tersedia --smtp2go-key-file atau variabel SMTP2GO_API_KEY. Gunakan --force hanya untuk menimpa nilai Firebase. ADMIN_HOST wajib; login admin lama tidak diganti oleh perubahan DNS.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Build manual: ekspor VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID dan VITE_FIREBASE_APP_ID sebelum npm run build (Vite memakai root frontend/). Untuk nilai publik bawaan jalankan `set -a; source deployment/defaults/firebase.env; set +a`. Saat runtime setel juga FIREBASE_PROJECT_ID. Jangan menjalankan .env sebagai skrip shell. Untuk pengembangan, gunakan kunci dan penerima uji; tanpa SMTP2GO, email akan tetap mengantre.
 
@@ -32,7 +38,13 @@ Build manual: ekspor VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIRE
 
 ## VPS Cloud dan perlindungan origin
 
-Instalasi baru membuat `VPS_SECRET_KEY` acak. Untuk instalasi lama jalankan `sudo bash deployment/scripts/cloud-key.sh` dari `/opt/zetavnc` setelah update, lalu `sudo systemctl restart zetavnc`. Skrip menambah kunci yang belum ada dan tidak mengganti kunci lama. Cadangkan kunci di luar VPS, terpisah dari dump. Jika memulihkan data lama, kembalikan kunci yang sesuai, jangan buat pengganti. `VPS_KEY_ID` default `v1`. Token provider diinput lewat admin. QRIS memakai `GATEWAY_API_KEY` yang sama dengan top up.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a28a738fbfac5dc8229cf47048f6cea25fbe72c01c017862cd2e6430bfb92fbb -->
+
+Instalasi baru membuat `VPS_SECRET_KEY` acak. Untuk instalasi lama jalankan `sudo bash deployment/scripts/cloud-key.sh` dari `/opt/zetavnc` setelah update, lalu `sudo systemctl restart zetavnc`. Skrip menambah kunci yang belum ada dan tidak mengganti kunci lama. Cadangkan kunci di luar VPS, terpisah dari dump. Jika memulihkan data lama, kembalikan kunci yang sesuai, jangan buat pengganti. `VPS_KEY_ID` default `v1`. Token provider diinput lewat admin. Saat pemulihan, biarkan kunci gateway lama kosong.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Jalankan `npm ci`, `npm run db`, `npm run build` dan mulai ulang aplikasi bila memperbarui secara manual. Node 24, OpenSSL dan PostgreSQL diperlukan. Worker pembayaran dan VPS berjalan di proses web. Penjualan VPS nonaktif secara bawaan; lihat [ADMIN](ADMIN.md). Untuk HTTPS, WebSocket, DNS-only Viewer, Turnstile dan timer firewall baca [panduan Cloudflare](CLOUDFLARE.md) sebelum mengaktifkan proxy. Skrip update tidak mengganti virtual host dan sertifikat lama.
 
@@ -142,7 +154,13 @@ sudo apt-get update && sudo apt-get install -y git && bash -c 'd=$(mktemp -d) &&
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Skrip meminta API key gateway dan kata sandi admin pertama minimal 12 karakter; input tidak ditampilkan.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c543b3a356e4e0c3ceff1edfc4a0b44bff2c8b79dd6c51ccaab55ef85eebccdd -->
+
+Skrip meminta API key Fintar opsional dan kata sandi admin pertama minimal 12 karakter; input tidak ditampilkan.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -175,7 +193,13 @@ Target server baru Ubuntu 22.04, systemd.
 ## Pembayaran Fintar (opsional)
 
 1. Buka [dokumentasi Fintar](https://fintar.id/docs) dan dashboard Developer, buat API key untuk mode yang dipilih. Selesaikan verifikasi KYC sebelum live. Pisahkan database, server, domain webhook dan key uji dari produksi: pembayaran simulasi juga mengaktifkan produk di database yang dihubungkan.
-2. Installer meminta key Fintar secara tersembunyi (Enter untuk lewati). Jika Fintar terisi, ZetaPay boleh dilewati. Untuk instalasi lama, gunakan `sudoedit /opt/zetavnc/.env` sebelum update; pertahankan GATEWAY_API_KEY dan CALLBACK_SECRET untuk invoice lama. Tetapkan FINTAR_API_KEY (awalan ft_test_ atau ft_live_), FINTAR_FEE_BEARER=customer atau merchant, FINTAR_VA_EXPIRES_MINUTES=1440 (1–1440). Jangan simpan key di VITE_ atau masukkan sebagai argumen shell.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4624a4e14584b58b8740c7032be91cd0477183a44afbc2b55c82cf67995f47b6 -->
+
+2. Installer meminta key Fintar secara tersembunyi (Enter untuk lewati). Untuk instalasi lama, gunakan `sudoedit /opt/zetavnc/.env` sebelum update; kosongkan GATEWAY_API_KEY dan CALLBACK_SECRET saat pemulihan. Tetapkan FINTAR_API_KEY (awalan ft_test_ atau ft_live_), FINTAR_FEE_BEARER=customer atau merchant, FINTAR_VA_EXPIRES_MINUTES=1440 (1–1440). Jangan simpan key di VITE_ atau masukkan sebagai argumen shell.
+
+<!-- /coderabbit-ai-generated:v1 -->
 3. Di Developer daftarkan URL HTTPS publik `https://<domain>/api/fintar/webhook` pada mode yang sesuai. Pilih payment.paid, payment.expired, payment.failed. Salin signing secret ke FINTAR_WEBHOOK_SECRET_TEST untuk test atau FINTAR_WEBHOOK_SECRET untuk live. Secret keduanya berbeda. Perpindahan URL tidak mengganti secret. Saat rotasi, dua nilai v1 diterima selama masa transisi penyedia 24 jam; ganti secret server dalam waktu itu.
 4. Pastikan waktu server sinkron dan Cloudflare tidak memberikan challenge JavaScript pada POST webhook. Jaga izin .env root:zetavnc 0640. Jalankan migrasi, build dan restart sesuai prosedur update saat tidak ada sesi AFK. Periksa metode di Pembayaran. Polling tetap berjalan bila webhook terlambat.
 5. Di Sandbox, buat invoice QRIS v2 dan VA lalu gunakan token setelah /p/ dari checkout_url respons create di lingkungan uji privat (portal tidak menyimpan URL itu). Dari server uji POST ke `https://api.fintar.id/api/v1/checkout/{token}/simulate-payment` dengan JSON `{"outcome":"succeeded"}` atau `{"outcome":"expired"}`. Jangan mencatat URL atau token. Pastikan event muncul di dashboard, respons 200, status dan mutasi sesuai, pengiriman ulang tidak menggandakan saldo. QR/VA uji bukan alat pembayaran nyata. QRIS v1 diuji terpisah di ZetaPay.
@@ -196,24 +220,42 @@ Installer membuat `/opt/zetavnc/.env` jika belum ada serta mengisi API key yang 
 
 <!-- coderabbit-ai-generated-section:v1:ea4ef37ba85b81a88ebf6519e1a9215e6b3a265358917f94574d4085c463c8c2 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d32e80340d1d16d21ac722e4d1c5bc6d573d32bdffd596a8f36b28a21023f8b8 -->
+
 ```dotenv
 NODE_ENV=production
 ADMIN_HOST=admin.zeetasi.cloud
 PUBLIC_URL=https://zetavnc.zeetasi.cloud
 MAIL_DOMAIN=zeetasi.cloud
-VNC_PUBLIC_HOST=vnc.zeetasi.my.id
+VNC_PUBLIC_HOST=vnc.zeetasi.cloud
 ADMIN_EMAIL=admin@zeetasi.cloud
 MAX_INSTANCES=5
 PORT=3000
 BIND=127.0.0.1
-GATEWAY_API_KEY=ISI_API_KEY_GATEWAY
+FINTAR_API_KEY=
 ```
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Ganti `ISI_API_KEY_GATEWAY` dengan API key yang diperoleh dari pengelola gateway. `ADMIN_HOST` harus cocok dengan domain admin pada Nginx; `ADMIN_EMAIL` digunakan saat pembuatan admin pertama. Password admin dimasukkan saat installer meminta, bukan ditaruh di `.env`. `MAX_INSTANCES` membatasi jumlah instance, `PORT` dan `BIND` adalah alamat internal API. PostgreSQL lokal memakai socket dan akun Linux `zetavnc`; `DATABASE_URL` hanya diperlukan bila memakai konfigurasi database lain. Jangan mengirim isi `.env` kepada pihak lain. Pastikan pemilik `root:zetavnc` dan izin `0640`, lalu jalankan `sudo systemctl restart zetavnc`.
+<!-- /coderabbit-ai-generated:v1 -->
 
-ZetaVNC memeriksa pembayaran otomatis menggunakan API key. `CALLBACK_SECRET` tidak diperlukan. Jika gateway Anda menyediakan dan ingin menggunakan webhook tambahan, lihat [API](API.md). Gateway juga harus dikonfigurasi agar dapat memantau mutasi QRIS. Status dan error gateway harus diperiksa pada layanan gateway; jangan menganggap API key saja mengaktifkan QRIS yang belum disiapkan di sana.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:850241dab89e754080be3149e26fed9801399ff771969571d4a3cd71c30ac01b -->
+
+`ADMIN_HOST` harus cocok dengan domain admin pada Nginx; `ADMIN_EMAIL` digunakan saat pembuatan admin pertama. Password admin dimasukkan saat installer meminta, bukan ditaruh di `.env`. `MAX_INSTANCES` membatasi jumlah instance, `PORT` dan `BIND` adalah alamat internal API. PostgreSQL lokal memakai socket dan akun Linux `zetavnc`; `DATABASE_URL` hanya diperlukan bila memakai konfigurasi database lain. Jangan mengirim isi `.env` kepada pihak lain. Pastikan pemilik `root:zetavnc` dan izin `0640`, lalu jalankan `sudo systemctl restart zetavnc`.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d93c5586dc9d40e84cd2f4b7a2791b2e7d194af49cb698c0fd702e70f47cac97 -->
+
+Gunakan webhook Fintar dan polling cadangan sesuai [API](API.md). Periksa invoice lama secara terpisah sesuai [panduan pemulihan](RECOVERY.md).
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Untuk update dari branch tugas yang sudah di-clone ke `/opt/zetavnc`, lakukan backup terlebih dahulu, lalu `sudo git -C /opt/zetavnc pull --ff-only` dan `cd /opt/zetavnc && sudo bash deployment/scripts/update.sh`. Skrip update menjalankan backup lagi, membangun ulang aplikasi, menerapkan migrasi dan me-restart layanan. Setelah update, periksa `sudo systemctl status zetavnc` serta log melalui `sudo journalctl -u zetavnc -n 100 --no-pager`.
 
