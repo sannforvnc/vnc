@@ -37,5 +37,5 @@ summary(){
   echo "Pengirim: no-reply@$MAIL_DOMAIN, info@$MAIL_DOMAIN, support@$MAIL_DOMAIN"
   echo "DNS: A/AAAA $WEB_HOST dan $ADMIN_HOST. Tambahkan $WEB_HOST ke Firebase Authorized domains, kedua host ke Turnstile."
   echo "SMTP2GO: verifikasi 3 CNAME, pasang DMARC, webhook dan penerusan balasan. Cloudflare: SSL Full (strict)."
-  echo 'Login ulang di domain baru. Perpanjang domain lama untuk VNC DNS-only. Perbarui URL worker dan callback opsional.'
+  echo 'Periksa DNS Viewer, URL worker dan konfigurasi callback sebelum digunakan.'
 }
