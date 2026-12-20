@@ -5,17 +5,22 @@ edition = "2024"
 publish = false
 
 [dependencies]
+base64="0.22"
 argon2 = { version = "0.5", features = ["std"] }
 axum = "0.8"
+maud = {version="0.27",features=["axum"]}
+qrcode = {version="0.14",default-features=false,features=["svg"]}
+unicode-normalization = "0.1"
+tower-http = {version="0.6",features=["fs","compression-gzip"]}
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 hex = "0.4"
 hmac = "0.12"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls","json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "chrono", "json"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread","process","time"] }
 thiserror = "2"
 
 [profile.release]

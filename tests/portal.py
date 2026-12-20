@@ -1,0 +1,250 @@
+"""Rust staging end-to-end checks, disposable PostgreSQL and loopback provider only."""
+import concurrent.futures as futures
+import datetime as dt
+import hashlib
+import hmac
+import http.client
+import http.server
+import json
+import os
+import re
+import secrets
+import socket
+import subprocess
+import threading
+import time
+import urllib.parse
+from pathlib import Path
+
+assert os.environ["PGDATABASE"].startswith("zeta_rust_test_")
+secret = secrets.token_hex(32)
+pepper = secrets.token_hex(32)
+calls = {}
+paid = set()
+today = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=7)).date().isoformat()
+
+
+def db(statement):
+    return subprocess.check_output(["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-c", statement], text=True).strip()
+
+
+class Provider(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def reply(self, body, status=200):
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write(json.dumps(body).encode())
+
+    def do_GET(self):
+        if self.path == "/v1/payment_methods":
+            return self.reply({"data": [{"code": "qris", "type": "qr"},
+                                        {"code": "va_bri", "type": "payment_code", "min_amount": 15000}]})
+        key = self.path.split("payreq_")[1]
+        self.invoice(key)
+
+    def do_POST(self):
+        assert self.path == "/v1/transactions" and not self.headers.get("Origin")
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        key = self.headers["Idempotency-Key"]
+        assert body["external_id"] == key and "checkout" not in body
+        assert len(body["payment_methods"]) == 1 and body["customer"]["email"] == "user@example.test"
+        history = calls.setdefault(key, [])
+        history.append(body)
+        assert history[0] == body
+        price = body["order_items"][0]["price"]
+        if price > 1000000:
+            assert body["delivery_terms_shown"] and body["delivery_date"] == today
+        if price == 1000 and len(history) == 1:
+            return self.reply({}, 503)
+        if price == 2000:
+            return self.reply({"error": {"code": "payment_method_unavailable"}}, 422)
+        self.invoice(key)
+
+    def invoice(self, key):
+        body = calls[key][0]
+        price = body["order_items"][0]["price"]
+        code = body["payment_methods"][0]
+        if code != "qris":
+            assert body["customer"]["name"] == "Jose Co"
+        now = dt.datetime.now(dt.timezone.utc)
+        self.reply(dict(id="payreq_"+key, external_id=key, currency="IDR", livemode=False,
+                        amount=price+300, fee=300, net=price, fee_bearer="customer",
+                        status="succeeded" if key in paid else "pending", payment_method=code,
+                        payment={"qr_string":"TEST"} if code=="qris" else {"payment_code":"123456789"},
+                        expires_at=(now+dt.timedelta(hours=1)).isoformat(), paid_at=now.isoformat()))
+
+
+mock = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+threading.Thread(target=mock.serve_forever,daemon=True).start()
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+web = "customer.example.test"
+admin = "admin.example.test"
+
+
+def request(path, data=None, cookie="", host=web, status=200, headers=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    payload = urllib.parse.urlencode(data) if isinstance(data, dict) else data
+    h = {"Host":host, "Cookie":cookie}
+    if isinstance(data, dict):
+        h.update({"Origin":"https://"+host,"Content-Type":"application/x-www-form-urlencoded"})
+    conn.request("POST" if data is not None else "GET",path,payload,h | (headers or {}))
+    r = conn.getresponse()
+    text = r.read().decode()
+    assert r.status == status, (path,r.status,text[-250:])
+    assert r.getheader("Cache-Control") == "no-store"
+    return r, text
+
+
+def wait(predicate):
+    for _ in range(120):
+        if predicate():
+            return
+        time.sleep(.1)
+    raise AssertionError("Batas waktu pengujian terlampaui")
+
+
+def event(key, kind, age=0, status=200):
+    eid = "evt_"+kind.replace(".","_")+key
+    raw = json.dumps({"id":eid,"type":kind,"livemode":False,"data":{
+        "payment_request_id":"payreq_"+key,"external_id":key}}).encode()
+    stamp = str(int(time.time())-age)
+    sig = hmac.new(secret.encode(), stamp.encode()+b"."+raw, hashlib.sha256).hexdigest()
+    request("/api/fintar/webhook",raw,status=status,headers={
+        "Content-Type":"application/json","Fintar-Event-Id":eid,
+        "Fintar-Signature-V1":f"t={stamp},v1={'0'*64},v1={sig}"})
+
+
+def exercise():
+    password = os.environ["ADMIN_PASSWORD"]
+    email = "signup@example.test"
+    for path in ["/daftar", "/lupa"]:
+        request(path)
+        request(path, {"email":email})
+        challenge = db("select code_id from email_queue where email='signup@example.test' order by id desc limit 1")
+        assert challenge
+        mac = hmac.new(pepper.encode(), ("otp:"+challenge).encode(), hashlib.sha256).hexdigest()
+        code = f"{int(mac[:12],16)%1000000:06d}"
+        data = dict(email=email,password=secrets.token_hex(24),code=code,name="Ayu")
+        request(path, data, status=303)
+        request(path, data, status=400)
+        if path == "/lupa":
+            request("/akun",cookie=prior,status=303)
+        r,_=request("/masuk",data,status=303)
+        prior=r.getheader("Set-Cookie").split(";")[0]
+        request("/akun",cookie=prior)
+        db("update email_codes set created=now()-interval '2 minutes'")
+    login = {"email":"user@example.test","password":password,"remember":"on"}
+    r,_ = request("/masuk", login,status=303)
+    token=r.getheader("Set-Cookie")
+    assert all(s in token for s in ["SameSite=Lax","HttpOnly","Secure","Max-Age=2592000"])
+    cookie=token.split(";")[0]
+    for page in ["/","/game","/sesi","/voucher","/bantuan","/akun","/deposit","/paket"]:
+        _,text=request(page,cookie=cookie)
+        assert not re.search(r"\b(ram|disk|cpu|vcpu|load|ip|provider|2fa|otp)\b",text,re.I)
+    assert "5.678" in request("/deposit",cookie=cookie)[1]
+    db("update tokens set expires=now()+interval '1 day' where uid=1")
+    renewed,_=request("/akun",cookie=cookie)
+    assert "SameSite=Lax" in renewed.getheader("Set-Cookie")
+    db("insert into games(name) values('Tes katalog')")
+    request("/game",{"id":1},cookie,status=303)
+    assert 'Hapus dari favorit' in request("/game",cookie=cookie)[1]
+    request("/admin",cookie=cookie,status=403)
+    request("/",cookie=cookie,host=admin,status=303)
+    request("/bantuan",{"text":"Tes"},cookie,status=403,headers={"Origin":"https://other.test"})
+    request("/bantuan",{"text":"Tes bantuan"},cookie,status=303)
+    assert "Tes bantuan" in request("/bantuan",cookie=cookie)[1]
+    login["email"]="admin@example.test"
+    r,_=request("/masuk",login,host=admin,status=303)
+    root=r.getheader("Set-Cookie").split(";")[0]
+    request("/admin",cookie=root,host=admin)
+
+    request("/admin",dict(action="site",title="Judul uji",announcement="Pengumuman uji",year=2024,contact="halo@example.test"),root,host=admin,status=303)
+    assert "Judul uji" in request("/")[1]
+    assert "Pengumuman uji" in request("/",cookie=cookie)[1]
+    assert db("select count(*) from audit_logs where action='site'")=="1"
+
+    def deposit(amount,method="qris",status=303):
+        r,_=request("/deposit",dict(amount=amount,method=method,date=today),cookie,status=status)
+        return (r.getheader("Location") or "").split("/")[-1]
+
+    for n,m in [(999,"qris"),(14999,"va_bri"),(10000001,"qris"),(20000,"other")]:
+        deposit(n,m,400)
+    key=deposit(1000)
+    assert deposit(1000)==key
+    va=deposit(1200000,"va_bri")
+    failed=deposit(2000)
+    wait(lambda: len(calls.get(key,[]))==2 and va in calls and failed in calls)
+    assert len(calls)==3
+    wait(lambda: "Unduh QR" in request("/deposit/"+key,cookie=cookie)[1])
+    assert "123456789" in request("/deposit/"+va,cookie=cookie)[1]
+    assert "Gagal" in request("/deposit/"+failed,cookie=cookie)[1]
+    for sig in ["", "t="+str(int(time.time()))+",v1="+"a"*64]:
+        headers={"Content-Type":"application/json"}
+        if sig:
+            headers["Fintar-Signature-V1"]=sig
+        request("/api/fintar/webhook",b"{}",status=401,headers=headers)
+    event(key,"payment.paid",400,401)
+    for kind in ["payment.updated","payment.expired","payment.failed","other"]:
+        event(key,kind)
+    paid.update([key,va])
+    for k in (key,va):
+        event(k,"payment.paid")
+        event(k,"payment.paid")
+    wait(lambda: db("select balance from users where id=1")=="1201000")
+    assert db("select count(*) from payments")=="2"
+    assert len(calls[failed])==1
+    order=dict(request=secrets.token_hex(32),id=1,price=3000)
+    with futures.ThreadPoolExecutor(2) as workers:
+        list(workers.map(lambda _:request("/paket",order,cookie,status=303),range(2)))
+    assert db("select balance from users where id=1")=="1198000"
+    assert db("select count(*) from rental_periods")=="1"
+    voucher=secrets.token_hex(16)
+    digest=hashlib.sha256(voucher.encode()).hexdigest()
+    db(f"insert into rental_vouchers(digest,plan,aid) select '{digest}',to_jsonb(p),1 from packages p where id=1")
+    request("/voucher",dict(text=voucher),cookie,status=303)
+    request("/voucher",dict(text=voucher),cookie,status=409)
+    assert db("select count(*) from rental_periods")=="2"
+    request("/keluar",{},cookie,status=303)
+    request("/",cookie=cookie,status=200)
+    request("/akun",cookie=cookie,status=303)
+    print("Login, host, Origin, navigasi, tiket, deposit, retry, webhook, saldo dan pembelian paralel lulus.")
+
+def ready():
+    try:
+        request("/api/health")
+        return True
+    except OSError:
+        return False
+
+
+def measure(pid):
+    def usage():
+        ticks = Path(f"/proc/{pid}/stat").read_text().split()
+        return (int(ticks[13])+int(ticks[14]))/os.sysconf("SC_CLK_TCK")
+
+    base = usage()
+    start = time.monotonic()
+    with futures.ThreadPoolExecutor(50) as workers:
+        list(workers.map(lambda _:request("/"),range(50)))
+    elapsed=time.monotonic()-start
+    print(f"50 GET /: {elapsed*1000:.0f} ms, CPU {usage()-base:.2f} detik proses")
+
+
+start=time.monotonic()
+proc=subprocess.Popen(["server/target/debug/zetavnc-port","portal"],env=dict(os.environ,
+    WEB_HOST=web,ADMIN_HOST=admin,PORT=str(port),ZETA_FIXTURE_PORT=str(mock.server_port),
+    EMAIL_PEPPER=pepper, FINTAR_WEBHOOK_SECRET_TEST=secret))
+try:
+    wait(ready)
+    rss=re.search(r"VmRSS:.*",Path(f"/proc/{proc.pid}/status").read_text())[0]
+    print(f"Siap dalam {(time.monotonic()-start)*1000:.0f} ms, {rss}")
+    measure(proc.pid)
+    exercise()
+finally:
+    proc.terminate()
+    proc.wait(timeout=5)
+    mock.shutdown()

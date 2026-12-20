@@ -42,7 +42,7 @@ pub async fn apply(
     match kind {
         "topup" => {
             let label = if method == "qris_v2" {
-                "QRIS v2".into()
+                "QRIS".into()
             } else {
                 format!(
                     "VA {}",
@@ -68,7 +68,7 @@ pub async fn apply(
     }
 }
 
-async fn grant(
+pub async fn grant(
     db: &mut PgConnection,
     uid: i32,
     plan: &Plan,

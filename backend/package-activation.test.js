@@ -160,7 +160,11 @@ test("a daily plan extends by 30 and 60 days without allocating a second slot", 
   const [{ id: uid }] = await query(
     "update users set balance=63000 where email='long@example.test' returning id",
   );
-  execFileSync(process.execPath, ["backend/src/seed-starter.js"]);
+  const { upload } = await import("./src/archive.js");
+  const buffer = (await import("node:fs")).readFileSync("game/Orbit.jar");
+  await upload(null, {
+    jar: [{ originalname: "Orbit.jar", buffer, size: buffer.length }],
+  }, {});
   const [{ id: game }] = await query(
     "select id from games order by id limit 1",
   );

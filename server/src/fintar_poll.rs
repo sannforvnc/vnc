@@ -164,12 +164,12 @@ async fn reconcile(
             .await?;
     }
     sqlx::query(
-        "update invoices set status=$2,total=$3,expires=$4,
+        "update invoices set status=$2,total=$3,expires=$4,payment=coalesce(payment,$8),
            payment_poll_verified_at=case when webhook_due is not null and $2 in ('FAILED','EXPIRED') then null else now() end,
            webhook_due=case when $2='PAID' or webhook_due=$7 then null else webhook_due end,
            fee=$5,net=$6 where id=$1::text::uuid",
     ).bind(id).bind(status.as_str()).bind(remote.amount).bind(remote.expires_at)
-     .bind(remote.fee).bind(remote.net).bind(due).execute(&mut *tx).await?;
+     .bind(remote.fee).bind(remote.net).bind(due).bind(crate::checkout::instrument(remote)).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }

@@ -1,0 +1,108 @@
+use super::*;
+use serde_json::Value;
+
+pub(super) async fn deposit(
+    State(app): State<App>,
+    Extension(u): Extension<User>,
+) -> Result<Markup> {
+    let uid = customer(&u)?;
+    let history=sqlx::query_as::<_,(String,String,String,String)>("select id::text,method,plan->>'price',status from invoices where uid=$1 and kind='topup' order by created desc limit 50").bind(uid).fetch_all(&app.db).await?;
+    let methods = if let Some(api) = &app.api {
+        app.catalog.list(api).await
+    } else {
+        vec![]
+    };
+    Ok(page(
+        "Deposit",
+        html! {(menu())h1{"Deposit saldo"}
+        @if methods.is_empty(){p.card{"Pembayaran belum terhubung. " a href="/deposit"{"Coba lagi"}}}
+        @else{form.card #deposit method="post"{
+        h2{"1. Nominal"}div.row{@for n in [10000,25000,50000,100000]{button type="button" data-amount=(n){(rupiah(n))}}}
+        label{"Jumlah rupiah" input #amount type="number" min="1000" max="10000000" required name="amount" value="25000";}
+        h2{"2. Metode pembayaran"}div.grid{@for m in methods{label.choice{input required type="radio" name="method" data-min=(m.min) data-max=(m.max) value=(m.code);
+        (m.label())p{"Minimal "(rupiah(m.min))}}}}
+        h2{"3. Ringkasan"}output #total aria-live="polite" data-bearer=(app.bearer) data-va=(app.minutes){}
+        p{"Pengiriman saldo digital: "(checkout::today())" WIB setelah pembayaran terkonfirmasi. VA tidak bisa di-refund."}
+        input type="hidden" name="date" value=(checkout::today());button{"Buat pembayaran"}
+        }}
+        h2{"Riwayat deposit"}@if history.is_empty(){p.card{"Belum ada deposit."}}
+        @for (id,method,amount,status) in history{a.card.row href=(format!("/deposit/{id}")){strong{(rupiah(amount))}(method.replace("qris_v2","QRIS"))" · "(label(&status))}}
+        },
+    ))
+}
+fn label(s: &str) -> &'static str {
+    match s {
+        "PAID" => "Lunas",
+        "FAILED" => "Gagal",
+        "EXPIRED" => "Kedaluwarsa",
+        "PENDING" => "Menunggu pembayaran",
+        _ => "Sedang diproses",
+    }
+}
+#[derive(Deserialize)]
+pub(super) struct Deposit {
+    method: String,
+    amount: i32,
+    date: String,
+}
+pub(super) async fn deposit_post(
+    State(app): State<App>,
+    Extension(u): Extension<User>,
+    Form(d): Form<Deposit>,
+) -> Result {
+    let uid = customer(&u)?;
+    let api = app
+        .api
+        .as_ref()
+        .ok_or(Error(503, "Pembayaran belum tersedia"))?;
+    let m = app
+        .catalog
+        .list(api)
+        .await
+        .into_iter()
+        .find(|m| m.code == d.method)
+        .ok_or(Error(400, "Metode tidak tersedia"))?;
+    if !m.accepts(d.amount) || d.date != checkout::today() {
+        return Err(Error(
+            400,
+            "Periksa batas nominal atau muat ulang tanggal pengiriman.",
+        ));
+    }
+    let id = checkout::reserve(&app.db, uid, &m, d.amount, &app.bearer, app.minutes).await?;
+    Ok(Redirect::to(&format!("/deposit/{id}")).into_response())
+}
+pub(super) async fn invoice(
+    State(app): State<App>,
+    Extension(u): Extension<User>,
+    Path(id): Path<String>,
+) -> Result<Markup> {
+    let uid = customer(&u)?;
+    let r=sqlx::query("select status,total,coalesce(payment,'{}') as payment,method,plan->>'price' as nominal,expires>now() as valid,to_char(expires at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as deadline,extract(epoch from expires)::bigint as until from invoices where uid=$1 and id::text=$2 and kind='topup'").bind(uid).bind(&id).fetch_optional(&app.db).await?.ok_or(Error(404,"Deposit tidak ditemukan"))?;
+    let status: &str = r.get("status");
+    let payment: Value = r.get("payment");
+    let pending = status == "PENDING" && r.get::<Option<bool>, _>("valid") == Some(true);
+    let refresh = pending || matches!(status, "CREATING" | "UNKNOWN");
+    Ok(page(
+        "Pembayaran",
+        html! {(menu())section.card.narrow #invoice aria-live="polite" hx-get=[refresh.then(||format!("/deposit/{id}"))] hx-trigger="every 8s" hx-select="#invoice" hx-swap="outerHTML"{
+        small{"DEPOSIT"}h2{(if status=="PENDING"&&!pending{"Waktu pembayaran habis"}else{label(status)})}
+        @if let Some(total)=r.get::<Option<i32>,_>("total"){
+        @let amount=r.get::<String,_>("nominal").parse::<i32>().unwrap_or_default();
+        p{"Nominal "(rupiah(amount))" · Biaya "(rupiah(total-amount))}h2{"Total "(rupiah(total))}}
+        @if pending{
+        p{"Batas waktu "(r.get::<String,_>("deadline"))" WIB"}strong data-until=(r.get::<i64,_>("until")){}
+        @if let Some(qr)=payment["qr_string"].as_str(){
+        @let code=qrcode::QrCode::new(qr).map_err(|_|Error(502,"QR tidak tersedia"))?;
+        @let url=format!("data:image/svg+xml;base64,{}",base64::Engine::encode(&base64::engine::general_purpose::STANDARD,code.render::<qrcode::render::svg::Color>().min_dimensions(420,420).build()));
+        img.qr src=(url) alt="QRIS untuk pembayaran";a.btn href=(url) download="deposit.svg"{"Unduh QR"}
+        }@else if let Some(va)=payment["payment_code"].as_str(){
+        p{(payment["display_name"].as_str().unwrap_or("Virtual Account"))}h2{code{(va)}}button data-copy=(va){"Salin"}
+        p{"Konfirmasi transfer dapat memakan waktu beberapa jam."}
+        }
+        p{(payment["instructions"]["title"].as_str().unwrap_or(""))}
+        @if let Some(steps)=payment["instructions"]["steps"].as_array(){ol{@for step in steps{li{(step.as_str().unwrap_or(""))}}}}
+        }
+        @if !refresh{a href="/deposit"{"Buat pembayaran baru"}}
+        }},
+    ))
+}

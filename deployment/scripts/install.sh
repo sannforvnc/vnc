@@ -85,7 +85,6 @@ deployment/scripts/emulator.sh
 runuser -u zetavnc -- npm run db
 if ((restore)); then recovery_verify; fi
 mail_key
-runuser -u zetavnc -- npm run seed:starter
 if ! runuser -u zetavnc -- psql -d zetavnc -Atc 'select 1 from admins limit 1' | grep -q 1; then
  [[ -n ${ZETA_ADMIN_PASSWORD:-} && ${#ZETA_ADMIN_PASSWORD} -ge 12 ]] || { echo 'Admin belum ada; jalankan ulang installer.' >&2; exit 1; }
  export ADMIN_PASSWORD="$ZETA_ADMIN_PASSWORD"

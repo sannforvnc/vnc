@@ -1,7 +1,7 @@
 import { check } from "../db.js";
 export async function gateway(path, body) {
-  check(process.env.GATEWAY_API_KEY, "QRIS belum tersedia", 503);
-  const res = await fetch("https://zeetasi.qzz.io/" + path, {
+  check(process.env.NODE_TEST_CONTEXT && process.env.GATEWAY_API_KEY, "QRIS belum tersedia", 503);
+  const res = await fetch("https://gateway.invalid/" + path, {
     method: "POST",
     headers: {
       "X-API-Key": process.env.GATEWAY_API_KEY,

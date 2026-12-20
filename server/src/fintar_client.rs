@@ -39,6 +39,8 @@ pub struct RemoteInvoice {
     pub net: i32,
     pub fee_bearer: String,
     pub expires_at: DateTime<Utc>,
+    pub payment: Option<serde_json::Value>,
+    pub instructions: Option<serde_json::Value>,
     pub paid_at: Option<DateTime<Utc>>,
 }
 
@@ -84,13 +86,27 @@ pub struct Fintar {
 }
 
 impl Fintar {
-    // The only caller is a CLI smoke-test command with a synthetic test key and
-    // a loopback HTTP server; no configuration can override a live endpoint.
+    pub fn sandbox(key: String) -> crate::Result<Self> {
+        if !key.strip_prefix("ft_test_").is_some_and(|tail| {
+            !tail.is_empty()
+                && tail
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+        }) {
+            return Err(crate::invalid("Staging hanya menerima kunci uji Fintar").into());
+        }
+        Self::new(Url::parse("https://api.fintar.id/v1/transactions/")?, key)
+    }
+
     pub fn fixture(port: u16) -> Result<Self, Box<dyn std::error::Error>> {
         let api = Url::parse(&format!("http://127.0.0.1:{port}/v1/transactions/"))?;
+        Self::new(api, "ft_test_fixture".into())
+    }
+
+    fn new(api: Url, key: String) -> crate::Result<Self> {
         Ok(Self {
             api,
-            key: "ft_test_fixture".into(),
+            key,
             client: Client::builder()
                 .timeout(Duration::from_secs(12))
                 .redirect(Policy::none())
@@ -108,6 +124,41 @@ impl Fintar {
         }) {
             return Err(ProviderError::named("invalid_reference"));
         }
+        let url = self
+            .api
+            .join(reference)
+            .map_err(|_| ProviderError::named("invalid_reference"))?;
+        self.request(reference, self.client.get(url)).await
+    }
+
+    pub async fn create(
+        &self,
+        id: &str,
+        body: &serde_json::Value,
+    ) -> Result<RemoteInvoice, ProviderError> {
+        self.request(
+            id,
+            self.client
+                .post(self.api.as_str().trim_end_matches('/'))
+                .header("Idempotency-Key", id)
+                .json(body),
+        )
+        .await
+    }
+
+    pub async fn methods(&self) -> Result<serde_json::Value, ProviderError> {
+        let url = self
+            .api
+            .join("../payment_methods")
+            .map_err(|_| ProviderError::named("invalid_reference"))?;
+        self.request("catalog", self.client.get(url)).await
+    }
+
+    async fn request<T: serde::de::DeserializeOwned>(
+        &self,
+        reference: &str,
+        request: reqwest::RequestBuilder,
+    ) -> Result<T, ProviderError> {
         {
             let mut budget = self
                 .budget
@@ -133,13 +184,7 @@ impl Fintar {
                 .per_invoice
                 .insert(reference.into(), now + Duration::from_secs(1));
         }
-        let mut response = self
-            .client
-            .get(
-                self.api
-                    .join(reference)
-                    .map_err(|_| ProviderError::named("invalid_reference"))?,
-            )
+        let mut response = request
             .bearer_auth(&self.key)
             .send()
             .await
@@ -194,7 +239,7 @@ impl Fintar {
                 code: match status.as_u16() {
                     429 => "rate_limited",
                     401 | 403 => "unauthorized",
-                    500..=599 => "upstream",
+                    500 | 502 | 503 | 504 => "upstream",
                     _ => "rejected",
                 },
                 request_id,

@@ -7,11 +7,14 @@ use sqlx::{
 use std::{env, error::Error, fs, io, path::Path};
 use tokio::net::TcpListener;
 
+mod checkout;
 mod fintar_client;
 mod fintar_poll;
 mod fintar_webhook;
+mod portal;
 mod sessions;
 mod settlement;
+mod slots;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
@@ -130,6 +133,10 @@ async fn main() -> Result<()> {
     match args.as_slice() {
         [mode, folder] if mode == "migrate" => {
             migrate(&connect().await?, Path::new(folder)).await?
+        }
+        [mode] if mode=="portal" => {
+            verify_test_database()?;
+            portal::serve(connect().await?).await?;
         }
         [mode] if mode == "check" => {
             let server = TcpListener::bind("127.0.0.1:3300").await?;

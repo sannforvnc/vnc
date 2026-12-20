@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+manifest=server/Cargo.toml
+cargo fmt --manifest-path "$manifest" --check
+cargo clippy --manifest-path "$manifest" --all-targets --locked -- -D warnings
+cargo test --manifest-path "$manifest" --locked
+cargo build --manifest-path "$manifest" --locked
+export PGDATABASE="zeta_rust_test_${BASHPID}_$RANDOM"
+unset PGHOST PGUSER PGPORT DATABASE_URL PGOPTIONS PGSERVICE
+createdb "$PGDATABASE"
+tmp=$(mktemp -d)
+trap 'dropdb --if-exists "$PGDATABASE"; rm -rf "$tmp"' EXIT
+bin=server/target/debug/zetavnc-port
+mkdir "$tmp/sql"
+cp database/migrations/0[012]*.sql database/migrations/030*.sql "$tmp/sql/"
+export ADMIN_EMAIL=admin@example.test ADMIN_PASSWORD="$(openssl rand -hex 20)"
+"$bin" migrate "$tmp/sql"
+psql -Xq -v ON_ERROR_STOP=1 <<'SQL'
+insert into users(name,email,hash,email_verified_at) select 'José & Co.','user@example.test',hash,now() from admins;
+insert into invoices(id,uid,kind,plan,status) values(gen_random_uuid(),1,'topup','{"price":5678}','EXPIRED');
+SQL
+pg_dump -Fc -f "$tmp/backup"
+dropdb "$PGDATABASE"
+createdb "$PGDATABASE"
+pg_restore --exit-on-error -d "$PGDATABASE" "$tmp/backup"
+"$bin" migrate database/migrations
+"$bin" migrate database/migrations
+python3 tests/portal.py
+if [[ ${1:-} == --local ]]; then
+  echo "Gerbang lokal lulus. Belum untuk rilis."
+  exit 0
+fi
+bash tests/slot-recovery.sh
+echo 'Rilis ditahan: gerbang emulator, Sandbox Fintar dan E2E staging lengkap belum tersedia.' >&2
+exit 1
