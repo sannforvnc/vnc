@@ -50,7 +50,7 @@ export function QuickFind({ links, routes, data, admin, api }) {
           .map((r) => [r.name, "/play/" + r.id])
       : []),
     ...(fleet || []).map((o) => [
-      o.name + " · " + (o.ip || "Menunggu"),
+      o.name + " · " + (o.location || "Lokasi"),
       "/my-vps#" + o.id,
     ]),
   ];
@@ -85,7 +85,7 @@ export function QuickFind({ links, routes, data, admin, api }) {
         </div>
         <input
           autoFocus
-          placeholder="Halaman, sesi atau IP VPS"
+          placeholder="Halaman, sesi atau VPS"
           value={term}
           onChange={(e) => set(e.target.value)}
         />

@@ -2,11 +2,14 @@ import { PaymentChoice } from "./Payments";
 import React, { useState, useEffect } from "react";
 import {
   Cloud,
-  Activity,
   ArrowUpRight,
   MapPin,
   Gamepad2,
   Server,
+  ShieldCheck,
+  ArrowRight,
+  Globe2,
+  Sparkles,
 } from "lucide-react";
 import "./products.css";
 const money = (n) => "Rp" + n.toLocaleString("id-ID"),
@@ -43,92 +46,61 @@ function useData(api, path, interval) {
   }, [path]);
   return [v, load, err];
 }
-const gb = (n) => (n == null ? "—" : (n / 1073741824).toFixed(1));
-function Status({ api, full, run, tell }) {
-  const [v, , err] = useData(api, "status", 30000),
-    [ms, set] = useState();
-  async function ping() {
-    const t = performance.now();
-    await api("ping");
-    set(Math.round(performance.now() - t));
-  }
+function Status({ api, full }) {
+  const [v, , err] = useData(api, "status", 30000);
   return (
-    <section className="shelf">
-      <div className="between">
-        <h2>Status server</h2>
-        {full ? (
-          <button onClick={() => run(ping)}>
-            Uji latensi {ms != null && `· ${ms} ms ke portal`}
-          </button>
-        ) : (
-          <a href="/status">Semua region →</a>
+    <section className="shelf region-status">
+      <div className="section-heading">
+        <div>
+          <small>LOKASI LAYANAN</small>
+          <h2>Region tersedia</h2>
+          <p>Pilih lokasi untuk memulai sesi.</p>
+        </div>
+        {!full && (
+          <a href="/status">
+            Lihat semua <ArrowUpRight />
+          </a>
         )}
       </div>
-      {err ||
-        (!v ? (
-          "Memuat…"
-        ) : (
-          <div className="tiles">
-            {v.regions.slice(0, full ? undefined : 3).map((r, i) => (
-              <article key={r.id}>
-                <small>
-                  <Activity /> {r.status}{" "}
-                  {i === 0 && r.score >= 0 ? "· Direkomendasikan" : ""}
-                </small>
-                <h3>{r.name}</h3>
-                <progress max={r.max} value={r.used} />
-                <p>
-                  {r.used} / {r.max} slot emulator terpakai
-                </p>
-                {full && (
-                  <>
-                    <p>
-                      RAM {gb(r.ramUsed)} / {gb(r.ram)} GB
-                      <br />
-                      Disk {gb(r.diskUsed)} / {gb(r.disk)} GB
-                      <br />
-                      {r.cpu ?? "—"} CPU · Beban {r.load ?? "—"}
-                      <br />
-                      Gerbang → region {r.lag ?? "—"} ms
-                      <br />
-                      Online dalam sampel 30 hari:{" "}
-                      {r.uptime == null ? "—" : r.uptime + "%"}
-                    </p>
-                    {r.score < 0 && (
-                      <button
-                        onClick={() =>
-                          run(async () => {
-                            await api("waitlist", { region: r.id });
-                            tell("Kami akan memberi tahu saat tersedia.");
-                          })
-                        }
-                      >
-                        Kabari saat tersedia
-                      </button>
-                    )}
-                  </>
-                )}
+      {err ? (
+        <p role="alert">{err}</p>
+      ) : !v ? (
+        <p>Memuat region…</p>
+      ) : (
+        <div className="region-list">
+          {v.regions.length ? (
+            v.regions.map((r) => (
+              <article key={r.id || "utama"} className="region-card">
+                <span className="region-icon">
+                  <Globe2 />
+                </span>
+                <strong>{r.name}</strong>
+                <span
+                  className={
+                    "availability " + (r.status === "Online" ? "available" : "")
+                  }
+                >
+                  {r.status === "Online" ? "Tersedia" : "Tidak tersedia"}
+                </span>
               </article>
-            ))}
-            {full &&
-              v.cloud.map((c, i) => (
-                <article key={i}>
-                  <Cloud /> VPS · {c.name}
-                  <p>{c.available ? "Tersedia" : "Penuh"}</p>
-                </article>
-              ))}
-          </div>
-        ))}
+            ))
+          ) : (
+            <p>Belum ada region yang tersedia.</p>
+          )}
+        </div>
+      )}
       {full && (
         <>
           <h3>Insiden & perawatan</h3>
-          {v?.updates.length
-            ? v.updates.map((u) => (
-                <p key={u.created}>
-                  {new Date(u.created).toLocaleString("id-ID")} · {u.message}
-                </p>
-              ))
-            : "Belum ada pengumuman."}
+          {v?.updates?.length ? (
+            v.updates.map((u) => (
+              <p key={u.created}>
+                {new Date(u.created).toLocaleString("id-ID")} · {u.message}
+              </p>
+            ))
+          ) : (
+            <p>Belum ada pengumuman.</p>
+          )}
         </>
       )}
     </section>
@@ -153,44 +125,78 @@ export function Catalog({ path, Logo, ...props }) {
         <>
           <h1>VPS Cloud</h1>
           <p>
-            Server virtual dengan IP publik dan akses SSH. Pilih lokasi dan
-            sistem operasi, lalu bayar dengan QRIS, VA, atau saldo. Verifikasi
-            kontak melalui Bantuan sebelum memesan.
+            Pilih paket, lokasi dan sistem operasi, lalu bayar dengan QRIS, VA,
+            atau saldo. Verifikasi kontak melalui Bantuan sebelum memesan.
           </p>
           <a className="btn" href="/my-vps">
             VPS Saya →
           </a>
           <Shop {...props} />
           <details>
-            <summary>Bagaimana cara mengakses server?</summary>Setelah aktif,
-            buka VPS Saya untuk melihat IP, pengguna dan akses awal. Gunakan
-            klien SSH dan segera ganti kata sandi.
+            <summary>Bagaimana cara mengelola VPS?</summary>Setelah aktif, buka
+            VPS Saya untuk melihat status dan kontrol yang tersedia. Hubungi
+            bantuan untuk akses koneksi.
           </details>
         </>
       ) : (
         <>
           <section className="intro">
-            <small>ZETAVNC / KATALOG LAYANAN</small>
-            <h1>
-              Game klasik dan server, <span>di satu tempat.</span>
-            </h1>
-            <p>
-              Mainkan game Java di browser atau kelola server virtualmu sendiri.
-              Pilih layanan yang kamu butuhkan dan mulai dari sini.
-            </p>
-            <div className="landing-actions">
-              <a className="btn primary" href="/register">
-                Mulai sekarang <ArrowUpRight />
-              </a>
-              <a className="btn" href="#video-panduan">
-                Tonton tutorial ↓
-              </a>
-              <a className="btn" href="#layanan">
-                Lihat layanan
-              </a>
+            <div className="intro-copy">
+              <small className="hero-kicker">
+                <Sparkles /> RUANG BERMAINMU, DI MANA SAJA
+              </small>
+              <h1>
+                Game favoritmu, <span>selalu siap dimainkan.</span>
+              </h1>
+              <p>
+                Mainkan game Java di browser atau kelola server virtualmu
+                sendiri. Pilih layanan yang kamu butuhkan dan mulai dari sini.
+              </p>
+              <div className="landing-actions">
+                <a className="btn primary" href="/register">
+                  Mulai sekarang <ArrowUpRight />
+                </a>
+                <a className="btn" href="#video-panduan">
+                  Tonton tutorial ↓
+                </a>
+                <a className="btn" href="#layanan">
+                  Lihat layanan
+                </a>
+              </div>
+              <div className="landing-note">
+                <ShieldCheck /> Mudah diakses dari browser, kapan saja.
+              </div>
             </div>
-            <div className="landing-note">
-              Cloud emulator <span>·</span> VPS <span>·</span> Akun cloud
+            <div className="hero-art" aria-hidden="true">
+              <div className="orbit orbit-one"></div>
+              <div className="orbit orbit-two"></div>
+              <div className="art-window">
+                <div className="art-head">
+                  <i></i>
+                  <i></i>
+                  <i></i>
+                  <span>RUANG MAIN</span>
+                </div>
+                <div className="art-content">
+                  <div className="art-icon">
+                    <Gamepad2 />
+                  </div>
+                  <strong>Siap untuk bermain?</strong>
+                  <small>Game Java favoritmu, di satu tempat.</small>
+                  <span>
+                    Mulai petualangan <ArrowRight />
+                  </span>
+                </div>
+              </div>
+              <div className="art-badge">
+                <span>
+                  <Sparkles />
+                </span>
+                <div>
+                  <strong>Lebih sederhana</strong>
+                  <small>Semua dalam satu tempat</small>
+                </div>
+              </div>
             </div>
           </section>
           <section className="landing-services" id="video-panduan">
@@ -248,7 +254,7 @@ export function Catalog({ path, Logo, ...props }) {
                   Server,
                   "VPS Cloud",
                   "Server virtual",
-                  "Pilih RAM, lokasi, dan OS. Akses server lewat SSH.",
+                  "Pilih paket, lokasi, dan sistem operasi.",
                   "/vps",
                 ],
                 [
@@ -332,7 +338,7 @@ function Shop({ api, run, tell, grant, done }) {
     next(step + 1);
   };
   return (
-    <section className="shelf">
+    <section className="shelf vps-shop">
       <small>
         {
           [
@@ -370,10 +376,8 @@ function Shop({ api, run, tell, grant, done }) {
           {v.pendingSizes?.map((s, i) => (
             <article key={i}>
               <Cloud />
-              <h3>
-                {s.ram_mb / 1024} GB · {s.vcpu} vCPU
-              </h3>
-              <p>{s.disk_gb} GB disk · Harga dan durasi belum ditetapkan</p>
+              <h3>Paket sedang disiapkan</h3>
+              <p>Harga dan durasi belum ditetapkan</p>
               <button disabled>Belum tersedia untuk dibeli</button>
             </article>
           ))}
@@ -385,7 +389,7 @@ function Shop({ api, run, tell, grant, done }) {
                 <h3>{p.name}</h3>
                 <p>
                   {money(p.price)} / {period[p.unit]} ·{" "}
-                  {o ? o.disk_gb + " GB disk" : "Belum tersedia"}
+                  {o ? "Tersedia" : "Belum tersedia"}
                 </p>
                 <button
                   disabled={!o}
@@ -403,17 +407,25 @@ function Shop({ api, run, tell, grant, done }) {
           .filter((o, i) => opts.findIndex((k) => k.region === o.region) === i)
           .map((o) => (
             <button
+              className="option-card"
+              type="button"
               key={o.region}
               onClick={() => pick({ region: o.region, location: o.location })}
             >
-              <MapPin />
-              {o.location}
+              <span className="region-icon">
+                <MapPin />
+              </span>
+              <span>
+                <strong>{o.location}</strong>
+                <small>Tersedia</small>
+              </span>
+              <ArrowRight />
             </button>
           ))}
       {step === 2 &&
         os.map((o, i) => (
           <button key={i} onClick={() => pick({ image: o.image, os: o.os })}>
-            {o.os} · {o.disk_gb} GB
+            {o.os}
           </button>
         ))}
       {step === 3 && (
@@ -602,7 +614,7 @@ export function Fleet({ admin = false, api, run, tell }) {
       tell("Permintaan diterima");
     });
   const rows = (admin ? v.orders : v).filter((o) =>
-    [o.ip, o.uid, o.id, o.region, o.name]
+    [admin && o.ip, o.uid, o.id, o.region, o.name]
       .join(" ")
       .toLowerCase()
       .includes(search.toLowerCase()),
@@ -742,10 +754,12 @@ export function Fleet({ admin = false, api, run, tell }) {
                 {o.name || "#" + o.uid} · {o.location || o.region}
               </h3>
               <p>
-                {o.os} {o.ip && `${o.username ? o.username + "@" : ""}${o.ip}`}
+                {o.os}{" "}
+                {admin &&
+                  o.ip &&
+                  `${o.username ? o.username + "@" : ""}${o.ip}`}
                 <br />
-                {o.hostname}{" "}
-                {o.vcpu && " · " + o.vcpu + " vCPU · " + o.ram_mb + " MB"}
+                {o.hostname}
               </p>
               {o.source === "manual" && (
                 <p>VPS tertaut · ditangguhkan setelah tenggang 24 jam.</p>

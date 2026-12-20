@@ -1,6 +1,6 @@
 import { Options, normal } from "./Afk";
 import React, { useState } from "react";
-import { Layers, Library, Play, UploadCloud } from "lucide-react";
+import { Layers, Library, Play, UploadCloud, Globe2 } from "lucide-react";
 
 const modes = [
   ["template", "Template siap pakai", Layers],
@@ -49,7 +49,7 @@ export default function SessionBuilder({ data, request, reload }) {
       if (region === "auto") {
         const online = mode === "template" && selected?.needs_network;
         const best = (await request("placement")).regions.find(
-          (r) => r.score >= 0 && (!online || r.gameNetwork),
+          (r) => r.status === "Online" && (!online || r.gameNetwork),
         );
         if (!best && online)
           throw Error(
@@ -275,47 +275,88 @@ export default function SessionBuilder({ data, request, reload }) {
 }
 
 export function RegionField({ regions = [], auto = false }) {
-  const [best, set] = useState();
+  const [status, setStatus] = useState([]);
+  const [value, select] = useState(auto ? "auto" : "");
   React.useEffect(() => {
+    let active = true;
     fetch("/api/status")
-      .then((r) => r.json())
-      .then((d) =>
-        set(
-          d.regions.find(
-            (r) =>
-              r.score >= 0 && (!r.id || regions.some((x) => x.id === r.id)),
-          ),
-        ),
-      )
+      .then((r) => {
+        if (!r.ok) throw Error();
+        return r.json();
+      })
+      .then((data) => {
+        if (active) setStatus(data.regions || []);
+      })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
+  const nodes = [{ id: "", name: "Server utama" }, ...regions];
   return (
-    <label>
-      Region VPS
-      {best && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.currentTarget.form.elements.region.value = best.id;
-          }}
-        >
-          Pilih otomatis · {best.name}
-        </button>
-      )}
-      <select name="region">
-        {auto && <option value="auto">Otomatis · beban dan latensi</option>}
-        <option value="">Server utama</option>
-        {regions
-          .filter((r) => r.online !== false)
-          .map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.detected_location
-                ? r.name + " · " + r.detected_location
-                : r.name}
-            </option>
-          ))}
-      </select>
-    </label>
+    <fieldset className="region-picker">
+      <legend>Lokasi region</legend>
+      <p>Pilih lokasi untuk menjalankan sesi.</p>
+      <div className="region-options">
+        {auto && (
+          <label
+            className={"option-card " + (value === "auto" ? "selected" : "")}
+          >
+            <input
+              type="radio"
+              name="region"
+              value="auto"
+              checked={value === "auto"}
+              onChange={() => select("auto")}
+            />
+            <span className="region-icon">
+              <Globe2 />
+            </span>
+            <span>
+              <strong>Pilih otomatis</strong>
+              <small>Region tersedia dipilih untukmu</small>
+            </span>
+          </label>
+        )}
+        {nodes.map((r) => {
+          const state = status.find((item) => item.id === r.id);
+          const disabled =
+            r.online === false || (state && state.status !== "Online");
+          return (
+            <label
+              key={r.id || "main"}
+              className={
+                "option-card " +
+                (value === r.id ? "selected" : "") +
+                (disabled ? " unavailable" : "")
+              }
+            >
+              <input
+                type="radio"
+                name="region"
+                value={r.id}
+                checked={value === r.id}
+                disabled={disabled}
+                onChange={() => select(r.id)}
+              />
+              <span className="region-icon">
+                <Globe2 />
+              </span>
+              <span>
+                <strong>{r.name}</strong>
+                <small>
+                  {disabled
+                    ? "Tidak tersedia"
+                    : state
+                      ? "Tersedia"
+                      : "Status belum diketahui"}
+                </small>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }
 

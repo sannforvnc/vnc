@@ -8,7 +8,7 @@ import { accountSales, accountCatalog } from "./account-sales.js";
 import { issueInvoice } from "./pay.js";
 import { factors } from "./factors.js";
 import { protect, edge } from "./edge.js";
-import { catalog, waitlist, regions } from "./catalog.js";
+import { catalog, waitlist, regions, publicRegion } from "./catalog.js";
 import { safety } from "./vps/safety.js";
 import { pricing } from "./vps/pricing.js";
 import { inventory } from "./vps/inventory.js";
@@ -391,7 +391,7 @@ customer.post(
   },
 );
 customer.get("/placement", async (_req, res) => {
-  res.json({ regions: await regions(true) });
+  res.json({ regions: (await regions(true)).map(publicRegion) });
 });
 customer.get("/me", async ({ uid, account }, res) => {
   const [
@@ -445,7 +445,7 @@ customer.get("/me", async ({ uid, account }, res) => {
     regions: await listRegions(),
     games,
     profiles,
-    runs: runs.map(withDiagnosis),
+    runs: runs.map(({ usage, ...run }) => withDiagnosis(run)),
     sub: plans[0],
     periods: await query(
       "select name,slots,afk_slots,starts,ends from rental_periods where uid=$1 and starts>now() order by starts limit 20",

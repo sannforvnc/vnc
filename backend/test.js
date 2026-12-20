@@ -84,22 +84,7 @@ test("isolated rental workflow", async (t) => {
       const s = await request(app).get("/api/status").expect(200);
       assert.deepEqual(
         Object.keys(s.body.regions[0]).sort(),
-        [
-          "id",
-          "name",
-          "max",
-          "used",
-          "status",
-          "ram",
-          "ramUsed",
-          "disk",
-          "diskUsed",
-          "cpu",
-          "load",
-          "uptime",
-          "lag",
-          "score",
-        ].sort(),
+        ["id", "name", "status"].sort(),
       );
       assert.deepEqual(
         (await request(app).get("/api/catalog").expect(200)).body,
@@ -1067,7 +1052,6 @@ exit 1
           {
             id: region.id,
             name: "VPS uji",
-            detected_location: "DigitalOcean sgp1",
           },
         ]);
         assert.equal(

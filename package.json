@@ -8,7 +8,7 @@
     "db": "node --env-file-if-exists=.env backend/src/setup.js",
     "check:activation": "node --env-file-if-exists=.env backend/src/check-package-activation.js",
     "seed:starter": "node --env-file-if-exists=.env backend/src/seed-starter.js",
-    "test": "node --test backend/fintar.test.js backend/home.test.js backend/test.js backend/external-vnc.test.js backend/vps.test.js backend/account-sales.test.js backend/package-activation.test.js backend/email.test.js backend/worker-relay.test.js backend/display.test.js",
+    "test": "node --test backend/privacy.test.js backend/fintar.test.js backend/home.test.js backend/test.js backend/external-vnc.test.js backend/vps.test.js backend/account-sales.test.js backend/package-activation.test.js backend/email.test.js backend/worker-relay.test.js backend/display.test.js",
     "email:assets": "node scripts/build-email-assets.mjs"
   },
   "dependencies": {

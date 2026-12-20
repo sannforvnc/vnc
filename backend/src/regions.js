@@ -1,4 +1,5 @@
 import { suggestion, measured } from "./capacity.js";
+import { planLabel } from "./vps/public.js";
 import { upgradeRelay, relay } from "./relay.js";
 import { issue } from "./display.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -64,11 +65,7 @@ export async function listRegions(admin = false) {
     });
   return rows
     .filter((r) => !r.draining && regionHealth(r.id))
-    .map(({ id, name, detected_location }) => ({
-      id,
-      name,
-      detected_location,
-    }));
+    .map(({ id, name }) => ({ id, name: planLabel(name, "Region") }));
 }
 
 export function regionHealth(id) {

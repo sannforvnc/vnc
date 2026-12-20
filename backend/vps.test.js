@@ -519,11 +519,15 @@ test("VPS transactions and HTTP provider", async (t) => {
       const { app } = await import("./src/app.js");
       const { default: request } = await import("supertest");
       const catalog = await request(app).get("/api/catalog").expect(200);
+      assert(catalog.body.pendingSizes.length > 0);
       assert(
-        catalog.body.pendingSizes.some(
-          (s) => s.ram_mb === 1536 && s.vcpu === 2,
+        catalog.body.pendingSizes.every(
+          (size) => Object.keys(size).length === 0,
         ),
       );
+      for (const option of catalog.body.options)
+        for (const field of ["ram_mb", "vcpu", "disk_gb", "ip", "provider"])
+          assert(!(field in option));
       assert(!catalog.text.includes("synthetic-valid-token"));
     },
   );

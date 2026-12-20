@@ -18,39 +18,123 @@ export function PaymentChoice({
         .then(setRemote)
         .catch(() => setRemote([]));
   }, [api, methods]);
-  const list = methods || remote || [];
+  // The legacy provider is retired for new payments; old invoices remain visible.
+  const list = (methods || remote || []).filter((x) => x.code !== "qris_v1");
   const wallet = withWallet && selected === "wallet";
   const m = wallet ? null : list.find((x) => x.code === selected) || list[0];
-  const va = list.filter((x) => x.group === "va");
   const total = price ?? Number(amount);
   const invalid = m && total > 0 && (total < m.min || total > m.max);
   const delivery = today();
-  const options = (rows) =>
-    rows.map((x) => (
-      <option
+  const qr = list.filter((x) => x.group === "qr");
+  const va = list.filter((x) => x.group === "va");
+  const card = (x) => {
+    const active = !wallet && m?.code === x.code;
+    const unavailable = total > 0 && (total < x.min || total > x.max);
+    return (
+      <label
         key={x.code}
-        value={x.code}
-        disabled={withWallet && (price < x.min || price > x.max)}
+        className={
+          "option-card payment-card " +
+          (active ? "selected" : "") +
+          (unavailable ? " unavailable" : "")
+        }
       >
-        {x.label} (min {money(x.min)})
-      </option>
-    ));
+        <input
+          type="radio"
+          name="method-choice"
+          value={x.code}
+          checked={active}
+          onChange={() => select(x.code)}
+          disabled={unavailable && !active}
+        />
+        <span className="payment-icon">
+          {x.group === "va"
+            ? x.label
+                .replace(/^VA\s*/i, "")
+                .slice(0, 3)
+                .toUpperCase()
+            : "QR"}
+        </span>
+        <span>
+          <strong>{x.group === "qr" ? "QRIS" : x.label}</strong>
+          <small>
+            {x.group === "qr" ? "E-wallet & m-banking" : "Virtual Account"} ·
+            Min {money(x.min)}
+          </small>
+        </span>
+        <span className="radio-dot" aria-hidden="true" />
+      </label>
+    );
+  };
   if (!withWallet && !m) return <p>Pembayaran online belum tersedia.</p>;
   return (
     <div className="payChoice">
-      <label>
-        Metode pembayaran
-        <select
-          value={wallet ? "wallet" : m?.code}
-          onChange={(e) => select(e.target.value)}
-        >
-          {withWallet && <option value="wallet">Saldo</option>}
-          {options(list.filter((x) => x.group === "qr"))}
-          {va.length > 0 && (
-            <optgroup label="Virtual Account">{options(va)}</optgroup>
-          )}
-        </select>
-      </label>
+      {price == null && m && (
+        <div className="amount-section">
+          <div className="step-label">
+            01 <span>Nominal</span>
+          </div>
+          <label>
+            Jumlah top up (Rp)
+            <input
+              name="amount"
+              type="number"
+              inputMode="numeric"
+              required
+              min={m.min}
+              max={m.max}
+              step="1"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="Masukkan nominal"
+            />
+          </label>
+          <div className="amount-chips">
+            {[10000, 25000, 50000, 100000].map((n) => (
+              <button
+                type="button"
+                key={n}
+                className={Number(amount) === n ? "active" : ""}
+                onClick={() => setAmount(String(n))}
+              >
+                {money(n)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <fieldset className="payment-options">
+        <legend>
+          <span className="step-label">
+            02 <span>Metode pembayaran</span>
+          </span>
+        </legend>
+        {withWallet && (
+          <label
+            className={"option-card payment-card " + (wallet ? "selected" : "")}
+          >
+            <input
+              type="radio"
+              name="method-choice"
+              checked={wallet}
+              onChange={() => select("wallet")}
+            />
+            <span className="payment-icon">Rp</span>
+            <span>
+              <strong>Saldo ZetaVNC</strong>
+              <small>Bayar menggunakan saldo</small>
+            </span>
+            <span className="radio-dot" aria-hidden="true" />
+          </label>
+        )}
+        {qr.map(card)}
+        {!!va.length && (
+          <>
+            <h4>Virtual Account</h4>
+            <div className="bank-grid">{va.map(card)}</div>
+          </>
+        )}
+      </fieldset>
       {withWallet && (
         <input
           type="hidden"
@@ -58,32 +142,25 @@ export function PaymentChoice({
           value={wallet ? "wallet" : "qris"}
         />
       )}
+      {m && <input type="hidden" name="method" value={m.code} />}
       {m && (
-        <>
-          <input type="hidden" name="method" value={m.code} />
-          {price == null && (
-            <label>
-              Nominal top up (Rp)
-              <input
-                name="amount"
-                type="number"
-                inputMode="numeric"
-                required
-                min={m.min}
-                max={m.max}
-                step="1"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-              />
-            </label>
-          )}
-          <small>
-            {m.code === "qris_v1"
-              ? "Nominal QRIS dapat berbeda karena kode unik."
-              : m.feeBearer === "customer"
-                ? "Total bayar = nominal + biaya layanan."
-                : "Biaya layanan ditanggung ZetaVNC."}
-          </small>
+        <div className="payment-summary">
+          <div className="step-label">
+            03 <span>Ringkasan pembayaran</span>
+          </div>
+          <div>
+            <span>Nominal</span>
+            <strong>{total ? money(total) : "—"}</strong>
+          </div>
+          <div>
+            <span>Biaya layanan</span>
+            <strong>
+              {m.feeBearer === "customer"
+                ? "Dihitung saat invoice dibuat"
+                : "Ditanggung ZetaVNC"}
+            </strong>
+          </div>
+          <small>Total bayar ditampilkan pada invoice sebelum transfer.</small>
           {m.group === "va" && (
             <p>
               Virtual Account tidak bisa di-refund. Konfirmasi transfer dapat
@@ -92,11 +169,11 @@ export function PaymentChoice({
           )}
           {invalid && (
             <p role="alert">
-              Pilih nominal atau metode lain. Batas {m.label}: {money(m.min)} –{" "}
-              {money(m.max)}.
+              Batas {m.label}: {money(m.min)} – {money(m.max)}. Pilih nominal
+              atau metode lain.
             </p>
           )}
-        </>
+        </div>
       )}
       {total > 1000000 && (
         <p>
@@ -127,7 +204,12 @@ function QR({ payload }) {
     };
   }, [payload]);
   return src ? (
-    <img width="240" alt="QRIS v2" src={src} />
+    <div className="qr-card">
+      <img width="240" alt="Kode QR pembayaran" src={src} />
+      <a className="btn" href={src} download="qris-zetavnc.png">
+        Unduh QR
+      </a>
+    </div>
   ) : (
     <p>
       {src === null
@@ -161,7 +243,7 @@ export function Instrument({ invoice: i }) {
     );
   if (!p) return <p>Periksa status untuk memperbarui instruksi.</p>;
   return (
-    <div className="instrument">
+    <div className="instrument" aria-live="polite">
       {i.livemode === false && <b>Simulasi · jangan transfer uang</b>}
       {p.type === "qr" ? (
         <QR payload={p.qr_string} />

@@ -55,6 +55,7 @@ import "./style.css";
 import "./landing.css";
 import "./portal.css";
 import "./home.css";
+import "./redesign.css";
 import ViewerHelp from "./ViewerHelp";
 import SessionBuilder, { ProfileField, RegionField } from "./SessionBuilder";
 const Player = lazy(() => import("./Player"));
@@ -637,29 +638,26 @@ export default function App({ admin = false, CloudPanel }) {
           </main>
           {!admin && (
             <nav className="dock" aria-label="Menu cepat">
-              {["dashboard", "emulators", "my-vps", "payments", "profile"].map(
-                (k) => {
-                  const [label, Icon] = routes[k];
-                  return (
-                    <a
-                      key={k}
-                      aria-current={k === current ? "page" : undefined}
-                      href={"/" + k}
-                    >
-                      <Icon />
+              {["dashboard", "games", "payments", "profile"].map((k) => {
+                const [label, Icon] = routes[k];
+                return (
+                  <a
+                    key={k}
+                    aria-current={k === current ? "page" : undefined}
+                    href={"/" + k}
+                  >
+                    <Icon />
+                    {
                       {
-                        {
-                          dashboard: "Beranda",
-                          emulators: "Sesi",
-                          "my-vps": "VPS",
-                          payments: "Dompet",
-                          profile: "Akun",
-                        }[k]
-                      }
-                    </a>
-                  );
-                },
-              )}
+                        dashboard: "Beranda",
+                        games: "Katalog",
+                        payments: "Saldo",
+                        profile: "Akun",
+                      }[k]
+                    }
+                  </a>
+                );
+              })}
             </nav>
           )}
         </div>
@@ -783,7 +781,8 @@ function Content({
             <p>
               {r.profile} · {r.region_name || "Server utama"} ·{" "}
               {date(r.started)}{" "}
-              {r.usage &&
+              {admin &&
+                r.usage &&
                 !r.ended &&
                 ` · CPU ${r.usage.cpu} · RAM ${r.usage.ram}`}{" "}
               {admin &&
@@ -1602,7 +1601,7 @@ function Content({
             </List>
           </>
         )}
-        <h3>Invoice Pembayaran</h3>
+        <h3>Pembayaran</h3>
         <List items={invoices}>
           {(i) => (
             <>
