@@ -111,6 +111,7 @@ def payment():
         sql(f"update invoices set status='FAILED',provider=null,webhook_due=null where id='{uid}' and uid is null")
 
 check("NTP",lambda:require(run("timedatectl","show","-p","NTPSynchronized","--value")=="yes"))
+check("FreeJ2ME Plus build",lambda:require(bool(run("bash","scripts/build-plus.sh",timeout=600))))
 for image in ["zetavnc","zetavnc-plus"]:
     check(image+" cgroup + Java + RFB + soak",lambda:bench(image))
 check("bridge DNS",lambda:network("getent hosts example.com >/dev/null"))

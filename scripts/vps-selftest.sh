@@ -6,8 +6,10 @@ log=$(mktemp /var/tmp/zeta-selftest.XXXXXXXX)
 echo "Log: $log"
 exec > >(tee "$log") 2>&1
 if [[ -f /etc/zeta-rust/site.env ]]; then
-  set -a
-  source /etc/zeta-rust/site.env
-  set +a
+  while IFS='=' read -r key value; do
+    case "$key" in
+      WEB_HOST|FINTAR_API_KEY|FINTAR_WEBHOOK_SECRET_TEST) [[ -n ${!key:-} ]] || export "$key=$value" ;;
+    esac
+  done < /etc/zeta-rust/site.env
 fi
 python3 scripts/vps_checks.py

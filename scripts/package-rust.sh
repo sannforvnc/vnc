@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git archive HEAD database/migrations server/assets deployment/Dockerfile deployment/run.sh deployment/.dockerignore deployment/scripts/emulator.sh deployment/freej2me scripts/{install,update,recovery,vps-selftest,vps_slots,build-plus}.sh scripts/vps_checks.py tests/slot-recovery.sh | tar -x -C "$tmp"
+mkdir "$tmp/game"
+cp game/Orbit.jar "$tmp/game/"
+strip -o "$tmp/zetavnc-port" "$1"
+chmod -R a+rX "$tmp"
+chmod 755 "$tmp/zetavnc-port"
+tar czf "$2" -C "$tmp" .
+sha256sum "$2"

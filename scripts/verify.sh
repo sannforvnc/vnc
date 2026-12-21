@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
-export CARGO_NET_OFFLINE=$([[ ${1:-} == sandbox ]] && echo true || echo false)
+if [[ ${1:-} == sandbox ]]; then export CARGO_NET_OFFLINE=true; fi
 manifest=server/Cargo.toml
 cargo fmt --manifest-path "$manifest" --check
 cargo clippy --manifest-path "$manifest" --all-targets --locked -- -D warnings
@@ -39,7 +39,7 @@ bash scripts/recovery.sh restore "$archive"
 "$bin" migrate database/migrations
 "$bin" migrate database/migrations
 case ${1:-full} in
-  sandbox) ZETA_SCREENS=1 python3 tests/portal.py ;;
+  sandbox) bash tests/rollout.sh; ZETA_SCREENS=1 python3 tests/portal.py ;;
   --local) python3 tests/portal.py ;;
   full) python3 tests/portal.py; bash tests/slot-recovery.sh; bash scripts/vps-selftest.sh ;;
   *) exit 2 ;;
