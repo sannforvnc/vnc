@@ -3,7 +3,20 @@
 set -euo pipefail
 root=/opt/zeta-rust
 conf=/etc/zeta-rust
-[[ $EUID == 0 && $(uname -m) == x86_64 && ! -e $root && ! -e $conf && ! -e /opt/zetavnc ]]
+if [[ $EUID != 0 ]]; then
+  echo 'Instalasi staging harus dijalankan dengan sudo.' >&2
+  exit 1
+fi
+if [[ $(uname -m) != x86_64 ]]; then
+  echo 'Instalasi staging memerlukan Linux x86_64.' >&2
+  exit 1
+fi
+for path in "$root" "$conf" /opt/zetavnc; do
+  if [[ -e $path || -L $path ]]; then
+    echo "Instalasi staging dihentikan: $path sudah ada. Gunakan VPS staging baru." >&2
+    exit 1
+  fi
+done
 web=${WEB_HOST:?}
 admin=${ADMIN_HOST:?}
 for host in "$web" "$admin"; do [[ $host =~ ^[a-z0-9][a-z0-9.-]+[.][a-z]+$ ]]; done
