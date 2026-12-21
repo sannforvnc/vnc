@@ -150,3 +150,79 @@ pub(super) async fn submit(
  button{"Simpan"}
  }}}).into_response())
 }
+
+#[derive(Deserialize)]
+pub(super) struct Password {
+    current: String,
+    password: String,
+}
+pub(super) async fn change_password(
+    State(app): State<App>,
+    Extension(user): Extension<User>,
+    Form(data): Form<Password>,
+) -> Result {
+    use argon2::{PasswordHash, PasswordVerifier};
+    let uid = customer(&user)?;
+    if data.current.len() > 512
+        || !(12..=128).contains(&data.password.chars().count())
+        || data.password == data.current
+    {
+        return Err(Error(
+            400,
+            "Gunakan kata sandi baru yang berbeda, 12 sampai 128 karakter.",
+        ));
+    }
+    let key = digest(&format!("password:{uid}"));
+    auth::limit(&app.db, &key, 5).await?;
+    let saved: String = sqlx::query_scalar(
+        "select hash from users where id=$1 and not suspended and hash is not null",
+    )
+    .bind(uid)
+    .fetch_optional(&app.db)
+    .await?
+    .ok_or(Error(409, "Gunakan menu lupa kata sandi."))?;
+    let check = saved.clone();
+    let salt = random()?;
+    let new_hash = tokio::task::spawn_blocking(move || {
+        let h = PasswordHash::new(&check)?;
+        Argon2::default().verify_password(data.current.as_bytes(), &h)?;
+        let salt = SaltString::encode_b64(&salt.as_bytes()[..24])?;
+        Argon2::default()
+            .hash_password(data.password.as_bytes(), &salt)
+            .map(|h| h.to_string())
+    })
+    .await
+    .map_err(|_| Error(503, "Coba lagi."))?
+    .map_err(|_| Error(400, "Kata sandi lama salah."))?;
+    let mut tx = app.db.begin().await?;
+    sqlx::query("update email_codes set used_at=now() where uid=$1 and used_at is null")
+        .bind(uid)
+        .execute(&mut *tx)
+        .await?;
+    if sqlx::query("update users set hash=$1 where id=$2 and hash=$3 and not suspended")
+        .bind(new_hash)
+        .bind(uid)
+        .bind(saved)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+        != 1
+    {
+        return Err(Error(409, "Akun sudah berubah, silakan masuk kembali."));
+    }
+    sqlx::query("delete from login_limits where account_key=$1")
+        .bind(key)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("delete from tokens where uid=$1")
+        .bind(uid)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("insert into notifications(uid,message) values($1,'Kata sandi berubah. Semua perangkat sudah dikeluarkan.')").bind(uid).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok((
+        [(header::SET_COOKIE, auth::cookie(false, "", 0)?)],
+        Redirect::to("/masuk"),
+    )
+        .into_response())
+}

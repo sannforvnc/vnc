@@ -130,6 +130,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         .route("/masuk", get(auth::login_form).post(auth::login))
         .route("/daftar", get(account::form).post(account::submit))
         .route("/lupa", get(account::form).post(account::submit))
+        .route("/akun/sandi", post(account::change_password))
         .route("/keluar", post(auth::logout))
         .route(
             "/deposit",

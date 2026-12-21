@@ -286,6 +286,13 @@ def exercise():
     request("/main/api/access",json.dumps(session),cookie,status=404,headers=headers)
     assert db("select count(*) from emulator_instances where ended is null")=="0"
     print("Sesi dengan Docker tiruan: jaringan, gagal mulai, kuota, akses dan berhenti lulus.")
+    new_password=secrets.token_hex(20)
+    request("/akun/sandi",dict(current="wrong",password=new_password),cookie,status=400)
+    request("/akun/sandi",dict(current=password,password=new_password),cookie,status=303)
+    request("/akun",cookie=cookie,status=303)
+    request("/masuk",dict(email="user@example.test",password=password),status=401)
+    r,_=request("/masuk",dict(email="user@example.test",password=new_password),status=303)
+    cookie=r.getheader("Set-Cookie").split(";")[0]
     request("/keluar",{},cookie,status=303)
     request("/",cookie=cookie,status=200)
     request("/akun",cookie=cookie,status=303)

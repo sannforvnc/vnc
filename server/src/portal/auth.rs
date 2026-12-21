@@ -6,7 +6,7 @@ pub(super) struct Host(pub bool);
 fn name(admin: bool) -> &'static str {
     if admin { "admin" } else { "customer" }
 }
-fn cookie(admin: bool, token: &str, ttl: i64) -> Result<axum::http::HeaderValue> {
+pub(super) fn cookie(admin: bool, token: &str, ttl: i64) -> Result<axum::http::HeaderValue> {
     format!(
         "{}={token}; Max-Age={ttl}; Path=/; SameSite=Lax; Secure; HttpOnly",
         name(admin)
@@ -124,13 +124,7 @@ pub(super) async fn login(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("local");
     for (k, max) in [(digest(&format!("ip:{ip}")), 30i32), (key.clone(), 5)] {
-        let allowed=sqlx::query_scalar::<_,bool>("insert into login_limits(account_key,failures,updated) values($1,1,now()) on conflict(account_key) do update set failures=case when login_limits.updated<now()-interval '15 minutes' then 1 else login_limits.failures+1 end,updated=now() where login_limits.updated<now()-interval '15 minutes' or login_limits.failures<$2 returning true").bind(k).bind(max).fetch_optional(&app.db).await?;
-        if allowed.is_none() {
-            return Err(Error(
-                429,
-                "Terlalu banyak percobaan. Coba lagi dalam 15 menit.",
-            ));
-        }
+        limit(&app.db, &k, max).await?;
     }
     let q = if admin {
         "select a.id,hash from admins a join roles r on a.role=r.name where email=$1 and '*'=any(permissions)"
@@ -214,4 +208,15 @@ pub(super) async fn logout(State(app): State<App>, Extension(u): Extension<User>
         Redirect::to(if app.bridge { "/login" } else { "/masuk" }),
     )
         .into_response())
+}
+
+pub(super) async fn limit(db: &PgPool, k: &str, max: i32) -> Result<()> {
+    let allowed=sqlx::query_scalar::<_,bool>("insert into login_limits(account_key,failures,updated) values($1,1,now()) on conflict(account_key) do update set failures=case when login_limits.updated<now()-interval '15 minutes' then 1 else login_limits.failures+1 end,updated=now() where login_limits.updated<now()-interval '15 minutes' or login_limits.failures<$2 returning true").bind(k).bind(max).fetch_optional(db).await?;
+    if allowed.is_none() {
+        return Err(Error(
+            429,
+            "Terlalu banyak percobaan. Coba lagi dalam 15 menit.",
+        ));
+    }
+    Ok(())
 }

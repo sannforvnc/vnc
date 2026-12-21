@@ -23,4 +23,20 @@ Gunakan ADMIN_EMAIL dan ADMIN_PASSWORD melalui pengelola rahasia saat migrasi pe
 
 FINTAR_SANDBOX=1 memerlukan FINTAR_API_KEY mode test dan FINTAR_WEBHOOK_SECRET_TEST. ZETA_FIXTURE_PORT khusus penyedia tiruan lokal, jangan set saat uji Sandbox. URL target POST /api/fintar/webhook pada host pelanggan HTTPS tanpa redirect. Periksa NTP, log Nginx, WAF, mode endpoint, status jeda dan pilihan event di dashboard. Panel hanya menampilkan event yang diterima setelah verifikasi. Tidak ada bukti penyebab kegagalan webhook produksi. Biaya pra-bayar estimasi; tagihan memakai total dari penyedia. QR dibuat server Rust sebagai SVG agar tidak memerlukan pustaka QR browser.
 
-Portal belum menjalankan emulator/worker atau menyediakan fitur lengkap admin, VPS dan akun cloud. Rekonsiliasi hanya untuk kontainer lokal yang hilang setelah 90 detik; Docker gagal dibaca tidak membebaskan slot. Game starter tidak diimpor lagi; entri lama dipertahankan karena asal setiap baris tidak dapat dipastikan. Tidak ada perpindahan trafik atau rollback produksi otomatis pada tahap ini.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:4c220872034d3f63dc7e90615f7e26da1001732cb1d39d8d9df3c130d8a11e60 -->
+
+## Pengelolaan portal Rust
+
+- Atur SITE_FOUNDED_YEAR jika tahun resmi diketahui. Nilai tersimpan di halaman admin didahulukan. Kosongkan keduanya untuk memakai tahun pendaftar pertama, atau tahun berjalan bila belum ada pendaftar (WIB).
+- Di /admin, balas tiket yang belum dijawab. Pelanggan menerima notifikasi di beranda. Ekspor CSV dibatasi 5.000 aksi terakhir dan hanya tersedia untuk superadmin.
+- Di /admin/pelanggan, cari ID, email atau nama. Penangguhan mencabut sesi login. Koreksi saldo memerlukan alasan dan dibatasi Rp10 juta per transaksi. Ledger dan audit dicatat bersama perubahan saldo.
+- Di /admin/paket, terbitkan paket baru, ubah harga, atau hentikan penjualan. Voucher massal 1–50 kode memakai ketentuan paket saat diterbitkan, berlaku tujuh hari dan hanya bisa ditukar sekali. Simpan kode segera; database hanya menyimpan digest.
+- Uji lokal memakai PostgreSQL sungguhan dan Docker tiruan terbatas pada proses anak pengujian. Uji mencakup kegagalan start, batas slot, izin jaringan dan stop. Pengujian ini tidak mengukur performa game.
+
+## Batas emulator
+
+Mode portal dapat memulai sesi lokal tanpa jaringan dengan image zetavnc dan PLAYER_SECRET minimal 32 karakter. Mode player hanya melayani pemutar dengan pengelola sesi lama. Worker jarak jauh, jaringan game, VPS dan akun cloud belum lengkap. Rekonsiliasi hanya untuk kontainer lokal yang hilang setelah 90 detik; Docker gagal dibaca tidak membebaskan slot. Game starter tidak diimpor lagi; entri lama dipertahankan karena asal setiap baris tidak dapat dipastikan. Tidak ada perpindahan trafik atau rollback produksi otomatis pada tahap ini.
+
+<!-- /coderabbit-ai-generated:v1 -->

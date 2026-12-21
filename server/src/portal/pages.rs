@@ -74,7 +74,15 @@ pub(super) async fn section(
         }
         "akun" => {
             let devices=sqlx::query_as::<_,(String,String)>("select coalesce(device,'Perangkat'),to_char(expires at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') from tokens where uid=$1 and expires>now() order by expires desc").bind(uid).fetch_all(db).await?;
-            html! {h1{"Perangkat aktif"}@for (d,e) in devices{article.card{(d)p{"Aktif sampai "(e)" WIB"}}}form method="post" action="/keluar"{button{"Keluar dari semua perangkat"}}}
+            html! {h1{"Akun"}
+            form.card method="post" action="/akun/sandi"{
+                h2{"Ganti kata sandi"}
+                label{"Kata sandi lama" input type="password" autocomplete="current-password" name="current" required;}
+                label{"Kata sandi baru" input type="password" autocomplete="new-password" name="password" minlength="12" maxlength="128" required;}
+                p{"Setelah disimpan, semua perangkat harus masuk kembali."}
+                button{"Simpan kata sandi"}
+            }
+            h2{"Perangkat aktif"}@for (d,e) in devices{article.card{(d)p{"Aktif sampai "(e)" WIB"}}}form method="post" action="/keluar"{button{"Keluar dari semua perangkat"}}}
         }
         "sesi" => {
             let rows=sqlx::query_as::<_,(String,String,bool)>("select coalesce(g.name,'Game'),coalesce(i.state,'–'),i.ended is null from emulator_instances i left join game_versions v on i.version=v.id left join games g on v.game=g.id where i.uid=$1 order by i.created desc limit 50").bind(uid).fetch_all(db).await?;
