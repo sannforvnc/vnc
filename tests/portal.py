@@ -85,6 +85,7 @@ with socket.socket() as sock:
 class Compute(http.server.BaseHTTPRequestHandler):
     tag=None
     creates=0
+    error_vm=False
     deleted=[]
     def log_message(self,*args): pass
     def answer(self,data):
@@ -93,12 +94,12 @@ class Compute(http.server.BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(data).encode())
     def do_GET(self):
         path=urllib.parse.urlsplit(self.path).path
-        vm=dict(id="vm1",public_ip="192.0.2.90",status="ACTIVE",tags=[Compute.tag])
+        vm=dict(id="vm2" if Compute.error_vm else "vm1",public_ip="192.0.2.90",status="ERROR" if Compute.error_vm else "ACTIVE",tags=[Compute.tag])
         if path=="/quota":
             self.answer({k+"_"+field:v for k in ("ram_mb","cpu_core","instance_count","disk_gb") for field,v in [("limit",2048),("usage",0)]})
         elif path=="/sshkeys": self.answer([])
         elif path=="/instances": self.answer(dict(items=[vm]))
-        elif path=="/instances/vm1": self.answer(vm)
+        elif path in ("/instances/vm1","/instances/vm2"): self.answer(vm)
         else: self.send_error(404)
     def do_POST(self):
         data=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -357,6 +358,14 @@ def exercise():
     db("update vps_instances set expires=now()-interval '1 hour' where remote_id='vm1'")
     wait(lambda: db("select status from vps_instances where remote_id='vm1'")=="deleted")
     assert Compute.deleted==["/instances/vm1","/sshkeys/key1"]
+    Compute.error_vm=True
+    before_failure=db("select balance from users where id=1")
+    order["id"]=str(uuid.uuid4())
+    request("/vps",order,cookie,status=303)
+    manage(dict(action="managed",id=order["id"]))
+    wait(lambda: db("select status from vps_instances where remote_id='vm2'")=="deleted")
+    assert db("select balance from users where id=1")==before_failure
+    assert db(f"select status from vps_orders where id='{order['id']}'")=="refunded"
     stock=dict(product=1,login="tester",secret="test-secret",instructions="Uji",password=password)
     request("/admin/cloud",stock,root,host=admin,status=303)
     assert "test-secret" not in db("select secret::text from account_stock")
@@ -382,7 +391,10 @@ def exercise():
     remote=json.loads(request("/main/api/start",payload,cookie,headers=headers)[1])
     assert (sandbox/"worker").read_text().strip()=="zeta-"+region
     request("/main/api/session",json.dumps(remote),cookie,headers=headers)
-    db("update emulator_regions set draining=true")
+    request("/admin/region",dict(name="Medan",capacity=3),cookie,status=403)
+    request("/admin/region",dict(name="Medan",capacity=3),root,host=admin,status=303)
+    assert "Medan" in request("/admin/katalog",cookie=root,host=admin)[1]
+    request("/admin/region",dict(id=region,draining="true"),root,host=admin,status=303)
     request("/main/api/start",payload,cookie,status=409,headers=headers)
     (sandbox/"fail").touch()
     launch(503)

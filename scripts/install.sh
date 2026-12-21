@@ -75,7 +75,6 @@ chmod -R a+rX "$root/database"
  export ADMIN_PASSWORD
  runuser -u zrust -- ./bootstrap migrate database/migrations
 )
-runuser -u zrust -- psql -Xq -v ON_ERROR_STOP=1 -d "$db" < scripts/rust-only.sql
 rm "$root/bootstrap"
 umask 022
 cat > /etc/systemd/system/zeta-rust@.service <<UNIT

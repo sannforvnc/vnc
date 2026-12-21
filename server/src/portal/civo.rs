@@ -168,7 +168,7 @@ impl Provider {
                 self.call(Method::DELETE, &format!("sshkeys/{key}"), None)
                     .await?;
             }
-            sqlx::query("with gone as (update vps_instances set status='deleted' where id::text=$1 and status='deleting' returning id) update vps_orders set status='deleted' where id in (select id from gone)").bind(id).execute(db).await?;
+            sqlx::query("with gone as (update vps_instances set status='deleted' where id::text=$1 and status='deleting' returning id) update vps_orders set status='deleted' where status<>'refunded' and id in (select id from gone)").bind(id).execute(db).await?;
             return Ok(());
         }
         let vm = self.call(Method::GET, &path, None).await?;
@@ -177,6 +177,15 @@ impl Provider {
         }
         if state == "active" {
             sqlx::query("update vps_instances set status='deleting' where id::text=$1 and status='active' and expires<=now()").bind(id).execute(db).await?;
+        } else if state == "building" && vm["status"] == "ERROR" {
+            sqlx::query("with failed as (
+              update vps_instances set status='deleting' where id::text=$1 and status='building' returning id
+            ), refunded as (
+              update vps_orders set status='refunded' where id in (select id from failed) and status='provisioning' returning id,uid,price
+            ), credited as (
+              update users u set balance=balance+o.price from refunded o where u.id=o.uid returning o.*,u.balance
+            ) insert into wallet_entries(id,uid,kind,amount,balance_after,vps_order,note)
+              select gen_random_uuid(),uid,'refund',price,balance,id,'Aktivasi gagal' from credited").bind(id).execute(db).await?;
         } else if state == "building" && vm["status"] == "ACTIVE" {
             let ip = vm["public_ip"]
                 .as_str()

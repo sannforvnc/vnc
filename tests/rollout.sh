@@ -4,6 +4,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export work PATH="$work/bin:$PATH"
 mkdir -p "$work"/{bin,conf,root/releases,stage/server/assets,stage/database/migrations}
+mkdir "$work/stage/scripts"
+cp scripts/rust-only.sql "$work/stage/scripts/"
 echo WEB_HOST=demo.example.test > "$work/conf/site.env"
 echo 'return 503;' > "$work/conf/proxy.inc"
 touch "$work/stage/server/assets/site.css" "$work/stage/zetavnc-port"
@@ -40,5 +42,6 @@ rm "$work/fail"
 bash "$work/test" 2 "$hash"
 grep -q ':3342;' "$work/conf/proxy.inc"
 [[ $(readlink "$work/root/current") != "$first" ]]
+grep -q 'psql -Xq -v ON_ERROR_STOP=1' "$work/events"
 grep -q 'recovery.sh backup' "$work/events"
 echo 'PASS update, checksum & rollback (mock)'

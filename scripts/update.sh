@@ -37,6 +37,9 @@ route="$conf/proxy.inc"
 cp "$route" "$tmp/previous"
 runuser -u zrust -- env PGDATABASE="$db" bash scripts/recovery.sh backup "$root/backups"
 runuser -u zrust -- env PGDATABASE="$db" ./zetavnc-port migrate database/migrations
+if [[ -f scripts/rust-only.sql ]]; then
+  runuser -u zrust -- psql -Xq -v ON_ERROR_STOP=1 -d "$db" < scripts/rust-only.sql
+fi
 switch(){
   ln -s "$1" "$root/next.$$"
   mv -Tf "$root/next.$$" "$root/$2"

@@ -137,6 +137,8 @@ check("FreeJ2ME Connector HTTP + socket",connector)
 def worker(region):
     require(str(uuid.UUID(region))==region)
     require(run("runuser","-u","zrust","--","docker","--context","zeta-"+region,"run","--rm","--network=none","--pull=never","--entrypoint=id","zetavnc","-u")=="12001")
+if not os.getenv("ZETA_WORKERS"):
+    print("BELUM DIUJI Worker region: ZETA_WORKERS kosong")
 for region in filter(None,os.getenv("ZETA_WORKERS","").split(",")):
     check("Worker "+region,lambda:worker(region))
 check("bridge DNS",lambda:network("getent hosts example.com >/dev/null"))

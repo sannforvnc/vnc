@@ -188,6 +188,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         .route("/deposit/{id}", get(payment::invoice).post(payment::check))
         .route("/admin/pelanggan", get(members::list).post(members::change))
         .route("/admin/paket", get(plans::list).post(plans::change))
+        .route("/admin/region", post(catalog::region))
         .route("/admin/katalog", get(catalog::panel).post(catalog::toggle))
         .route(
             "/admin/jar",
