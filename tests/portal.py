@@ -129,6 +129,8 @@ def exercise():
         assert challenge
         mac = hmac.new(pepper.encode(), ("otp:"+challenge).encode(), hashlib.sha256).hexdigest()
         code = f"{int(mac[:12],16)%1000000:06d}"
+        if os.getenv("ZETA_SCREENS"):
+            wait(lambda: (sandbox/"message").exists() and code in (sandbox/"message").read_text())
         data = dict(email=email,password=secrets.token_hex(24),code=code,name="Ayu")
         request(path, data, status=303)
         request(path, data, status=400)
@@ -368,9 +370,12 @@ case $1 in
 esac
 """)
 fake.chmod(0o700)
+mailer=sandbox/"sendmail"
+mailer.write_text('#!/bin/bash\ncat > "$(dirname "$0")/message"\n')
+mailer.chmod(0o700)
 start=time.monotonic()
 portal_env=dict(os.environ,
-    PATH=str(sandbox)+os.pathsep+os.environ["PATH"],PLAYER_SECRET=secrets.token_hex(32),
+    ZETA_SENDMAIL=str(mailer),PATH=str(sandbox)+os.pathsep+os.environ["PATH"],PLAYER_SECRET=secrets.token_hex(32),
     WEB_HOST=web,ADMIN_HOST=admin,SITE_FOUNDED_YEAR="2019",PORT=str(port),ZETA_FIXTURE_PORT=str(mock.server_port),
     EMAIL_PEPPER=pepper, FINTAR_WEBHOOK_SECRET_TEST=secret)
 proc=subprocess.Popen(["server/target/debug/zetavnc-port","portal"],env=portal_env)

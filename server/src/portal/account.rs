@@ -226,3 +226,64 @@ pub(super) async fn change_password(
     )
         .into_response())
 }
+
+// Only the verification/reset queue is owned by this worker. Never put the code in argv.
+pub(super) async fn deliver(db: &PgPool, pepper: &str, mailer: &str) -> Result<()> {
+    use std::process::Stdio;
+    use tokio::io::AsyncWriteExt;
+    let row = sqlx::query_as::<_,(i64,String,String)>(
+        "update email_queue set tries=tries+1,due=now()+interval '45 seconds'
+         where id=(select q.id from email_queue q join email_codes c on c.id=q.code_id
+            join users u on u.id=q.uid and u.email=q.email and not u.suspended
+            where q.status='pending' and q.tries<5 and q.due<=now()
+              and c.email=q.email and c.uid=q.uid and c.used_at is null and c.expires>now()
+              and q.kind in ('verify','reset') and not exists(select 1 from email_suppressions where email=q.email)
+            order by q.id limit 1 for update of q skip locked)
+         returning id,email,code_id::text").fetch_optional(db).await?;
+    let Some((id, email, challenge)) = row else {
+        return Ok(());
+    };
+    let fail = || Error(503, "Email gagal dikirim");
+    if email.starts_with('-')
+        || email
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || "<>,;".contains(c))
+    {
+        return Err(fail());
+    }
+    let code = u64::from_str_radix(&keyed(pepper, &format!("otp:{challenge}"))?[..12], 16)
+        .map_err(|_| fail())?
+        % 1000000;
+    let mut child = tokio::process::Command::new(mailer)
+        .env_clear()
+        .args(["-i", "--", &email])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|_| fail())?;
+    let body = format!(
+        "To: {email}\nSubject: Kode akun ZetaVNC\n\nKode Anda: {code:06}. Jangan bagikan kepada siapa pun.\n"
+    );
+    child
+        .stdin
+        .take()
+        .ok_or_else(fail)?
+        .write_all(body.as_bytes())
+        .await
+        .map_err(|_| fail())?;
+    if !tokio::time::timeout(Duration::from_secs(15), child.wait())
+        .await
+        .map_err(|_| fail())?
+        .map_err(|_| fail())?
+        .success()
+    {
+        return Err(fail());
+    }
+    sqlx::query("update email_queue set status='sent',sent_at=now() where id=$1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
+}

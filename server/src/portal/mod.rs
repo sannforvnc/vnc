@@ -131,6 +131,20 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         )
         .await?);
     }
+    if let (Ok(mailer), Ok(pepper)) = (env::var("ZETA_SENDMAIL"), env::var("EMAIL_PEPPER"))
+        && pepper.len() >= 32
+        && std::path::Path::new(&mailer).is_absolute()
+    {
+        let mail_db = db.clone();
+        tokio::spawn(async move {
+            loop {
+                if account::deliver(&mail_db, &pepper, &mailer).await.is_err() {
+                    eprintln!("Pengiriman kode tertunda")
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+        });
+    }
     let mut router = play
         .route("/main/api/start", post(engine::start))
         .route("/main/api/access", post(engine::access))
