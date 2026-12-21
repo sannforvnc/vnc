@@ -76,7 +76,10 @@ pub(super) async fn guard(State(app): State<App>, mut req: Request, next: Next) 
         return Ok(Redirect::to("/").into_response());
     }
     if !signed
-        && !matches!(path, "/masuk" | "/status" | "/daftar" | "/lupa")
+        && !matches!(
+            path,
+            "/masuk" | "/kebijakan" | "/status" | "/daftar" | "/lupa"
+        )
         && (admin || path != "/")
     {
         return Ok(Redirect::to(if app.bridge { "/login" } else { "/masuk" }).into_response());

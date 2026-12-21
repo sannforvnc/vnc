@@ -214,7 +214,8 @@ async fn launch(
         };
         match timeout(Duration::from_secs(60),boot).await{
             Ok(Ok(()))=>Ok(Json(json!({"id":id})).into_response()),
-            _=>{remove(&app.db,&id,None,false).await?;Err(FAILED)}
+            _=>{let _=sqlx::query("insert into portal_alerts(kind) values('Sesi gagal dimulai') on conflict(kind) do update set pending=true").execute(&app.db).await;
+            remove(&app.db,&id,None,false).await?;Err(FAILED)}
         }
     }).await.map_err(|_|FAILED)?
 }

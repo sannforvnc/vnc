@@ -75,6 +75,19 @@ impl Provider {
             .fetch_one(&mut *tx)
             .await?;
         let (ram,cpu,disk)=sqlx::query_as::<_,(i32,i32,i32)>("select p.ram_mb,p.vcpu,coalesce(p.disk_gb,1) from vps_orders o join vps_plans p on p.id=o.plan join users u on u.id=o.uid where o.id::text=$1 and o.plan=$2 and o.region=$3 and o.status='review' and o.source='manual' and o.slug='manual' and o.login_key is not null and u.vps_verified and not u.suspended for update of o").bind(id).bind(self.plan).bind(&self.region).fetch_optional(&mut *tx).await?.ok_or(Error(409,"Pesanan tidak sesuai dengan region dan paket terkelola."))?;
+        let cost = env::var("CIVO_ORDER_CENTS")
+            .ok()
+            .and_then(|v| v.parse::<i32>().ok())
+            .filter(|v| *v > 0)
+            .ok_or(FAILED)?;
+        let cap = sqlx::query_scalar::<_, i64>("select cap from portal_ops for update")
+            .fetch_one(&mut *tx)
+            .await?;
+        if sqlx::query("insert into provision_budget(target,day,cents) select $1::text::uuid,(now() at time zone 'Asia/Jakarta')::date,$2::int where $3::bigint >= $2::int+(select coalesce(sum(cents),0) from provision_budget where day=(now() at time zone 'Asia/Jakarta')::date)").bind(id).bind(cost).bind(cap).execute(&mut *tx).await?.rows_affected()==0{
+            sqlx::query("insert into portal_alerts(kind) values('Batas biaya Civo tercapai') on conflict(kind) do update set pending=true").execute(&mut *tx).await?;
+            tx.commit().await?;
+            return Err(Error(409,"Batas harian Civo tercapai."))
+        }
         let quota = self.call(Method::GET, "quota", None).await?;
         for (resource, n) in [
             ("instance_count", 1),

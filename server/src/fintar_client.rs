@@ -244,6 +244,14 @@ impl Fintar {
             return Err(ProviderError {
                 code: match status.as_u16() {
                     429 => "rate_limited",
+                    403 if serde_json::from_slice::<serde_json::Value>(&body).is_ok_and(|v| {
+                        v["error"]["code"] == "verification_required"
+                            || v["code"] == "verification_required"
+                            || v["error"] == "verification_required"
+                    }) =>
+                    {
+                        "verification_required"
+                    }
                     401 | 403 => "unauthorized",
                     500 | 502 | 503 | 504 => "upstream",
                     _ => "rejected",

@@ -147,6 +147,12 @@ fn valid(r: &RemoteInvoice, id: &str, b: &Value, min: i32, max: i32, live: bool)
 }
 pub async fn issue(pool: &PgPool, api: &Fintar) -> Result<(), sqlx::Error> {
     for _ in 0..20 {
+        if sqlx::query_scalar::<_, bool>("select verification from portal_ops")
+            .fetch_one(pool)
+            .await?
+        {
+            break;
+        }
         let Some(row)=sqlx::query("update fintar_creates set attempts=attempts+1,retry_at=now()+interval '30 seconds' where invoice=(select invoice from fintar_creates join invoices on invoice=id where retry_at<=now() and gateway='fintar' and livemode=$1 and provider is null and status in ('UNKNOWN','CREATING') order by retry_at limit 1 for update of fintar_creates skip locked) returning invoice::text,body,minimum,maximum,attempts").bind(api.live()).fetch_optional(pool).await? else{break};
         let id: String = row.get(0);
         let body: Value = row.get(1);
@@ -171,6 +177,11 @@ pub async fn issue(pool: &PgPool, api: &Fintar) -> Result<(), sqlx::Error> {
                 )
             }
         };
+        if error == Some("verification_required") {
+            sqlx::query("update portal_ops set verification=true")
+                .execute(&mut *tx)
+                .await?;
+        }
         if let Some(code) = error {
             sqlx::query(
                 "update invoices set status=$2 where id=$1::text::uuid and provider is null",

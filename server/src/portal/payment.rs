@@ -7,7 +7,12 @@ pub(super) async fn deposit(
 ) -> Result<Markup> {
     let uid = customer(&u)?;
     let history=sqlx::query_as::<_,(String,String,String,String)>("select id::text,method,plan->>'price',status from invoices where uid=$1 and kind='topup' and gateway='fintar' order by created desc limit 50").bind(uid).fetch_all(&app.db).await?;
-    let methods = if let Some(api) = &app.api {
+    let blocked = sqlx::query_scalar::<_, bool>("select verification from portal_ops")
+        .fetch_one(&app.db)
+        .await?;
+    let methods = if blocked {
+        vec![]
+    } else if let Some(api) = &app.api {
         app.catalog.list(api).await
     } else {
         vec![]
@@ -51,6 +56,13 @@ pub(super) async fn deposit_post(
     Form(d): Form<Deposit>,
 ) -> Result {
     let uid = customer(&u)?;
+    auth::limit(&app.db, &digest(&format!("checkout:{uid}")), 20).await?;
+    if sqlx::query_scalar::<_, bool>("select verification from portal_ops")
+        .fetch_one(&app.db)
+        .await?
+    {
+        return Err(Error(503, "Pembayaran sementara tidak tersedia."));
+    }
     let api = app
         .api
         .as_ref()

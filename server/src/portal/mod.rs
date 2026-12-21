@@ -175,6 +175,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         .route("/cloud", get(cloud::list).post(cloud::buy))
         .route("/admin/cloud", get(cloud::panel).post(cloud::change))
         .route("/cloud/akses", post(cloud::reveal))
+        .route("/kebijakan", get(pages::policy))
         .route("/status", get(pages::status))
         .route("/masuk", get(auth::login_form).post(auth::login))
         .route("/daftar", get(account::form).post(account::submit))
@@ -277,7 +278,7 @@ fn page(title: &str, content: Markup) -> Markup {
     script defer src="/assets/site.js"{}
     }
     body{header{nav{a.logo href="/"{img src="/assets/icon.svg" alt="" width="36" height="36";"ZetaVNC"}a href="/status"{"Status"}button #theme type="button" aria-label="Ganti tema"{"◐"}a.btn href="/masuk"{"Akun"}}}
-    main{(content)}
+    main{(content)footer{a href="/kebijakan"{"Syarat layanan, refund dan kontak"}}}
     }}}
 }
 fn menu() -> Markup {

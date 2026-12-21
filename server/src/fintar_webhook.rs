@@ -168,6 +168,7 @@ async fn webhook(State(state): State<Webhook>, headers: HeaderMap, raw: Bytes) -
     if event.livemode == state.live
         && let Err(problem) = queue(&state.pool, &event).await
     {
+        let _=sqlx::query("insert into portal_alerts(kind) values('Webhook gagal') on conflict(kind) do update set pending=true").execute(&state.pool).await;
         let code = problem.as_database_error().and_then(|e| e.code());
         eprintln!(
             "Penyimpanan webhook Fintar gagal ({})",

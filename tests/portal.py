@@ -59,6 +59,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
             assert body["delivery_terms_shown"] and body["delivery_date"] == today
         if price == 1000 and len(history) == 1:
             return self.reply({}, 503)
+        if price==3100: return self.reply({"error":{"code":"verification_required"}},403)
         if price == 2000:
             return self.reply({"error": {"code": "payment_method_unavailable"}}, 422)
         self.invoice(key)
@@ -295,6 +296,10 @@ def exercise():
         if view=="pembayaran": assert key in monitor
         if view=="webhook": assert "payment.paid" in monitor
     assert len(calls[failed])==1
+    assert "Kebijakan refund" in request("/kebijakan")[1]
+    deposit(3100)
+    wait(lambda: "Akun Fintar belum terverifikasi" in request("/admin",cookie=root,host=admin)[1])
+    deposit(3200,status=503)
     order=dict(request=secrets.token_hex(32),id=1,price=3000)
     with futures.ThreadPoolExecutor(2) as workers:
         list(workers.map(lambda _:request("/paket",order,cookie,status=303),range(2)))
@@ -351,6 +356,8 @@ def exercise():
     db("update vps_policy set hourly=6")
     order["id"]=str(uuid.uuid4())
     request("/vps",order,cookie,status=303)
+    manage(dict(action="managed",id=order["id"]),409)
+    request("/admin",dict(action="budget",cap=1000),root,host=admin,status=303)
     manage(dict(action="managed",id=order["id"]))
     manage(dict(action="managed",id=order["id"]),409)
     wait(lambda: "zeta@192.0.2.90" in request("/vps",cookie=cookie)[1])
@@ -567,7 +574,7 @@ if os.getenv("ZETA_SCREENS"):
         $$select pg_catalog.now()+hours*interval '1 hour' from fixture.clock$$;
         do $$begin execute format('alter database %I set search_path=fixture,pg_catalog,public',current_database()); end$$""")
 start=time.monotonic()
-portal_env=dict(os.environ,ZETA_CIVO_FIXTURE_PORT=str(compute.server_port),CIVO_REGION="Jakarta",CIVO_PLAN="1",CIVO_NETWORK="test",CIVO_FIREWALL="test",CIVO_SIZE="test",CIVO_IMAGE="test",VPS_SECRET_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",ZETA_WORKERS="00000000-0000-4000-8000-000000000001",
+portal_env=dict(os.environ,ZETA_CIVO_FIXTURE_PORT=str(compute.server_port),CIVO_REGION="Jakarta",CIVO_ORDER_CENTS="500",CIVO_PLAN="1",CIVO_NETWORK="test",CIVO_FIREWALL="test",CIVO_SIZE="test",CIVO_IMAGE="test",VPS_SECRET_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",ZETA_WORKERS="00000000-0000-4000-8000-000000000001",
     ZETA_SENDMAIL=str(mailer),PATH=str(sandbox)+os.pathsep+os.environ["PATH"],PLAYER_SECRET=secrets.token_hex(32),
     WEB_HOST=web,ADMIN_HOST=admin,SITE_FOUNDED_YEAR="2019",PORT=str(port),ZETA_FIXTURE_PORT=str(mock.server_port),
     EMAIL_PEPPER=pepper, FINTAR_WEBHOOK_SECRET_TEST=secret)

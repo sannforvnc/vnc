@@ -9,6 +9,11 @@ pub(super) fn only(u: &User) -> Result<()> {
 pub(super) async fn panel(State(app): State<App>, Extension(u): Extension<User>) -> Result<Markup> {
     only(&u)?;
     let db = &app.db;
+    let (blocked, cap, warnings) = sqlx::query_as::<_, (bool, i64, String)>(
+        "select verification,cap,warnings from portal_ops",
+    )
+    .fetch_one(db)
+    .await?;
     let tickets = sqlx::query_as::<_,(i32,i32,String)>("select id,uid,question from support_tickets where answer is null order by created limit 50").fetch_all(db).await?;
     let hooks=sqlx::query_as::<_,(String,String,String,String)>("select event,event_type,coalesce(outcome,'–'),to_char(received at time zone 'Asia/Jakarta','DD Mon HH24:MI') from payment_webhooks where event_type is not null order by received desc limit 50").fetch_all(db).await?;
     let payments = sqlx::query_as::<_, (String, String, String)>(
@@ -25,30 +30,34 @@ pub(super) async fn panel(State(app): State<App>, Extension(u): Extension<User>)
     let (active,used,revenue)=sqlx::query_as::<_,(i64,i64,String)>("select (select count(distinct uid) from tokens where expires>now()),(select count(*) from emulator_instances where ended is null),coalesce(sum(amount),0)::text from payments where (paid at time zone 'Asia/Jakarta')::date=(now() at time zone 'Asia/Jakarta')::date").fetch_optional(db).await?.unwrap_or_default();
     Ok(page(
         "Administrasi",
-        html! {h1{"Ringkasan"}(operations())a.btn href="/admin/cloud"{"Akun cloud"}a.btn href="/admin/vps"{"VPS"}a.btn href="/admin/katalog"{"Katalog dan sesi"}a.btn href="/admin/pelanggan"{"Kelola pelanggan"}a.btn href="/admin/paket"{"Paket dan voucher"}div.grid{article.card{"Pengguna aktif "strong{(active)}}article.card{"Sesi aktif "strong{(used)}}article.card{"Pembayaran hari ini "strong{(rupiah(revenue))}}}
-        form method="post"{button name="action" value="slots"{"Rekonsiliasi slot"}}
-        h2{"Status webhook"}@if hooks.is_empty(){p.card{"Belum ada event terverifikasi."}}
-        @for (id,kind,state,date) in hooks{form.card.row method="post"{(date)" WIB · "(kind)" · "(state)code{(id)}input type="hidden" name="event" value=(id);button name="action" value="retry"{"Proses ulang"}}}
-        h2{"Pembayaran"}@for (id,method,state) in payments{p.card{code{(id)}" · "(method)" · "(state)}}
-        h2{"Tiket bantuan"}
-        @if tickets.is_empty(){p.card{"Semua tiket sudah dijawab."}}
-        @for (id,uid,question) in tickets {
-            form.card method="post"{
-                strong{"Tiket #"(id)" · Pelanggan #"(uid)}
-                p{(question)}
-                input type="hidden" name="ticket" value=(id);
-                label{"Balasan" textarea required maxlength="1500" name="answer"{}}
-                button name="action" value="answer"{"Kirim balasan"}
-            }
-        }
-        a.btn href="/admin/audit.csv"{"Unduh audit CSV · 5.000 aksi terakhir"}
-        h2{"Konten situs"}form.card method="post"{label{"Judul" input name="title" required maxlength="100" value=(title);}label{"Kontak" input name="contact" value=(contact);}label{"Tahun berdiri" input type="number" name="year" min="1900" max=(current_year()) placeholder=(default_year().map(|y|y.to_string()).unwrap_or("Otomatis".into())) value=(year.map(|y|y.to_string()).unwrap_or_default());}label{"Pengumuman" textarea name="announcement"{(announcement)}}button name="action" value="site"{"Simpan"}}
-        form method="post" action="/keluar"{button{"Keluar dari semua perangkat"}}},
+        html! {h1{"Ringkasan"}
+        @if blocked{form.card method="post"{h2{"Akun Fintar belum terverifikasi"}button name="action" value="unblock"{"Aktifkan kembali setelah verifikasi"}}}
+        @if !warnings.is_empty(){p.card{(warnings)}}
+        form.card method="post"{label{"Batas biaya pesanan Civo per hari WIB (sen USD; 0 menutup pesanan)" input required type="number" min="0" max="10000000" name="cap" value=(cap);}button name="action" value="budget"{"Simpan batas"}}(operations())a.btn href="/admin/cloud"{"Akun cloud"}a.btn href="/admin/vps"{"VPS"}a.btn href="/admin/katalog"{"Katalog dan sesi"}a.btn href="/admin/pelanggan"{"Kelola pelanggan"}a.btn href="/admin/paket"{"Paket dan voucher"}div.grid{article.card{"Pengguna aktif "strong{(active)}}article.card{"Sesi aktif "strong{(used)}}article.card{"Pembayaran hari ini "strong{(rupiah(revenue))}}}
+               form method="post"{button name="action" value="slots"{"Rekonsiliasi slot"}}
+               h2{"Status webhook"}@if hooks.is_empty(){p.card{"Belum ada event terverifikasi."}}
+               @for (id,kind,state,date) in hooks{form.card.row method="post"{(date)" WIB · "(kind)" · "(state)code{(id)}input type="hidden" name="event" value=(id);button name="action" value="retry"{"Proses ulang"}}}
+               h2{"Pembayaran"}@for (id,method,state) in payments{p.card{code{(id)}" · "(method)" · "(state)}}
+               h2{"Tiket bantuan"}
+               @if tickets.is_empty(){p.card{"Semua tiket sudah dijawab."}}
+               @for (id,uid,question) in tickets {
+                   form.card method="post"{
+                       strong{"Tiket #"(id)" · Pelanggan #"(uid)}
+                       p{(question)}
+                       input type="hidden" name="ticket" value=(id);
+                       label{"Balasan" textarea required maxlength="1500" name="answer"{}}
+                       button name="action" value="answer"{"Kirim balasan"}
+                   }
+               }
+               a.btn href="/admin/audit.csv"{"Unduh audit CSV · 5.000 aksi terakhir"}
+               h2{"Konten situs"}form.card method="post"{label{"Judul" input name="title" required maxlength="100" value=(title);}label{"Kontak" input name="contact" value=(contact);}label{"Tahun berdiri" input type="number" name="year" min="1900" max=(current_year()) placeholder=(default_year().map(|y|y.to_string()).unwrap_or("Otomatis".into())) value=(year.map(|y|y.to_string()).unwrap_or_default());}label{"Pengumuman" textarea name="announcement"{(announcement)}}button name="action" value="site"{"Simpan"}}
+               form method="post" action="/keluar"{button{"Keluar dari semua perangkat"}}},
     ))
 }
 #[derive(Deserialize)]
 pub(super) struct Change {
     action: String,
+    cap: Option<i64>,
     ticket: Option<i32>,
     answer: Option<String>,
     event: Option<String>,
@@ -66,6 +75,8 @@ pub(super) async fn change(
     let mut tx = app.db.begin().await?;
     let mut audit = c.action.clone();
     match c.action.as_str(){
+ "budget"=>{let cap=c.cap.filter(|v|(0..=10000000).contains(v)).ok_or(Error(400,"Periksa batas."))?;sqlx::query("update portal_ops set cap=$1").bind(cap).execute(&mut *tx).await?;audit=format!("budget {cap}");},
+ "unblock"=>{sqlx::query("update portal_ops set verification=false").execute(&mut *tx).await?;},
  "answer"=>{
     let id=c.ticket.ok_or(Error(400,"Pilih tiket"))?;
     let answer=c.answer.as_deref().unwrap_or_default().trim();

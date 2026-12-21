@@ -175,3 +175,13 @@ pub(super) async fn change(
     tx.commit().await?;
     Ok(Redirect::to(&format!("/{path}")).into_response())
 }
+
+pub(super) async fn policy(State(app): State<App>) -> Result<Markup> {
+    let contact = sqlx::query_scalar::<_, String>("select contact from portal_content")
+        .fetch_one(&app.db)
+        .await?;
+    Ok(page(
+        "Kebijakan",
+        html! {section.card{h1{"Syarat layanan"}p{"Gunakan layanan sesuai hukum dan ketentuan penyedia. Gunakan hanya game yang berhak Anda jalankan. Sewa berakhir sesuai durasi paket. Simpan data sebelum masa aktif berakhir."}h2{"Kebijakan refund"}p{"Pembayaran VA dan QRIS tidak otomatis dikembalikan. Untuk pembayaran ganda atau layanan yang gagal aktif, kirim ID transaksi melalui Bantuan agar kami dapat memeriksanya."}h2{"Kontak"}p{(if contact.trim().is_empty(){"admin@zeetasi.cloud"}else{&contact})}a href="/bantuan"{"Buat tiket"}}},
+    ))
+}
