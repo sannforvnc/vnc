@@ -120,6 +120,7 @@ def event(key, kind, age=0, status=200):
 
 
 def exercise():
+    global proc
     password = os.environ["ADMIN_PASSWORD"]
     email = "signup@example.test"
     for path in ["/daftar", "/lupa"]:
@@ -313,6 +314,76 @@ def exercise():
     request("/main/api/session",json.dumps(session),cookie,headers=headers)
     request("/main/api/access",json.dumps(session),cookie,status=404,headers=headers)
     assert db("select count(*) from emulator_instances where ended is null")=="0"
+    assert f'data-restart="{session["id"]}"' in request("/main/",cookie=cookie)[1]
+    name="zeta-"+session["id"]
+    volume=sandbox/("volume-"+name)
+    assert volume.exists()
+    volume.rename(sandbox/"saved-volume")
+    request("/main/api/restart",json.dumps(session),cookie,status=503,headers=headers)
+    assert db("select count(*) from emulator_instances where ended is null")=="0"
+    (sandbox/"saved-volume").rename(volume)
+    (sandbox/"occupied").write_text(name)
+    request("/main/api/restart",json.dumps(session),cookie,status=409,headers=headers)
+    assert (sandbox/"occupied").exists()
+    (sandbox/"occupied").unlink()
+
+    # Another customer's valid session cannot claim this volume.
+    other_uid=int(uid)
+    db(f"insert into subscriptions(uid,expires,slots,name) values({other_uid},now()+interval '1 day',1,'Lain')")
+    other_token=secrets.token_hex(32)
+    db(f"insert into tokens(token,uid,expires) values('{hashlib.sha256(other_token.encode()).hexdigest()}',{other_uid},now()+interval '1 day')")
+    request("/main/api/restart",json.dumps(session),"customer="+other_token,status=409,headers=headers)
+    db(f"update emulator_instances set created=now()-interval '2 days' where id='{session['id']}'")
+    def restart(_):
+        try:
+            return json.loads(request("/main/api/restart",json.dumps(session),cookie,status=200,headers=headers)[1])["id"]
+        except AssertionError as error:
+            assert error.args[0][1]==409,error
+            return "busy"
+    with futures.ThreadPoolExecutor(2) as workers:
+        assert sorted(workers.map(restart,range(2)))==sorted([session["id"],"busy"])
+    assert volume.exists()
+    # A fresh server sweep must use the latest start time, not the old creation date.
+    missing_dates=db("select gen_random_uuid()")
+    db(f"update users set suspended=true where id={other_uid}; insert into emulator_instances(id,uid,state,created,started) values('{missing_dates}',{other_uid},'Online',null,null)")
+    proc.terminate()
+    proc.wait(timeout=5)
+    race_uid=db("insert into users(name,email,email_verified_at) values('Uji race','race@example.test',now()) returning id").splitlines()[0]
+    race_id=db("select gen_random_uuid()")
+    db(f"insert into subscriptions(uid,expires,slots,name) values({race_uid},now()-interval '1 minute',1,'Lama'); insert into emulator_instances(id,uid,state,started) values('{race_id}',{race_uid},'Online',now()-interval '3 minutes')")
+    race_name="zeta-"+race_id
+    (sandbox/race_name).touch()
+    (sandbox/"occupied").write_text(race_name)
+    locker=subprocess.Popen(["psql","-Xq","-v","ON_ERROR_STOP=1","-c",
+        f"begin; select id from emulator_instances where id='{race_id}' for update; select pg_sleep(8); update subscriptions set expires=now()+interval '1 day' where uid={race_uid}; commit"],
+        env=dict(os.environ,PGAPPNAME="zeta_restart_race"),stdout=subprocess.DEVNULL)
+    wait(lambda: db("select count(*) from pg_stat_activity where application_name='zeta_restart_race' and wait_event='PgSleep'")=="1")
+    proc=subprocess.Popen(proc.args,env=portal_env)
+    wait(ready)
+    wait(lambda: db("select count(*) from pg_stat_activity where pg_blocking_pids(pid) && array(select pid from pg_stat_activity where application_name='zeta_restart_race')")!="0")
+    assert locker.wait(timeout=12)==0
+    wait(lambda: db(f"select state from emulator_instances where id='{missing_dates}'")=="Stopped")
+    time.sleep(.5)
+    assert db(f"select state from emulator_instances where id='{race_id}' and ended is null")=="Online"
+    assert (sandbox/race_name).exists()
+    (sandbox/"occupied").unlink()
+    db(f"update emulator_instances set ended=now(),state='Stopped' where id='{race_id}'")
+    assert db(f"select state from emulator_instances where id='{session['id']}' and ended is null")=="Online"
+    request("/main/api/access",json.dumps(session),cookie,headers=headers)
+    locker=subprocess.Popen(["psql","-Xq","-v","ON_ERROR_STOP=1","-c",
+        f"begin; select id from emulator_instances where id='{session['id']}' for update; select pg_sleep(8); update emulator_instances set started=started+interval '1 second' where id='{session['id']}'; commit"],
+        env=dict(os.environ,PGAPPNAME="zeta_stop_race"),stdout=subprocess.DEVNULL)
+    wait(lambda: db("select count(*) from pg_stat_activity where application_name='zeta_stop_race' and wait_event='PgSleep'")=="1")
+    with futures.ThreadPoolExecutor(1) as workers:
+        pending=workers.submit(request,"/main/api/session",json.dumps(session),cookie,status=409,headers=headers)
+        wait(lambda: db("select count(*) from pg_stat_activity where pg_blocking_pids(pid) && array(select pid from pg_stat_activity where application_name='zeta_stop_race')")!="0")
+        assert locker.wait(timeout=12)==0
+        pending.result(timeout=5)
+    assert db(f"select state from emulator_instances where id='{session['id']}' and ended is null")=="Online"
+    assert (sandbox/name).exists()
+    request("/main/api/session",json.dumps(session),cookie,headers=headers)
+    assert db("select count(*) from emulator_instances where ended is null")=="0"
+    assert volume.exists()
     print("Sesi dengan Docker tiruan: jaringan, gagal mulai, kuota, akses dan berhenti lulus.")
     new_password=secrets.token_hex(20)
     request("/akun/sandi",dict(current="wrong",password=new_password),cookie,status=400)
@@ -355,12 +426,20 @@ fake.write_text("""#!/bin/bash
 set -eu
 cd "$(dirname "$0")"
 case $1 in
-  ps) exit 0 ;;
+  ps) if [[ -e occupied ]]; then cat occupied; fi ;;
+  volume) [[ $2 == inspect && -e volume-$3 ]] ;;
   create)
     for option in --network=none --read-only --cap-drop=ALL --user=12001:12001 --security-opt=no-new-privileges --memory=512m --pids-limit=128 --cpus=1; do
       [[ " $* " == *" $option "* ]] || exit 1
     done
     [[ ! -e fail ]]
+    args=("$@")
+    for ((i=0;i<${#args[@]};i++)); do
+      if [[ ${args[$i]} == -v ]]; then
+        ((i+=1))
+        touch "volume-${args[$i]%%:*}"
+      fi
+    done
     ;;
   start)
     read -r password

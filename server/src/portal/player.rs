@@ -17,6 +17,11 @@ pub(super) async fn index(State(app): State<App>, Extension(user): Extension<Use
     let uid = customer(&user)?;
     let runs=sqlx::query_as::<_,(String,String,String)>("select i.id::text,g.name,i.state from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game where i.uid=$1 and ended is null order by i.created desc").bind(uid).fetch_all(&app.db).await?;
     let games=sqlx::query_as::<_,(i32,String,bool)>("select g.id,g.name,needs_network from games g join game_files f on f.version=g.current_id where active and (owner=$1 or owner is null) order by name").bind(uid).fetch_all(&app.db).await?;
+    let stopped = if app.bridge {
+        Vec::new()
+    } else {
+        sqlx::query_as::<_, (String, String)>("select i.id::text,g.name from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game join game_files f on f.version=v.id where i.uid=$1 and i.ended is not null and i.region_id is null and i.created_by_admin is null and g.active and (g.owner is null or g.owner=$1) and not g.needs_network order by i.ended desc limit 30").bind(uid).fetch_all(&app.db).await?
+    };
     let profiles = sqlx::query_scalar::<_, String>(
         "select name from emulator_profiles order by width desc,height desc,name",
     )
@@ -27,6 +32,9 @@ pub(super) async fn index(State(app): State<App>, Extension(user): Extension<Use
         html! {
             h1{"Emulator"}p{"Tutup halaman untuk meninggalkan game tetap berjalan. Hentikan sesi untuk mengembalikan slot."}
             @for (id,name,state) in &runs{section{strong{(name)}@if state=="Online"{a.btn href=(format!("/main/{id}")){"Lanjutkan"}}@else{"Menyiapkan sesi…"}}}
+            @if !stopped.is_empty(){h2{"Sesi yang dihentikan"}
+                @for (id,name) in &stopped{section{strong{(name)}button type="button" data-restart=(id){"Mulai lagi"}}}
+            }
             @if games.is_empty(){section{"Katalog masih kosong. " @if app.bridge{a href="/emulators#buat-sesi"{"Tambah game"}}}}
             @else{form #launch{h2{"Sesi baru"}
                 label{"Game" select name="game" required{@for (id,name,online) in games{option value=(id) disabled[online && !app.bridge]{(name)@if online && !app.bridge{" · perlu jaringan"}}}}}

@@ -147,6 +147,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
     }
     let mut router = play
         .route("/main/api/start", post(engine::start))
+        .route("/main/api/restart", post(engine::restart))
         .route("/main/api/access", post(engine::access))
         .route("/main/api/session", post(engine::stop))
         .route("/main/ws/{id}", get(engine::stream))

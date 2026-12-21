@@ -41,7 +41,32 @@ fn docker() -> Command {
         .stdout(Stdio::null());
     cmd
 }
-async fn remove(db: &PgPool, id: &str) -> Result<()> {
+async fn remove(
+    db: &PgPool,
+    id: &str,
+    started: Option<Option<chrono::DateTime<chrono::Utc>>>,
+    sweep: bool,
+) -> Result<bool> {
+    let mut tx = db.begin().await?;
+    let locked=sqlx::query_scalar::<_,String>("select id::text from emulator_instances where id::text=$1 and ended is null and region_id is null and (not $2 or coalesce(started,created) is not distinct from $3::timestamptz) for update").bind(id).bind(started.is_some()).bind(started.flatten()).fetch_optional(&mut *tx).await?;
+    if locked.is_none() {
+        return Ok(false);
+    }
+    if sweep {
+        // Renewal and suspension changes must be checked after acquiring the
+        // instance lock. Otherwise an older sweep can stop a renewed session.
+        let uid = sqlx::query_scalar::<_, i32>("select u.id from users u join emulator_instances i on i.uid=u.id where i.id::text=$1 for update of u")
+            .bind(id).fetch_optional(&mut *tx).await?;
+        let Some(uid) = uid else { return Ok(false) };
+        sqlx::query("select uid from subscriptions where uid=$1 for update")
+            .bind(uid)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let stale:bool=sqlx::query_scalar("select exists(select 1 from emulator_instances i join users u on u.id=i.uid where i.id::text=$1 and i.ended is null and i.region_id is null and i.created_by_admin is null and (u.suspended or (i.state='Starting' and coalesce(i.started,i.created)<now()-interval '90 seconds') or not exists(select 1 from current_rental r where r.uid=i.uid and r.expires>now())))").bind(id).fetch_one(&mut *tx).await?;
+        if !stale {
+            return Ok(false);
+        }
+    }
     let name = format!("zeta-{id}");
     let removed = timeout(
         Duration::from_secs(10),
@@ -61,14 +86,15 @@ async fn remove(db: &PgPool, id: &str) -> Result<()> {
             return Err(FAILED);
         }
     }
-    sqlx::query("update emulator_instances set state='Stopped',ended=now() where id=$1::text::uuid and ended is null and region_id is null").bind(id).execute(db).await?;
-    Ok(())
+    sqlx::query("update emulator_instances set state='Stopped',ended=now() where id::text=$1 and ended is null and region_id is null").bind(id).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(true)
 }
 pub(super) async fn sweep(db: &PgPool) {
-    let ids=sqlx::query_scalar::<_,String>("select i.id::text from emulator_instances i join users u on i.uid=u.id where ended is null and region_id is null and created_by_admin is null and (u.suspended or (state='Starting' and i.created<now()-interval '90 seconds') or not exists(select 1 from current_rental where uid=u.id and expires>now()))").fetch_all(db).await;
+    let ids=sqlx::query_as::<_,(String,Option<chrono::DateTime<chrono::Utc>>)>("select i.id::text,coalesce(i.started,i.created) from emulator_instances i join users u on i.uid=u.id where ended is null and region_id is null and created_by_admin is null and (u.suspended or (state='Starting' and coalesce(i.started,i.created)<now()-interval '90 seconds') or not exists(select 1 from current_rental where uid=u.id and expires>now()))").fetch_all(db).await;
     if let Ok(ids) = ids {
-        for id in ids {
-            let _ = remove(db, &id).await;
+        for (id, started) in ids {
+            let _ = remove(db, &id, Some(started), true).await;
         }
     }
 }
@@ -92,6 +118,61 @@ pub(super) async fn start(
     let (id,w,h,jar)=sqlx::query_as::<_,(String,i32,i32,Vec<u8>)>("with booked as (insert into emulator_instances(id,uid,version,profile,width,height,state) select gen_random_uuid(),$1,g.current_id,p.name,p.width,p.height,'Starting' from games g join game_files f on f.version=g.current_id cross join emulator_profiles p where g.active and (g.owner is null or g.owner=$1) and g.id=$2 and not needs_network and p.name=$3 and p.width between 96 and 640 and p.height between 96 and 800 and length(f.jar) between 1 and 10485760 returning *) select id::text,width,height,jar from booked join game_files using(version)").bind(uid).bind(data.game).bind(data.profile).fetch_optional(&mut *tx).await?.ok_or(Error(422,"Game tidak tersedia atau membutuhkan jaringan."))?;
     let password = key(&id)?;
     tx.commit().await?;
+    launch(app, id, w, h, jar, password).await
+}
+
+pub(super) async fn restart(
+    State(app): State<App>,
+    Extension(user): Extension<User>,
+    Json(data): Json<Session>,
+) -> Result {
+    let uid = customer(&user)?;
+    let mut tx = app.db.begin().await?;
+    sqlx::query("select pg_advisory_xact_lock(8123)")
+        .execute(&mut *tx)
+        .await?;
+    let free:bool=sqlx::query_scalar("select exists(select 1 from current_rental r join users u on u.id=r.uid where uid=$1 and not suspended and email_verified_at is not null and r.expires>now() and r.slots+coalesce((select sum(slots) from subscription_sessions where uid=$1 and expires>now()),0)>(select count(*) from emulator_instances where uid=$1 and ended is null and created_by_admin is null))").bind(uid).fetch_one(&mut *tx).await?;
+    if !free {
+        return Err(Error(
+            409,
+            "Periksa masa aktif paket dan ketersediaan slot.",
+        ));
+    }
+    let (id,w,h,jar)=sqlx::query_as::<_,(String,i32,i32,Vec<u8>)>("select i.id::text,i.width,i.height,f.jar from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game join game_files f on f.version=v.id where i.id::text=$1 and i.uid=$2 and i.ended is not null and i.region_id is null and i.created_by_admin is null and g.active and (g.owner is null or g.owner=$2) and not g.needs_network and i.width between 96 and 640 and i.height between 96 and 800 and length(f.jar) between 1 and 10485760 for update of i").bind(&data.id).bind(uid).fetch_optional(&mut *tx).await?.ok_or(Error(409,"Sesi tidak tersedia untuk dimulai kembali."))?;
+    let volume = format!("zeta-{id}");
+    if !matches!(timeout(Duration::from_secs(5),docker().args(["volume","inspect",&volume]).status()).await,Ok(Ok(status)) if status.success())
+    {
+        return Err(Error(
+            503,
+            "Data sesi belum dapat dipastikan. Periksa volume sebelum mencoba lagi.",
+        ));
+    }
+    let existing = timeout(
+        Duration::from_secs(5),
+        docker()
+            .args(["ps", "-aq", "--filter", &format!("name=^/{volume}$")])
+            .stdout(Stdio::piped())
+            .output(),
+    )
+    .await;
+    if !matches!(existing,Ok(Ok(out)) if out.status.success() && out.stdout.is_empty()) {
+        return Err(Error(
+            409,
+            "Kontainer sesi masih ada atau Docker tidak dapat diperiksa.",
+        ));
+    }
+    let password = key(&id)?;
+    sqlx::query(
+        "update emulator_instances set ended=null,started=now(),state='Starting' where id::text=$1",
+    )
+    .bind(&id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    launch(app, id, w, h, jar, password).await
+}
+
+async fn launch(app: App, id: String, w: i32, h: i32, jar: Vec<u8>, password: String) -> Result {
     // Complete startup or cleanup even if the browser disconnects.
     tokio::spawn(async move{
         let name=format!("zeta-{id}");
@@ -116,7 +197,7 @@ pub(super) async fn start(
         };
         match timeout(Duration::from_secs(60),boot).await{
             Ok(Ok(()))=>Ok(Json(json!({"id":id})).into_response()),
-            _=>{remove(&app.db,&id).await?;Err(FAILED)}
+            _=>{remove(&app.db,&id,None,false).await?;Err(FAILED)}
         }
     }).await.map_err(|_|FAILED)?
 }
@@ -129,8 +210,11 @@ pub(super) async fn stop(
     Extension(user): Extension<User>,
     Json(data): Json<Session>,
 ) -> Result {
-    owned(&app, customer(&user)?, &data.id).await?;
-    remove(&app.db, &data.id).await?;
+    let uid = customer(&user)?;
+    let started = sqlx::query_scalar::<_, Option<chrono::DateTime<chrono::Utc>>>("select coalesce(i.started,i.created) from emulator_instances i join current_rental r using(uid) join users u on u.id=i.uid where i.id::text=$1 and i.uid=$2 and not suspended and i.ended is null and i.region_id is null and i.state='Online' and r.expires>now()").bind(&data.id).bind(uid).fetch_optional(&app.db).await?.ok_or(Error(404,"Sesi tidak aktif."))?;
+    if !remove(&app.db, &data.id, Some(started), false).await? {
+        return Err(Error(409, "Sesi sudah berubah. Muat ulang halaman."));
+    }
     Ok(Json(json!({"ok":true})).into_response())
 }
 pub(super) async fn access(

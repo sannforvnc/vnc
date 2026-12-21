@@ -45,6 +45,20 @@ if (launch) {
   }
 }
 
+for (const button of document.querySelectorAll('[data-restart]')) {
+  button.onclick = async () => {
+    button.disabled = true
+    tell('Menyiapkan sesi…')
+    try {
+      const {id} = await api('restart', {id:button.dataset.restart})
+      location.assign('/main/' + id)
+    } catch (error) {
+      tell(error.message)
+      button.disabled = false
+    }
+  }
+}
+
 if (screen) {
   const {id} = screen.dataset
   const modal = document.querySelector('dialog')
