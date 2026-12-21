@@ -15,7 +15,7 @@ pg "insert into emulator_instances(id,uid,state,started) values
 (gen_random_uuid(),1,'Starting',now()-interval '3 minutes'),
 (gen_random_uuid(),1,'Starting',now())"
 boot(){
-  env PORT=0 WEB_HOST=web.example.test ADMIN_HOST=admin.example.test FINTAR_SANDBOX=0 server/target/debug/zetavnc-port portal &
+  env PORT=0 WEB_HOST=web.example.test ADMIN_HOST=admin.example.test FINTAR_SANDBOX=0 "${ZETA_BIN:-server/target/debug/zetavnc-port}" portal &
   pid=$!
   for _ in {1..80}; do
     kill -0 "$pid"

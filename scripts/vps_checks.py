@@ -1,0 +1,123 @@
+"""Run only on the standalone Rust sandbox host. Output deliberately excludes provider payloads."""
+import json, os, re, secrets, subprocess, time, uuid
+from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
+
+results=[]
+def check(label, fn):
+    try:
+        info=fn()
+        print("PASS",label,info or "",flush=True)
+        results.append(True)
+    except Exception as err:
+        print("FAIL",label,type(err).__name__,flush=True)
+        results.append(False)
+
+def run(*cmd,timeout=30,**kw):
+    return subprocess.check_output(cmd,text=True,stderr=subprocess.DEVNULL,timeout=timeout,**kw).strip()
+
+def require(test):
+    if not test:
+        raise ValueError()
+
+def docker(*args):
+    return run("docker",*args)
+
+def ready(cid):
+    docker("exec",cid,"bash","-ec","grep -qx java /proc/[0-9]*/comm; read -rt 2 banner </dev/tcp/127.0.0.1/5900; [[ $banner == RFB* ]]")
+
+def bench(image):
+    start=time.monotonic()
+    cid=docker("create","-i","--pull=never","--network=none","--read-only","--cap-drop=ALL",
+               "--user=12001:12001","--security-opt=no-new-privileges","--memory=512m","--cpus=1","--pids-limit=128",
+               "--tmpfs","/tmp:size=64m,mode=1777","--tmpfs","/save:size=16m,uid=12001,gid=12001",image,"240","320")
+    try:
+        with open("game/Orbit.jar","rb") as game:
+            payload=secrets.token_hex(4).encode()+b"\n"+game.read()
+        proc=subprocess.Popen(["docker","start","-ai",cid],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        proc.stdin.write(payload)
+        proc.stdin.close()
+        for _ in range(60):
+            require(proc.poll() is None)
+            time.sleep(1)
+            try:
+                ready(cid)
+                break
+            except subprocess.CalledProcessError:
+                continue
+        else:
+            raise TimeoutError()
+        elapsed=time.monotonic()-start
+        docker("exec",cid,"bash","-ec",'[[ $(cat /sys/fs/cgroup/memory.max) == 536870912 && $(cat /sys/fs/cgroup/pids.max) == 128 ]]; read quota period </sys/fs/cgroup/cpu.max; [[ $quota == "$period" ]]')
+        stats=docker("stats","--no-stream","--format","{{.MemUsage}} CPU={{.CPUPerc}}",cid)
+        for _ in range(12):
+            time.sleep(5)
+            ready(cid)
+        return f"start={elapsed:.2f}s RAM={stats} AFK=60s"
+    finally:
+        docker("rm","-f",cid)
+
+def network(probe):
+    return docker("run","--rm","--pull=never","--network=bridge","--cap-drop=ALL","--read-only","--user=12001",
+                  "--entrypoint=bash","zetavnc","-ec",probe)
+
+class Direct(HTTPRedirectHandler):
+    def redirect_request(self,*args): return None
+
+def post(url,data,key=None,uid=None):
+    headers={"Content-Type":"application/json"}
+    if key:
+        headers.update({"Authorization":"Bearer "+key,"Idempotency-Key":uid})
+    with build_opener(Direct).open(Request(url,json.dumps(data).encode(),headers),timeout=15) as r:
+        return r.read(131072)
+
+def public():
+    host=os.environ["WEB_HOST"]
+    require(re.fullmatch(r"[a-zA-Z0-9.-]+",host))
+    try:
+        post("https://"+host+"/api/fintar/webhook",{})
+    except HTTPError as e:
+        require(e.code==401)
+        return
+    raise ValueError()
+
+def payment():
+    key=os.environ["FINTAR_API_KEY"]
+    require(key.startswith("ft_test_") and os.environ["FINTAR_WEBHOOK_SECRET_TEST"])
+    uid=str(uuid.uuid4())
+    data=json.loads(post("https://api.fintar.id/v1/transactions",dict(external_id=uid,payment_methods=["qris"],
+        customer=dict(name="Zeta Test",email="test@example.com"),description="Uji Zeta",
+        order_items=[dict(name="Tes",price=10000,quantity=1)],expires_in_minutes=60,fee_bearer="customer"),key,uid))
+    data=data.get("data",data)
+    require(data["livemode"] is False and data["external_id"]==uid)
+    token=urlsplit(data["checkout_url"]).path.split("/p/")[-1]
+    require(re.fullmatch(r"[a-zA-Z0-9_-]+",token))
+    ref=data["id"]
+    require(re.fullmatch(r"payreq_[a-zA-Z0-9_-]+",ref))
+    def sql(statement):
+        return run("runuser","-u","zrust","--","psql","-XAtq","-v","ON_ERROR_STOP=1","-d","zeta_rust_test_site","-c",statement)
+    # No customer or wallet is linked to this diagnostic invoice.
+    sql(f"""insert into invoices(id,provider,kind,method,gateway,livemode,fee_bearer,status,plan)
+        values('{uid}','{ref}','topup','qris_v2','fintar',false,'customer','PENDING','{{"price":10000}}')""")
+    try:
+        post("https://api.fintar.id/api/v1/checkout/"+token+"/simulate-payment",{"outcome":"succeeded"})
+        for _ in range(45):
+            time.sleep(2)
+            if sql(f"select count(*) from payment_webhooks where invoice='{uid}' and event_type='payment.paid' and not livemode")!="0":
+                return
+        raise TimeoutError()
+    finally:
+        sql(f"update invoices set status='FAILED',provider=null,webhook_due=null where id='{uid}' and uid is null")
+
+check("NTP",lambda:require(run("timedatectl","show","-p","NTPSynchronized","--value")=="yes"))
+for image in ["zetavnc","zetavnc-plus"]:
+    check(image+" cgroup + Java + RFB + soak",lambda:bench(image))
+check("bridge DNS",lambda:network("getent hosts example.com >/dev/null"))
+check("egress TCP socket",lambda:network("timeout 6 bash -c 'exec 3<>/dev/tcp/example.com/443'"))
+check("HTTP",lambda:network("exec 3<>/dev/tcp/example.com/80; printf 'HEAD / HTTP/1.0\\r\\nHost: example.com\\r\\n\\r\\n' >&3; read -rt 8 line <&3; [[ $line == HTTP/* ]]"))
+check("SIGKILL + restart + slot",lambda:run("bash","scripts/vps_slots.sh",timeout=90) and None)
+check("Nginx public webhook",public)
+check("Fintar Sandbox + signed webhook",payment)
+print("PASS",sum(results),"FAIL",results.count(False))
+raise SystemExit(int(not all(results)))
