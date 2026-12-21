@@ -6,7 +6,13 @@ Produksi masih menjalankan backend lama. Jangan arahkan Nginx produksi ke artefa
 
 ## Uji
 
-Dari akar repo, gunakan Rust 1.93.1 dengan rustfmt dan clippy, PostgreSQL lokal dengan autentikasi peer dan hak CREATEDB, Python 3, OpenSSL. `scripts/verify.sh --local` membuat database sementara, menguji restore sebelum migrasi 031, menerapkan migrasi dua kali, menjalankan tes HTTP dan menghapus database sementara. Tanpa opsi, skrip juga menguji rekonsiliasi Docker dan persyaratan cgroup (image ubuntu:22.04 dan zetavnc); rilis tetap diblokir sampai gerbang E2E lengkap.
+Dari akar repo, gunakan Rust 1.93.1 dengan rustfmt dan clippy, PostgreSQL lokal dengan autentikasi peer dan hak CREATEDB, Python 3, OpenSSL. `scripts/verify.sh --local` membuat database sementara, menguji restore sebelum migrasi 031, menerapkan migrasi dua kali, menjalankan tes HTTP dan menghapus database sementara. <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:27d7e4f384830815fa2d21b9477b8f310d3125bc944e839b087595f77067c853 -->
+
+Opsi sandbox menambah pemeriksaan Chromium dan simulasi rollback. Gunakan scripts/vps-selftest.sh untuk Docker dan provider Sandbox.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Artefak CI memuat binary, server/assets dan database/migrations. Periksa dengan `sha256sum -c staging.tar.gz.sha256` dari sumber CI tepercaya. Jalankan hanya di mesin staging dengan direktori hasil ekstraksi sebagai direktori kerja:
 
@@ -17,7 +23,13 @@ createdb "$PGDATABASE"
 ./zetavnc-port portal
 ```
 
-Gunakan ADMIN_EMAIL dan ADMIN_PASSWORD melalui pengelola rahasia saat migrasi pertama. ADMIN_ALLOWED_IPS opsional (daftar IP literal, dipisah koma); reverse proxy harus menimpa X-Real-IP. Hanya superadmin tersedia. EMAIL_PEPPER minimal 32 karakter untuk antrean kode, pengirim email Rust belum terpasang. Sesi pelanggan yang diingat berlaku 30 hari, diperpanjang saat tersisa kurang dari 15 hari hingga maksimum 90 hari. Sesi admin dan pelanggan biasa 12 jam. Portal Rust tidak menggunakan faktor kedua sesuai perubahan permintaan pemilik; jangan hubungkan data admin produksi.
+Gunakan ADMIN_EMAIL dan ADMIN_PASSWORD melalui pengelola rahasia saat migrasi pertama. ADMIN_ALLOWED_IPS opsional (daftar IP literal, dipisah koma); reverse proxy harus menimpa X-Real-IP. Hanya superadmin tersedia. EMAIL_PEPPER minimal 32 karakter untuk antrean kode, <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:42163f2546a9dcf3c3424c94e1c7c93a4348d8122306534823a236b7fb44d430 -->
+
+atur ZETA_SENDMAIL ke lokasi absolut sendmail untuk pengiriman.
+
+<!-- /coderabbit-ai-generated:v1 --> Sesi pelanggan yang diingat berlaku 30 hari, diperpanjang saat tersisa kurang dari 15 hari hingga maksimum 90 hari. Sesi admin dan pelanggan biasa 12 jam. Portal Rust tidak menggunakan faktor kedua sesuai perubahan permintaan pemilik; jangan hubungkan data admin produksi.
 
 ## Pembayaran dan batas pengujian
 
@@ -37,6 +49,12 @@ FINTAR_SANDBOX=1 memerlukan FINTAR_API_KEY mode test dan FINTAR_WEBHOOK_SECRET_T
 
 ## Batas emulator
 
-Mode portal dapat memulai sesi lokal tanpa jaringan dengan image zetavnc dan PLAYER_SECRET minimal 32 karakter. Mode player hanya melayani pemutar dengan pengelola sesi lama. Worker jarak jauh, jaringan game, VPS dan akun cloud belum lengkap. Rekonsiliasi hanya untuk kontainer lokal yang hilang setelah 90 detik; Docker gagal dibaca tidak membebaskan slot. Game starter tidak diimpor lagi; entri lama dipertahankan karena asal setiap baris tidak dapat dipastikan. Tidak ada perpindahan trafik atau rollback produksi otomatis pada tahap ini.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e06566dcedbc81c1fbdb09a25f213dd25797143cd6310541fa517807376bb824 -->
+
+Lihat [PORTING](PORTING.md) untuk worker, bridge, batas layanan VPS manual, akun cloud dan pengujian. PLAYER_SECRET minimal 32 karakter harus stabil. Mode player tetap memakai pengelola sesi lama. Installer dan update Rust hanya untuk staging terpisah.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->

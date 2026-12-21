@@ -24,11 +24,19 @@ for host in "$web" "$admin"; do [[ $host =~ ^[a-z0-9][a-z0-9.-]+[.][a-z]+$ ]]; d
 cd "$(dirname "$(readlink -f "$0")")/.."
 [[ -z ${FINTAR_API_KEY:-} || $FINTAR_API_KEY =~ ^ft_test_[a-zA-Z0-9_-]+$ ]]
 [[ ${FINTAR_WEBHOOK_SECRET_TEST:-} =~ ^[a-zA-Z0-9_.=-]*$ ]]
+if [[ -n ${ZETA_DUMP:-} && -z ${VPS_SECRET_KEY:-} ]]; then
+  echo "Backup tanpa kunci stok: mulai database baru, arsip tidak diubah." >&2
+  unset ZETA_DUMP
+fi
+if [[ -n ${VPS_SECRET_KEY:-} && ! $VPS_SECRET_KEY =~ ^[a-zA-Z0-9+/]{43}=$ ]]; then
+  echo "Format VPS_SECRET_KEY tidak valid" >&2
+  exit 1
+fi
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y iptables postgresql docker.io nginx certbot python3-certbot-nginx curl openssl python3 unzip postfix ant openjdk-17-jdk-headless git
 systemctl enable --now postgresql docker nginx
-useradd -r -M -G docker -s /usr/sbin/nologin zrust
+useradd -r -m -G docker -s /usr/sbin/nologin zrust
 install -d "$root/releases" "$conf"
 install -d -o zrust -m700 "$root/backups"
 runuser -u postgres -- createuser zrust
@@ -48,7 +56,7 @@ WEB_HOST=$web
 ADMIN_HOST=$admin
 PGDATABASE=$db
 GAME_NETWORK=restricted
-VPS_SECRET_KEY=$(openssl rand -base64 32)
+VPS_SECRET_KEY=${VPS_SECRET_KEY:-$(openssl rand -base64 32)}
 PLAYER_SECRET=$(openssl rand -hex 32)
 EMAIL_PEPPER=$(openssl rand -hex 32)
 ZETA_SENDMAIL=/usr/sbin/sendmail
@@ -67,6 +75,7 @@ chmod -R a+rX "$root/database"
  export ADMIN_PASSWORD
  runuser -u zrust -- ./bootstrap migrate database/migrations
 )
+runuser -u zrust -- psql -Xq -v ON_ERROR_STOP=1 -d "$db" < scripts/rust-only.sql
 rm "$root/bootstrap"
 umask 022
 cat > /etc/systemd/system/zeta-rust@.service <<UNIT

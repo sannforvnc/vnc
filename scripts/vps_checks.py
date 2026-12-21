@@ -33,7 +33,7 @@ def bench(image):
                "--user=12001:12001","--security-opt=no-new-privileges","--memory=512m","--cpus=1","--pids-limit=128",
                "--tmpfs","/tmp:size=64m,mode=1777","--tmpfs","/save:size=16m,uid=12001,gid=12001",image,"240","320")
     try:
-        with open("game/Orbit.jar","rb") as game:
+        with open("fixtures/probe.jar","rb") as game:
             payload=secrets.token_hex(4).encode()+b"\n"+game.read()
         proc=subprocess.Popen(["docker","start","-ai",cid],stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         proc.stdin.write(payload)
@@ -115,6 +115,25 @@ check("NTP",lambda:require(run("timedatectl","show","-p","NTPSynchronized","--va
 check("FreeJ2ME Plus build",lambda:require(bool(run("bash","scripts/build-plus.sh",timeout=600))))
 for image in ["zetavnc","zetavnc-plus"]:
     check(image+" cgroup + Java + RFB + soak",lambda:bench(image))
+def connector():
+    import tempfile
+    require(run("/usr/local/libexec/zeta-egress","--check")=="OK")
+    with tempfile.TemporaryDirectory() as work:
+        cid=docker("create","--network=none","--pull=never","zetavnc")
+        try:
+            docker("cp",cid+":/opt/freej2me.jar",work+"/api.jar")
+        finally:
+            docker("rm",cid)
+        run("javac","--release","17","-cp",work+"/api.jar","-d",work,"scripts/GameProbe.java")
+        os.chmod(work,0o755)
+        os.chmod(work+"/GameProbe.class",0o644)
+        output=docker("run","--rm","--pull=never","--network=zeta-game","--dns=1.1.1.1",
+                      "--read-only","--cap-drop=ALL","--security-opt=no-new-privileges",
+                      "--memory=512m","--cpus=1","--pids-limit=128","--user=12001:12001",
+                      "-v",work+":/probe:ro","--entrypoint=java","zetavnc",
+                      "-cp","/probe:/opt/freej2me.jar","GameProbe")
+        require(output.endswith("OK"))
+check("FreeJ2ME Connector HTTP + socket",connector)
 def worker(region):
     require(str(uuid.UUID(region))==region)
     require(run("runuser","-u","zrust","--","docker","--context","zeta-"+region,"run","--rm","--network=none","--pull=never","--entrypoint=id","zetavnc","-u")=="12001")

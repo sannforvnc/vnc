@@ -6,7 +6,7 @@ pub(super) async fn deposit(
     Extension(u): Extension<User>,
 ) -> Result<Markup> {
     let uid = customer(&u)?;
-    let history=sqlx::query_as::<_,(String,String,String,String)>("select id::text,method,plan->>'price',status from invoices where uid=$1 and kind='topup' order by created desc limit 50").bind(uid).fetch_all(&app.db).await?;
+    let history=sqlx::query_as::<_,(String,String,String,String)>("select id::text,method,plan->>'price',status from invoices where uid=$1 and kind='topup' and gateway='fintar' order by created desc limit 50").bind(uid).fetch_all(&app.db).await?;
     let methods = if let Some(api) = &app.api {
         app.catalog.list(api).await
     } else {
@@ -86,7 +86,7 @@ pub(super) async fn invoice(
     Path(id): Path<String>,
 ) -> Result<Markup> {
     let uid = customer(&u)?;
-    let r=sqlx::query("select status,total,coalesce(payment,'{}') as payment,method,plan->>'price' as nominal,expires>now() as valid,to_char(expires at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as deadline,extract(epoch from expires)::bigint as until from invoices where uid=$1 and id::text=$2 and kind='topup'").bind(uid).bind(&id).fetch_optional(&app.db).await?.ok_or(Error(404,"Deposit tidak ditemukan"))?;
+    let r=sqlx::query("select status,total,coalesce(payment,'{}') as payment,method,plan->>'price' as nominal,expires>now() as valid,to_char(expires at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') as deadline,extract(epoch from expires)::bigint as until from invoices where uid=$1 and id::text=$2 and kind='topup' and gateway='fintar'").bind(uid).bind(&id).fetch_optional(&app.db).await?.ok_or(Error(404,"Deposit tidak ditemukan"))?;
     let status: &str = r.get("status");
     let payment: Value = r.get("payment");
     let pending = status == "PENDING" && r.get::<Option<bool>, _>("valid") == Some(true);
