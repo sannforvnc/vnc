@@ -134,6 +134,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
             get(payment::deposit).post(payment::deposit_post),
         )
         .route("/deposit/{id}", get(payment::invoice))
+        .route("/admin/audit.csv", get(admin::export))
         .route("/admin", get(admin::panel).post(admin::change))
         .route("/{section}", get(pages::section).post(pages::change))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::guard))

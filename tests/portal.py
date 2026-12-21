@@ -167,9 +167,21 @@ def exercise():
     login["email"]="admin@example.test"
     r,_=request("/masuk",login,host=admin,status=303)
     root=r.getheader("Set-Cookie").split(";")[0]
-    request("/admin",cookie=root,host=admin)
+    assert "Tes bantuan" in request("/admin",cookie=root,host=admin)[1]
+    ticket=db("select id from support_tickets where uid=1 limit 1")
+    reply=dict(action="answer",ticket=ticket,answer="Silakan coba kembali.")
+    request("/admin",reply,cookie,status=403)
+    request("/admin",reply,root,host=admin,status=303)
+    request("/admin",reply,root,host=admin,status=409)
+    assert reply["answer"] in request("/bantuan",cookie=cookie)[1]
+    assert reply["answer"] not in request("/bantuan",cookie=prior)[1]
+    request("/admin/audit.csv",cookie=cookie,status=403)
+    assert "answer #" + ticket in request("/admin/audit.csv",cookie=root,host=admin)[1]
+    assert "Sejak 2019" in request("/")[1]
+    request("/admin",dict(action="site",year=9999),root,host=admin,status=400)
 
     request("/admin",dict(action="site",title="Judul uji",announcement="Pengumuman uji",year=2024,contact="halo@example.test"),root,host=admin,status=303)
+    assert "Sejak 2024" in request("/")[1]
     assert "Judul uji" in request("/")[1]
     assert "Pengumuman uji" in request("/",cookie=cookie)[1]
     assert db("select count(*) from audit_logs where action='site'")=="1"
@@ -243,7 +255,7 @@ def measure(pid):
 
 start=time.monotonic()
 proc=subprocess.Popen(["server/target/debug/zetavnc-port","portal"],env=dict(os.environ,
-    WEB_HOST=web,ADMIN_HOST=admin,PORT=str(port),ZETA_FIXTURE_PORT=str(mock.server_port),
+    WEB_HOST=web,ADMIN_HOST=admin,SITE_FOUNDED_YEAR="2019",PORT=str(port),ZETA_FIXTURE_PORT=str(mock.server_port),
     EMAIL_PEPPER=pepper, FINTAR_WEBHOOK_SECRET_TEST=secret))
 try:
     wait(ready)

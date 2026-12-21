@@ -14,7 +14,7 @@ async fn prices(db: &PgPool, buy: bool) -> Result<Markup> {
 }
 pub(super) async fn home(State(app): State<App>, user: Option<Extension<User>>) -> Result {
     let db = &app.db;
-    let (headline,year,contact,announcement)=sqlx::query_as::<_,(String,i32,String,String)>("select headline,coalesce(founded_year,extract(year from coalesce((select min(created) from users),now()) at time zone 'Asia/Jakarta')::int),contact,announcement from portal_content").fetch_one(db).await?;
+    let (headline,year,contact,announcement)=sqlx::query_as::<_,(String,i32,String,String)>("select headline,coalesce(founded_year,$1,extract(year from coalesce((select min(created) from users),now()) at time zone 'Asia/Jakarta')::int),contact,announcement from portal_content").bind(admin::default_year()).fetch_one(db).await?;
     if let Some(Extension(u)) = user {
         if u.admin {
             return Ok(Redirect::to("/admin").into_response());
