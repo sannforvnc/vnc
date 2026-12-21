@@ -1,6 +1,30 @@
 <!-- coderabbit-ai-generated:v1 -->
 
-# Pemulihan Node pada VPS pengganti
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:91d66b84ab9bd2bd17e7402847e1539a4d4ce788e121ac0d73cd313629debee7 -->
+
+# Pemulihan ZetaVNC
+
+## Fase 0 — database PostgreSQL tanpa Node
+
+Server pengganti sudah dilaporkan aktif. Jangan instal ulang atau kosongkan database itu. Arahkan A ke 49.128.191.56 untuk zetavnc.zeetasi.cloud, admin.zeetasi.cloud dan vnc.zeetasi.cloud (Viewer DNS-only); hapus AAAA lama bila IPv6 tidak dipakai. Periksa NTP, SSH, TLS dan worker sesuai daftar di bawah.
+
+Sebelum pembaruan dan secara berkala, jalankan dari checkout sebagai pemilik database lokal dengan hak membuat database latihan (atau lakukan restore di host latihan terpisah). Pilih volume privat yang cukup besar. Jangan memberi hak CREATEDB ke layanan web.
+
+```bash
+set -eu
+archive=$(PGDATABASE=zetavnc bash scripts/recovery.sh backup /var/backups/zetavnc)
+export PGDATABASE=zeta_drill_$(date -u +%Y%m%d%H%M%S)
+bash scripts/recovery.sh restore "$archive"
+psql -X -v ON_ERROR_STOP=1 -c 'select count(*) from users' -c 'select count(*) from invoices'
+```
+
+Salin direktori arsip lengkap ke penyimpanan terenkripsi di luar VPS. Checksum mendeteksi kerusakan saja; pulihkan hanya dari sumber tepercaya. Uji di lingkungan terisolasi, bandingkan jumlah baris dan saldo terhadap catatan pada waktu backup. Skrip hanya membuat DB baru, tidak mengubah tujuan layanan, peran, kredensial atau DNS. Hapus database latihan setelah pemeriksaan. Simpan kunci terpisah. Untuk instalasi baru tanpa dump, migrasi pada database kosong tidak mengembalikan riwayat lama.
+
+## Prosedur lama untuk pemasangan Node
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Untuk IP baru dengan nama portal tetap. Jangan menjalankan change-domain.sh. Status: latihan pada skema PostgreSQL sintetis, belum merupakan bukti pemulihan produksi.
 

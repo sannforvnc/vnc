@@ -21,10 +21,20 @@ psql -Xq -v ON_ERROR_STOP=1 <<'SQL'
 insert into users(name,email,hash,email_verified_at) select 'José & Co.','user@example.test',hash,now() from admins;
 insert into invoices(id,uid,kind,plan,status) values(gen_random_uuid(),1,'topup','{"price":5678}','EXPIRED');
 SQL
-pg_dump -Fc -f "$tmp/backup"
+archive=$(bash scripts/recovery.sh backup "$tmp")
+if bash scripts/recovery.sh restore "$archive" 2>/dev/null; then
+  echo 'Pemulihan harus menolak target yang ada.' >&2
+  exit 1
+fi
 dropdb "$PGDATABASE"
-createdb "$PGDATABASE"
-pg_restore --exit-on-error -d "$PGDATABASE" "$tmp/backup"
+cp "$archive" "$tmp/rusak"
+cp "$archive.sha256" "$tmp/rusak.sha256"
+echo x >> "$tmp/rusak"
+if bash scripts/recovery.sh restore "$tmp/rusak" 2>/dev/null; then
+  echo 'Arsip rusak diterima.' >&2
+  exit 1
+fi
+bash scripts/recovery.sh restore "$archive"
 "$bin" migrate database/migrations
 "$bin" migrate database/migrations
 python3 tests/portal.py
