@@ -134,6 +134,12 @@ async fn main() -> Result<()> {
         [mode, folder] if mode == "migrate" => {
             migrate(&connect().await?, Path::new(folder)).await?
         }
+        [mode] if mode=="site" && env::var("PGDATABASE").as_deref()==Ok("zeta_rust_site") => {
+            if sqlx::query_scalar::<_,bool>("select exists(select 1 from invoices where not livemode)").fetch_one(&connect().await?).await?{
+                return Err(invalid("Jangan gunakan database Sandbox untuk site").into());
+            }
+            portal::serve(connect().await?,false).await?;
+        }
         [mode] if mode=="portal" => {
             verify_test_database()?;
             portal::serve(connect().await?,false).await?;

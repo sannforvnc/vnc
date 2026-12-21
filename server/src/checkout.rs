@@ -93,6 +93,7 @@ pub async fn reserve(
     amount: i32,
     bearer: &str,
     minutes: i32,
+    live: bool,
 ) -> Result<String, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let (name, email) = sqlx::query_as::<_, (String, String)>(
@@ -104,8 +105,8 @@ pub async fn reserve(
     let code = &method.code;
     let qr = code == "qris";
     let stored = if qr { "qris_v2" } else { code };
-    if let Some(id)=sqlx::query_scalar("select id::text from invoices where uid=$1 and method=$2 and kind='topup' and gateway='fintar' and not livemode and (plan->>'price')::int=$3 and (status in ('CREATING','UNKNOWN') or (status='PENDING' and expires>now())) order by created desc limit 1").bind(uid).bind(stored).bind(amount).fetch_optional(&mut *tx).await?{return Ok(id)}
-    let id:String=sqlx::query_scalar("insert into invoices(id,uid,kind,gateway,method,livemode,fee_bearer,plan) values(gen_random_uuid(),$1,'topup','fintar',$2,false,$3,$4) returning id::text").bind(uid).bind(stored).bind(bearer).bind(json!({"price":amount,"name":"Deposit saldo"})).fetch_one(&mut *tx).await?;
+    if let Some(id)=sqlx::query_scalar("select id::text from invoices where uid=$1 and method=$2 and kind='topup' and gateway='fintar' and livemode=$4 and (plan->>'price')::int=$3 and (status in ('CREATING','UNKNOWN') or (status='PENDING' and expires>now())) order by created desc limit 1").bind(uid).bind(stored).bind(amount).bind(live).fetch_optional(&mut *tx).await?{return Ok(id)}
+    let id:String=sqlx::query_scalar("insert into invoices(id,uid,kind,gateway,method,livemode,fee_bearer,plan) values(gen_random_uuid(),$1,'topup','fintar',$2,$5,$3,$4) returning id::text").bind(uid).bind(stored).bind(bearer).bind(json!({"price":amount,"name":"Deposit saldo"})).bind(live).fetch_one(&mut *tx).await?;
     let customer = if qr {
         name.chars().take(120).collect()
     } else {
@@ -120,14 +121,14 @@ pub async fn reserve(
     tx.commit().await?;
     Ok(id)
 }
-fn valid(r: &RemoteInvoice, id: &str, b: &Value, min: i32, max: i32) -> bool {
+fn valid(r: &RemoteInvoice, id: &str, b: &Value, min: i32, max: i32, live: bool) -> bool {
     let price = &b["order_items"][0]["price"];
     r.id.strip_prefix("payreq_").is_some_and(|s| {
         !s.is_empty()
             && s.len() <= 150
             && s.bytes()
                 .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
-    }) && !r.livemode
+    }) && r.livemode == live
         && r.external_id == id
         && r.currency == "IDR"
         && r.status().is_some()
@@ -146,13 +147,13 @@ fn valid(r: &RemoteInvoice, id: &str, b: &Value, min: i32, max: i32) -> bool {
 }
 pub async fn issue(pool: &PgPool, api: &Fintar) -> Result<(), sqlx::Error> {
     for _ in 0..20 {
-        let Some(row)=sqlx::query("update fintar_creates set attempts=attempts+1,retry_at=now()+interval '30 seconds' where invoice=(select invoice from fintar_creates join invoices on invoice=id where retry_at<=now() and gateway='fintar' and not livemode and provider is null and status in ('UNKNOWN','CREATING') order by retry_at limit 1 for update of fintar_creates skip locked) returning invoice::text,body,minimum,maximum,attempts").fetch_optional(pool).await? else{break};
+        let Some(row)=sqlx::query("update fintar_creates set attempts=attempts+1,retry_at=now()+interval '30 seconds' where invoice=(select invoice from fintar_creates join invoices on invoice=id where retry_at<=now() and gateway='fintar' and livemode=$1 and provider is null and status in ('UNKNOWN','CREATING') order by retry_at limit 1 for update of fintar_creates skip locked) returning invoice::text,body,minimum,maximum,attempts").bind(api.live()).fetch_optional(pool).await? else{break};
         let id: String = row.get(0);
         let body: Value = row.get(1);
         let attempts: i32 = row.get(4);
         let mut tx = pool.begin().await?;
         let (error, retry) = match api.create(&id, &body).await {
-            Ok(r) if valid(&r, &id, &body, row.get(2), row.get(3)) => {
+            Ok(r) if valid(&r, &id, &body, row.get(2), row.get(3), api.live()) => {
                 let payment = instrument(&r);
                 sqlx::query("update invoices set provider=$2,total=$3,fee=$4,net=$5,expires=$6,payment=$7,status='PENDING' where id=$1::text::uuid and provider is null").bind(&id).bind(r.id).bind(r.amount).bind(r.fee).bind(r.net).bind(r.expires_at).bind(payment).execute(&mut *tx).await?;
                 (None, false)

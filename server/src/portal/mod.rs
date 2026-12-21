@@ -84,19 +84,26 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         return Err(crate::invalid("Periksa WEB_HOST dan ADMIN_HOST").into());
     }
     let port = env::var("PORT")?.parse::<u16>()?;
+    let live = !bridge && env::var("PGDATABASE").as_deref() == Ok("zeta_rust_site");
+    if live
+        && (env::var_os("ZETA_FIXTURE_PORT").is_some()
+            || env::var("FINTAR_SANDBOX").as_deref() != Ok("0"))
+    {
+        return Err(crate::invalid("Portal live menolak fixture dan pembayaran Sandbox").into());
+    }
+    let signing = if live {
+        "FINTAR_WEBHOOK_SECRET"
+    } else {
+        "FINTAR_WEBHOOK_SECRET_TEST"
+    };
     let api = match env::var("ZETA_FIXTURE_PORT") {
         Ok(p) => Some(Fintar::fixture(p.parse()?)?),
-        Err(_) if env::var("FINTAR_SANDBOX").as_deref() == Ok("1") => {
+        Err(_) if live || env::var("FINTAR_SANDBOX").as_deref() == Ok("1") => {
             let key = env::var("FINTAR_API_KEY").unwrap_or_default();
-            if key.trim().is_empty()
-                || env::var("FINTAR_WEBHOOK_SECRET_TEST")
-                    .unwrap_or_default()
-                    .trim()
-                    .is_empty()
-            {
+            if key.trim().is_empty() || env::var(signing).unwrap_or_default().trim().is_empty() {
                 None
             } else {
-                Some(Fintar::sandbox(key)?)
+                Some(Fintar::configured(key, live)?)
             }
         }
         Err(_) => None,
@@ -169,7 +176,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
             "/deposit",
             get(payment::deposit).post(payment::deposit_post),
         )
-        .route("/deposit/{id}", get(payment::invoice))
+        .route("/deposit/{id}", get(payment::invoice).post(payment::check))
         .route("/admin/pelanggan", get(members::list).post(members::change))
         .route("/admin/paket", get(plans::list).post(plans::change))
         .route("/admin/katalog", get(catalog::panel).post(catalog::toggle))
@@ -190,11 +197,11 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         .nest_service("/main/static", ServeDir::new("server/assets"))
         .nest_service("/assets", ServeDir::new("server/assets"));
     if app.api.is_some() {
-        let secret = env::var("FINTAR_WEBHOOK_SECRET_TEST")?;
+        let secret = env::var(signing)?;
         if secret.trim().is_empty() {
             return Err(crate::invalid("Secret uji kosong").into());
         }
-        router = router.merge(crate::fintar_webhook::routes(db.clone(), false, secret));
+        router = router.merge(crate::fintar_webhook::routes(db.clone(), live, secret));
     }
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     tokio::spawn(async move {
@@ -203,7 +210,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
                 if checkout::issue(&app.db, api).await.is_err() {
                     eprintln!("Gagal menerbitkan invoice")
                 }
-                if crate::fintar_poll::poll_once(&app.db, api, false)
+                if crate::fintar_poll::poll_once(&app.db, api, live)
                     .await
                     .is_err()
                 {

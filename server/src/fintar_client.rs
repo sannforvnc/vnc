@@ -86,14 +86,20 @@ pub struct Fintar {
 }
 
 impl Fintar {
-    pub fn sandbox(key: String) -> crate::Result<Self> {
-        if !key.strip_prefix("ft_test_").is_some_and(|tail| {
-            !tail.is_empty()
-                && tail
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-        }) {
-            return Err(crate::invalid("Staging hanya menerima kunci uji Fintar").into());
+    pub fn live(&self) -> bool {
+        self.key.starts_with("ft_live_")
+    }
+    pub fn configured(key: String, live: bool) -> crate::Result<Self> {
+        if !key
+            .strip_prefix(if live { "ft_live_" } else { "ft_test_" })
+            .is_some_and(|tail| {
+                !tail.is_empty()
+                    && tail
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+            })
+        {
+            return Err(crate::invalid("Mode dan kunci Fintar tidak sesuai").into());
         }
         Self::new(Url::parse("https://api.fintar.id/v1/transactions/")?, key)
     }
@@ -246,5 +252,20 @@ impl Fintar {
             });
         }
         serde_json::from_slice(&body).map_err(|_| ProviderError::named("invalid_response"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn mode_is_explicit() {
+        assert!(Fintar::configured("ft_test_demo".into(), true).is_err());
+        assert!(Fintar::configured("ft_live_demo".into(), false).is_err());
+        assert!(
+            Fintar::configured("ft_live_demo".into(), true)
+                .unwrap()
+                .live()
+        );
     }
 }

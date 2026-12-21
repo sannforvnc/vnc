@@ -14,7 +14,7 @@ pub(super) async fn deposit(
     };
     Ok(page(
         "Deposit",
-        html! {(menu())h1{"Deposit saldo"}
+        html! {(menu())h1{"Deposit saldo"}@if app.api.as_ref().is_some_and(|api|!api.live()){p.card{"Sandbox · hanya pembayaran simulasi."}}
         @if methods.is_empty(){p.card{"Pembayaran belum terhubung. " a href="/deposit"{"Coba lagi"}}}
         @else{form.card #deposit method="post"{
         h2{"1. Nominal"}div.row{@for n in [10000,25000,50000,100000]{button type="button" data-amount=(n){(rupiah(n))}}}
@@ -68,7 +68,16 @@ pub(super) async fn deposit_post(
             "Periksa batas nominal atau muat ulang tanggal pengiriman.",
         ));
     }
-    let id = checkout::reserve(&app.db, uid, &m, d.amount, &app.bearer, app.minutes).await?;
+    let id = checkout::reserve(
+        &app.db,
+        uid,
+        &m,
+        d.amount,
+        &app.bearer,
+        app.minutes,
+        api.live(),
+    )
+    .await?;
     Ok(Redirect::to(&format!("/deposit/{id}")).into_response())
 }
 pub(super) async fn invoice(
@@ -81,7 +90,7 @@ pub(super) async fn invoice(
     let status: &str = r.get("status");
     let payment: Value = r.get("payment");
     let pending = status == "PENDING" && r.get::<Option<bool>, _>("valid") == Some(true);
-    let refresh = pending || matches!(status, "CREATING" | "UNKNOWN");
+    let refresh = matches!(status, "PENDING" | "CREATING" | "UNKNOWN");
     Ok(page(
         "Pembayaran",
         html! {(menu())section.card.narrow #invoice aria-live="polite" hx-get=[refresh.then(||format!("/deposit/{id}"))] hx-trigger="every 8s" hx-select="#invoice" hx-swap="outerHTML"{
@@ -102,7 +111,30 @@ pub(super) async fn invoice(
         p{(payment["instructions"]["title"].as_str().unwrap_or(""))}
         @if let Some(steps)=payment["instructions"]["steps"].as_array(){ol{@for step in steps{li{(step.as_str().unwrap_or(""))}}}}
         }
+        @if refresh{form method="post" action=(format!("/deposit/{id}")){button{"Periksa status"}}}
         @if !refresh{a href="/deposit"{"Buat pembayaran baru"}}
         }},
     ))
+}
+
+pub(super) async fn check(
+    State(app): State<App>,
+    Extension(u): Extension<User>,
+    Path(id): Path<String>,
+) -> Result {
+    let uid = customer(&u)?;
+    auth::limit(&app.db, &digest(&format!("check:{uid}")), 20).await?;
+    let live = app
+        .api
+        .as_ref()
+        .ok_or(Error(503, "Pembayaran belum tersedia."))?
+        .live();
+    let mut tx = app.db.begin().await?;
+    let status=sqlx::query_scalar::<_,String>("select status from invoices where id::text=$1 and uid=$2 and kind='topup' and gateway='fintar' and livemode=$3 for update").bind(&id).bind(uid).bind(live).fetch_optional(&mut *tx).await?.ok_or(Error(404,"Invoice tidak ditemukan."))?;
+    if status != "PAID" {
+        sqlx::query("update invoices set payment_poll_attempt_at=null,payment_poll_verified_at=null where id::text=$1 and provider is not null and payment_poll_attempt_at<now()-interval '30 seconds'").bind(&id).execute(&mut *tx).await?;
+        sqlx::query("update fintar_creates c set retry_at=now() from invoices i where c.invoice=i.id and i.id::text=$1 and i.status='UNKNOWN' and i.provider is null and c.last_error in ('network','rate_limited','upstream') and c.retry_at is null and c.attempts<10 and i.created>now()-interval '15 minutes'").bind(&id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
+    Ok(Redirect::to(&format!("/deposit/{id}")).into_response())
 }

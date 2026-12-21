@@ -237,6 +237,8 @@ def exercise():
     wait(lambda: len(calls.get(key,[]))==2 and va in calls and failed in calls)
     assert len(calls)==3
     wait(lambda: "Unduh QR" in request("/deposit/"+key,cookie=cookie)[1])
+    request("/deposit/"+key,{},cookie,status=303)
+    request("/deposit/"+db("select gen_random_uuid()"),{},cookie,status=404)
     assert "123456789" in request("/deposit/"+va,cookie=cookie)[1]
     assert "Gagal" in request("/deposit/"+failed,cookie=cookie)[1]
     for sig in ["", "t="+str(int(time.time()))+",v1="+"a"*64]:
