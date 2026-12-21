@@ -20,8 +20,13 @@ pub(super) async fn index(State(app): State<App>, Extension(user): Extension<Use
     let stopped = if app.bridge {
         Vec::new()
     } else {
-        sqlx::query_as::<_, (String, String)>("select i.id::text,g.name from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game join game_files f on f.version=v.id where i.uid=$1 and i.ended is not null and i.region_id is null and i.created_by_admin is null and g.active and (g.owner is null or g.owner=$1) and not g.needs_network order by i.ended desc limit 30").bind(uid).fetch_all(&app.db).await?
+        sqlx::query_as::<_, (String, String)>("select i.id::text,g.name from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game join game_files f on f.version=v.id where i.uid=$1 and i.ended is not null and i.created_by_admin is null and g.active and (g.owner is null or g.owner=$1) and not g.needs_network order by i.ended desc limit 30").bind(uid).fetch_all(&app.db).await?
     };
+    let regions = sqlx::query_as::<_, (String, String)>(
+        "select id::text,name from emulator_regions where not draining order by name",
+    )
+    .fetch_all(&app.db)
+    .await?;
     let profiles = sqlx::query_scalar::<_, String>(
         "select name from emulator_profiles order by width desc,height desc,name",
     )
@@ -39,7 +44,7 @@ pub(super) async fn index(State(app): State<App>, Extension(user): Extension<Use
             @else{form #launch{h2{"Sesi baru"}
                 label{"Game" select name="game" required{@for (id,name,online) in games{option value=(id) disabled[online && !app.bridge]{(name)@if online && !app.bridge{" · perlu jaringan"}}}}}
                 label{"Perangkat" select name="profile" required{@for name in profiles{option{(name)}}}}
-                @if app.bridge{label{"Region" select name="region"{option value=""{"Utama"}}}}@else{fieldset{legend{"Region"}label{input type="radio" name="region" value="" checked;"Utama · lokal"}}}
+                @if app.bridge{label{"Region" select name="region"{option value=""{"Utama"}}}}@else{fieldset{legend{"Region"}label{input type="radio" name="region" value="" checked;"Utama · lokal"}@for (id,name) in regions{@if crate::slots::configured(&id){label{input type="radio" name="region" value=(id);(name)}}}}}
                 button{"Mulai bermain"}
             }}
         },

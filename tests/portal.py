@@ -294,6 +294,14 @@ def exercise():
         return request("/main/api/start",json.dumps({"game":1,"profile":"Nokia 240x320"}),cookie,status=status,headers=headers)[1]
     launch(422)
     db("update games set needs_network=false where id=1")
+    region="00000000-0000-4000-8000-000000000001"
+    db(f"insert into emulator_regions(id,name,max_instances) values('{region}','Jakarta',1)")
+    payload=json.dumps(dict(game=1,profile="Nokia 240x320",region=region))
+    remote=json.loads(request("/main/api/start",payload,cookie,headers=headers)[1])
+    assert (sandbox/"worker").read_text().strip()=="zeta-"+region
+    request("/main/api/session",json.dumps(remote),cookie,headers=headers)
+    db("update emulator_regions set draining=true")
+    request("/main/api/start",payload,cookie,status=409,headers=headers)
     (sandbox/"fail").touch()
     launch(503)
     assert db("select count(*) from emulator_instances where ended is null")=="0"
@@ -429,6 +437,7 @@ case $1 in
   ps) if [[ -e occupied ]]; then cat occupied; fi ;;
   volume) [[ $2 == inspect && -e volume-$3 ]] ;;
   create)
+    env | sed -n "s/^DOCKER_CONTEXT=//p" > worker
     for option in --network=none --read-only --cap-drop=ALL --user=12001:12001 --security-opt=no-new-privileges --memory=512m --pids-limit=128 --cpus=1; do
       [[ " $* " == *" $option "* ]] || exit 1
     done
@@ -464,7 +473,7 @@ if os.getenv("ZETA_SCREENS"):
         $$select pg_catalog.now()+hours*interval '1 hour' from fixture.clock$$;
         do $$begin execute format('alter database %I set search_path=fixture,pg_catalog,public',current_database()); end$$""")
 start=time.monotonic()
-portal_env=dict(os.environ,
+portal_env=dict(os.environ,ZETA_WORKERS="00000000-0000-4000-8000-000000000001",
     ZETA_SENDMAIL=str(mailer),PATH=str(sandbox)+os.pathsep+os.environ["PATH"],PLAYER_SECRET=secrets.token_hex(32),
     WEB_HOST=web,ADMIN_HOST=admin,SITE_FOUNDED_YEAR="2019",PORT=str(port),ZETA_FIXTURE_PORT=str(mock.server_port),
     EMAIL_PEPPER=pepper, FINTAR_WEBHOOK_SECRET_TEST=secret)
