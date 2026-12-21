@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 if [[ ${1:-} == sandbox ]]; then export CARGO_NET_OFFLINE=true; fi
 python3 tests/rust-install-preflight.py
+python3 tests/live-emulator-probe.py
 manifest=server/Cargo.toml
 cargo fmt --manifest-path "$manifest" --check
 cargo clippy --manifest-path "$manifest" --all-targets --locked -- -D warnings
