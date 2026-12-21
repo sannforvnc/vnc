@@ -1,11 +1,11 @@
 import http.client, json, os, secrets, socket, subprocess, time
 from pathlib import Path
 from urllib.parse import urlencode
-from ops import run,sql
+from ops import ROLE,run,sql
 
 def portal():
     db="zeta_rust_test_gate_"+secrets.token_hex(8)
-    run("runuser","-u","postgres","--","createdb","-O","zrust",db)
+    run("runuser","-u","postgres","--","createdb","-O",ROLE,db)
     proc=None
     instance=None
     try:
@@ -17,7 +17,7 @@ def portal():
         env=dict(PATH=os.environ["PATH"],PGDATABASE=db,ADMIN_EMAIL="probe@example.test",ADMIN_PASSWORD=password,
                  PORT=str(port),WEB_HOST=host,ADMIN_HOST="admin.example.test",PLAYER_SECRET=secrets.token_hex(32))
         def command(*args):
-            return ["runuser","-u","zrust","--","./zetavnc-port",*args]
+            return ["runuser","-u",ROLE,"-G","docker","--","./zetavnc-port",*args]
         subprocess.run(command("migrate","database/migrations"),env=env,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         del env["ADMIN_PASSWORD"]
         sql("""insert into users(name,email,hash,email_verified_at) select 'Probe',email,hash,now() from admins;

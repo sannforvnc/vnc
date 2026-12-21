@@ -4,19 +4,21 @@ from pathlib import Path
 from urllib.request import urlopen
 from urllib.parse import urlencode
 
+ROLE=os.getenv("ZETA_DB_ROLE","zrust")
+
 def run(*args):
     return subprocess.check_output(args,text=True,stderr=subprocess.DEVNULL).strip()
 
 def sql(query,db=None):
-    return run("runuser","-u","zrust","--","psql","-XAtq","-v","ON_ERROR_STOP=1","-d",db or os.environ["PGDATABASE"],"-c",query)
+    return run("runuser","-u",ROLE,"--","psql","-XAtq","-v","ON_ERROR_STOP=1","-d",db or os.environ["PGDATABASE"],"-c",query)
 
 def backup(restore):
-    archive=run("runuser","-u","zrust","--","env","PGDATABASE="+os.environ["PGDATABASE"],"bash","scripts/recovery.sh","backup","/opt/zeta-rust/backups")
+    archive=run("runuser","-u",ROLE,"--","env","PGDATABASE="+os.environ["PGDATABASE"],"bash","scripts/recovery.sh","backup","/opt/zeta-rust/backups")
     if restore:
         db="zeta_restore_"+secrets.token_hex(10)
-        run("runuser","-u","postgres","--","createdb","-O","zrust",db)
+        run("runuser","-u","postgres","--","createdb","-O",ROLE,db)
         try:
-            run("runuser","-u","zrust","--","pg_restore","--single-transaction","--no-owner","--no-privileges","-d",db,archive)
+            run("runuser","-u",ROLE,"--","pg_restore","--single-transaction","--no-owner","--no-privileges","-d",db,archive)
             if sql("select count(*) from migrations",db)!=sql("select count(*) from migrations"):
                 raise ValueError()
             sql("select count(*) from users",db)

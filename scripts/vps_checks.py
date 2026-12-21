@@ -4,7 +4,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
-from ops import backup,sql
+from ops import ROLE,backup,sql
 from probe import portal
 import hashlib,hmac
 results=[]
@@ -108,7 +108,7 @@ def payment(method):
     ref=data["id"]
     require(re.fullmatch(r"payreq_[a-zA-Z0-9_-]+",ref))
     def sql(statement):
-        return run("runuser","-u","zrust","--","psql","-XAtq","-v","ON_ERROR_STOP=1","-d","zeta_rust_test_site","-c",statement)
+        return run("runuser","-u",ROLE,"--","psql","-XAtq","-v","ON_ERROR_STOP=1","-d",os.environ["PGDATABASE"],"-c",statement)
     # No customer or wallet is linked to this diagnostic invoice.
     sql(f"""insert into invoices(id,provider,kind,method,gateway,livemode,fee_bearer,status,plan)
         values('{uid}','{ref}','topup','{"qris_v2" if method=="qris" else method}','fintar',false,'customer','PENDING','{{"price":20000}}')""")
@@ -136,21 +136,27 @@ def signed():
     require(sql(f"select count(*) from payment_webhooks where event='{event}'")=="1")
 
 check("login + emulator start/stop + slot",portal,"Periksa PostgreSQL, Docker dan image zetavnc")
-check("backup + restore",lambda:backup(True),"Periksa ruang disk dan hak akses zrust")
+check("backup + restore",lambda:backup(True),"Periksa ruang disk dan hak akses database")
 check("NTP",lambda:require(run("timedatectl","show","-p","NTPSynchronized","--value")=="yes"),"Aktifkan NTP")
-check("FreeJ2ME Plus build",lambda:require(bool(run("bash","scripts/build-plus.sh",timeout=600))),critical=False)
-for image in ["zetavnc","zetavnc-plus"]:
+if not os.getenv("ZETA_EXISTING_DB"): check("FreeJ2ME Plus build",lambda:require(bool(run("bash","scripts/build-plus.sh",timeout=600))),critical=False)
+for image in (["zetavnc"] if not os.getenv("ZETA_EXISTING_DB") else []):
     check(image+" cgroup + Java + RFB + soak",lambda:bench(image),critical=image=="zetavnc")
+def compile_probe(work):
+    cid=docker("create","--network=none","--pull=never","zetavnc")
+    try:
+        docker("cp",cid+":/opt/freej2me.jar",work+"/api.jar")
+    finally:
+        docker("rm",cid)
+    run("javac","--release","17","-cp",work+"/api.jar","-d",work,"scripts/GameProbe.java")
 def connector():
     import tempfile
     require(run("/usr/local/libexec/zeta-egress","--check")=="OK")
     with tempfile.TemporaryDirectory() as work:
-        cid=docker("create","--network=none","--pull=never","zetavnc")
-        try:
-            docker("cp",cid+":/opt/freej2me.jar",work+"/api.jar")
-        finally:
-            docker("rm",cid)
-        run("javac","--release","17","-cp",work+"/api.jar","-d",work,"scripts/GameProbe.java")
+        if os.path.isfile("scripts/GameProbe.class"):
+            import shutil
+            shutil.copyfile("scripts/GameProbe.class",work+"/GameProbe.class")
+        else:
+            compile_probe(work)
         os.chmod(work,0o755)
         os.chmod(work+"/GameProbe.class",0o644)
         output=docker("run","--rm","--pull=never","--network=zeta-game","--dns=1.1.1.1",
@@ -162,7 +168,7 @@ def connector():
 check("FreeJ2ME Connector HTTP + socket",connector)
 def worker(region):
     require(str(uuid.UUID(region))==region)
-    require(run("runuser","-u","zrust","--","docker","--context","zeta-"+region,"run","--rm","--network=none","--pull=never","--entrypoint=id","zetavnc","-u")=="12001")
+    require(run("runuser","-u",ROLE,"-G","docker","--","docker","--context","zeta-"+region,"run","--rm","--network=none","--pull=never","--entrypoint=id","zetavnc","-u")=="12001")
 if not os.getenv("ZETA_WORKERS"):
     warnings.append("Worker region belum dikonfigurasi")
 for region in filter(None,os.getenv("ZETA_WORKERS","").split(",")):

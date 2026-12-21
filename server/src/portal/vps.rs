@@ -96,7 +96,7 @@ pub(super) async fn change(
     admin::only(&u)?;
     let id = f.id.unwrap_or_default();
     if f.action == "managed" {
-        civo::Provider::configured(env::var("PGDATABASE").as_deref() == Ok("zeta_rust_site"))?
+        civo::Provider::configured(crate::live_site())?
             .approve(&app.db, &id, u.id)
             .await?;
         return Ok(Redirect::to("/admin/vps").into_response());

@@ -85,7 +85,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         return Err(crate::invalid("Periksa WEB_HOST dan ADMIN_HOST").into());
     }
     let port = env::var("PORT")?.parse::<u16>()?;
-    let live = !bridge && env::var("PGDATABASE").as_deref() == Ok("zeta_rust_site");
+    let live = !bridge && crate::live_site();
     if live
         && (env::var_os("ZETA_FIXTURE_PORT").is_some()
             || env::var("FINTAR_SANDBOX").as_deref() != Ok("0"))
@@ -109,12 +109,16 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         }
         Err(_) => None,
     };
+    // Sandbox webhooks can be verified without letting test money credit a live wallet.
+    let test_only = crate::upgrading() && !live;
     let bearer = env::var("FINTAR_FEE_BEARER").unwrap_or_else(|_| "customer".into());
     let minutes = env::var("FINTAR_VA_EXPIRES_MINUTES").map_or(Ok(1440), |v| v.parse::<i32>())?;
     if !matches!(bearer.as_str(), "customer" | "merchant") || !(1..=1440).contains(&minutes) {
         return Err(crate::invalid("Periksa konfigurasi pembayaran").into());
     }
-    if !bridge
+    let probe = env::var_os("ZETA_PROBE").is_some();
+    if !probe
+        && !bridge
         && (live && env::var_os("CIVO_TOKEN").is_some()
             || !live && env::var_os("ZETA_CIVO_FIXTURE_PORT").is_some())
     {
@@ -126,7 +130,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         db: db.clone(),
         customer,
         admin,
-        api,
+        api: if test_only { None } else { api },
         catalog: Default::default(),
         bearer,
         minutes,
@@ -149,7 +153,8 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         )
         .await?);
     }
-    if let (Ok(mailer), Ok(pepper)) = (env::var("ZETA_SENDMAIL"), env::var("EMAIL_PEPPER"))
+    if !probe
+        && let (Ok(mailer), Ok(pepper)) = (env::var("ZETA_SENDMAIL"), env::var("EMAIL_PEPPER"))
         && pepper.len() >= 32
         && std::path::Path::new(&mailer).is_absolute()
     {
@@ -208,7 +213,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         )
         .nest_service("/main/static", ServeDir::new("server/assets"))
         .nest_service("/assets", ServeDir::new("server/assets"));
-    if app.api.is_some() {
+    if app.api.is_some() || test_only {
         let secret = env::var(signing)?;
         if secret.trim().is_empty() {
             return Err(crate::invalid("Secret uji kosong").into());
@@ -216,31 +221,33 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         router = router.merge(crate::fintar_webhook::routes(db.clone(), live, secret));
     }
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
-    tokio::spawn(async move {
-        loop {
-            if let Some(api) = &app.api {
-                if checkout::issue(&app.db, api).await.is_err() {
-                    eprintln!("Gagal menerbitkan invoice")
+    if !probe {
+        tokio::spawn(async move {
+            loop {
+                if let Some(api) = &app.api {
+                    if checkout::issue(&app.db, api).await.is_err() {
+                        eprintln!("Gagal menerbitkan invoice")
+                    }
+                    if crate::fintar_poll::poll_once(&app.db, api, live)
+                        .await
+                        .is_err()
+                    {
+                        eprintln!("Gagal memeriksa pembayaran")
+                    }
                 }
-                if crate::fintar_poll::poll_once(&app.db, api, live)
-                    .await
-                    .is_err()
-                {
-                    eprintln!("Gagal memeriksa pembayaran")
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        });
+        tokio::spawn(async move {
+            loop {
+                engine::sweep(&db).await;
+                if slots::reconcile(&db).await.is_err() {
+                    eprintln!("Docker tidak tersedia, slot dipertahankan")
                 }
+                tokio::time::sleep(Duration::from_secs(30)).await;
             }
-            tokio::time::sleep(Duration::from_secs(2)).await;
-        }
-    });
-    tokio::spawn(async move {
-        loop {
-            engine::sweep(&db).await;
-            if slots::reconcile(&db).await.is_err() {
-                eprintln!("Docker tidak tersedia, slot dipertahankan")
-            }
-            tokio::time::sleep(Duration::from_secs(30)).await;
-        }
-    });
+        });
+    }
     axum::serve(
         listener,
         router

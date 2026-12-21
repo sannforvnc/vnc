@@ -134,6 +134,10 @@ async fn main() -> Result<()> {
         [mode, folder] if mode == "migrate" => {
             migrate(&connect().await?, Path::new(folder)).await?
         }
+        [mode] if mode=="upgrade" && upgrading() => {
+            if env::var_os("ZETA_FIXTURE_PORT").is_some() || env::var_os("ZETA_CIVO_FIXTURE_PORT").is_some(){return Err(invalid("Fixture tidak diizinkan").into());}
+            portal::serve(connect().await?,false).await?;
+        }
         [mode] if mode=="site" && env::var("PGDATABASE").as_deref()==Ok("zeta_rust_site") => {
             if sqlx::query_scalar::<_,bool>("select exists(select 1 from invoices where not livemode)").fetch_one(&connect().await?).await?{
                 return Err(invalid("Jangan gunakan database Sandbox untuk site").into());
@@ -207,4 +211,13 @@ async fn main() -> Result<()> {
         .into()),
     }
     Ok(())
+}
+
+fn upgrading() -> bool {
+    env::var("ZETA_EXISTING_DB")
+        .is_ok_and(|s| !s.is_empty() && env::var("PGDATABASE").as_ref() == Ok(&s))
+}
+fn live_site() -> bool {
+    env::var("PGDATABASE").as_deref() == Ok("zeta_rust_site")
+        || (upgrading() && env::var("FINTAR_SANDBOX").as_deref() == Ok("0"))
 }

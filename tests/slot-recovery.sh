@@ -3,7 +3,7 @@ set -euo pipefail
 [[ ${PGDATABASE:-} == zeta_rust_test_* ]]
 id=$(cat /proc/sys/kernel/random/uuid)
 pg(){ psql -XAtq -v ON_ERROR_STOP=1 -c "$1"; }
-container=$(docker run -d --name "zeta-$id" --network none --user 12001 --cap-drop=ALL --read-only ubuntu:22.04 sleep 120)
+container=$(docker run -d --name "zeta-$id" --network none --user 12001 --cap-drop=ALL --read-only --pull=never --entrypoint sleep zetavnc 120)
 pid=
 cleanup(){
   if [[ -n $pid ]]; then kill "$pid" || true; wait "$pid" || true; fi
