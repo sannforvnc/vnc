@@ -164,3 +164,49 @@ net['Options']['com.docker.network.bridge.enable_icc']='false'
 u.repair_bridge()
 assert sum('rm' in c for c in commands)==1
 print('PASS bridge reuse and protection for active endpoints')
+
+def google_update(root):
+    u.ROOT=root
+    u.CURRENT=root/'current'
+    u.CONF=root
+    u.BACKUPS=root/'backups'
+    u.BACKUPS.mkdir()
+    (u.CURRENT/'server/assets').mkdir(parents=True)
+    binary=u.CURRENT/'zetavnc-port'
+    binary.write_text('old')
+    (u.CURRENT/'server/assets/site.css').write_text('old')
+    old='PGDATABASE=existing\nWEB_HOST='+u.WEB+'\nPLAYER_SECRET=keep\n'
+    site=root/'site.env'
+    site.write_text(old)
+    legacy=root/'legacy'
+    legacy.write_text('VITE_FIREBASE_API_KEY=sample\nVITE_FIREBASE_AUTH_DOMAIN=sample.firebaseapp.com\nVITE_FIREBASE_APP_ID=1:1:web:test\nVITE_FIREBASE_PROJECT_ID=sample\nFIREBASE_PROJECT_ID=sample\n')
+    state=dict(env=str(legacy),db='existing')
+    calls=[]
+    fail=True
+    def run(*args,**kwargs):
+        calls.append(args)
+        if args[0]=='tar':
+            for f in args[6:]:
+                target=Path(args[5])/f
+                target.parent.mkdir(exist_ok=True,parents=True)
+                target.write_text('new')
+        if args[0]=='curl':
+            return '' if fail else '/assets/google.js'
+    u.run=run
+    u.download=lambda path:None
+    u.smoke=lambda *a:None
+    try: u.restore_google(state)
+    except RuntimeError: pass
+    else: raise AssertionError('Missing button did not roll back')
+    assert binary.read_text()=='old' and site.read_text()==old
+    assert not (u.CURRENT/'server/assets/google.js').exists()
+    fail=False
+    u.restore_google(state)
+    assert binary.read_text()=='new' and site.read_text().startswith(old)
+    assert u.parse(site.read_text())['FIREBASE_PROJECT_ID']=='sample'
+    calls.clear()
+    u.restore_google(state)
+    assert not calls
+
+with tempfile.TemporaryDirectory() as d: google_update(Path(d))
+print('PASS existing Rust Google login upgrade, rollback and repeat')

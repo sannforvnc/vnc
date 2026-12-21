@@ -8,8 +8,8 @@ import datetime, fcntl, hashlib, json, os, re, secrets, shutil, signal, socket, 
 from pathlib import Path
 from urllib.parse import urlsplit
 
-ASSET='914053365'
-SHA='b4c4717366ef618e7419f7c0a8486055804ae82a2eed6ba9bc1ce7be6e01a807'
+ASSET='914197560'
+SHA='1e671046e226100c964b247cba83ca648752069b5125ed60143c2a3066947bf1'
 WEB='zetavnc.zeetasi.cloud'
 ADMIN='admin.zeetasi.cloud'
 ROOT=Path('/opt/zeta-rust')
@@ -229,6 +229,17 @@ def backup(s):
 def original(s,name):
     return (Path(s['backup'])/s[name][1:]).read_bytes().decode()
 
+FIREBASE=('VITE_FIREBASE_API_KEY','VITE_FIREBASE_AUTH_DOMAIN','VITE_FIREBASE_PROJECT_ID',
+          'VITE_FIREBASE_APP_ID','FIREBASE_PROJECT_ID')
+
+def firebase(cfg):
+    values={k:cfg.get(k,'') for k in FIREBASE}
+    if not any(values.values()): return {}
+    need(all(re.fullmatch('[-A-Za-z0-9_.:]+',v) for v in values.values()) and
+         values['FIREBASE_PROJECT_ID']==values['VITE_FIREBASE_PROJECT_ID'],
+         'Konfigurasi Firebase lama belum lengkap atau ID proyek berbeda')
+    return values
+
 def configure(s,cfg):
     extra={k:v for k,v in cfg.items() if v and k in (
         'FINTAR_API_KEY','FINTAR_WEBHOOK_SECRET','FINTAR_WEBHOOK_SECRET_TEST',
@@ -236,6 +247,7 @@ def configure(s,cfg):
         'TELEGRAM_CHAT_ID','ZETA_WORKERS','VPS_SECRET_KEY','CIVO_TOKEN','CIVO_REGION',
         'CIVO_NETWORK','CIVO_FIREWALL','CIVO_IMAGE','CIVO_SIZE','CIVO_PLAN',
         'CIVO_ORDER_CENTS','ADMIN_ALLOWED_IPS','SITE_FOUNDED_YEAR','EMAIL_PEPPER','PLAYER_SECRET')}
+    extra.update(firebase(cfg))
     extra.setdefault('PLAYER_SECRET',secrets.token_hex(32))
     extra.setdefault('EMAIL_PEPPER',secrets.token_hex(32))
     if Path('/usr/sbin/sendmail').is_file(): extra['ZETA_SENDMAIL']='/usr/sbin/sendmail'
@@ -273,13 +285,65 @@ def repair_bridge():
     # Docker refuses removal if an endpoint joined since inspect. Never disconnect a client.
     run('docker','network','rm',net['Id'])
 
+def download(archive):
+    run('curl','-fsSL','--retry','3','-H','Accept: application/octet-stream',
+        'https://api.github.com/repos/sannforvnc/vnc/releases/assets/'+ASSET,'-o',str(archive),timeout=600)
+    need(hashlib.sha256(archive.read_bytes()).hexdigest()==SHA,'Checksum rilis tidak cocok')
+
+def restore_google(s):
+    # Existing Rust installation: replace the executable and the two assets only.
+    # No migrations, Nginx reload, Docker stop or legacy service restart.
+    envfile=CONF/'site.env'
+    saved=envfile.read_text()
+    current=parse(saved)
+    values=firebase(current) or firebase(parse(Path(s['env']).read_text()))
+    need(values,'Konfigurasi Firebase tidak tersedia di .env lama')
+    if current.get('ZETA_GOOGLE_RELEASE')==SHA:
+        smoke(s,True)
+        log('Login Google sudah terpasang.')
+        return
+    need(current.get('PGDATABASE')==s['db'] and current.get('WEB_HOST')==WEB,'Konfigurasi Rust berbeda')
+    smoke(s,True)
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        archive=Path(tmp)/'release'
+        download(archive)
+        files=['zetavnc-port','server/assets/google.js','server/assets/site.css']
+        run('tar','--no-same-owner','-xzpf',str(archive),'-C',tmp,*['./'+name for name in files])
+        b=Path(tempfile.mkdtemp(prefix='google-',dir=BACKUPS))
+        log('Backup portal: '+str(b))
+        shutil.copy2(envfile,b/'site.env')
+        for name in files:
+            target=CURRENT/name
+            if target.exists(): shutil.copy2(target,b/target.name)
+        try:
+            for name in files:
+                (Path(tmp)/name).replace(CURRENT/name)
+            updated=remove_env(saved,{*FIREBASE,'ZETA_GOOGLE_RELEASE'}).rstrip('\n')+'\n'
+            atomic(envfile,updated+''.join(k+'='+v+'\n' for k,v in values.items())+'ZETA_GOOGLE_RELEASE='+SHA+'\n')
+            run('systemctl','restart',UNIT)
+            smoke(s,True)
+            for path in ('masuk','daftar'):
+                body=run('curl','-fsS','--max-time','6','--resolve',WEB+':443:127.0.0.1','https://'+WEB+'/'+path)
+                need('/assets/google.js' in body,'Tombol Google tidak muncul')
+            run('curl','-fsS','--max-time','6','--resolve',WEB+':443:127.0.0.1','https://'+WEB+'/assets/google.js')
+        except BaseException:
+            for name in files:
+                target=CURRENT/name
+                if (b/target.name).exists():
+                    shutil.copy2(b/target.name,Path(tmp)/target.name)
+                    (Path(tmp)/target.name).replace(target)
+                else: target.unlink(missing_ok=True)
+            atomic(envfile,saved)
+            run('systemctl','restart',UNIT)
+            smoke(s,True)
+            raise
+    log('Login Google aktif di /masuk dan /daftar.')
+
 def prepare(s,cfg):
     log('3. Verifikasi rilis Rust dan kapasitas VPS')
     with tempfile.TemporaryDirectory() as tmp:
         archive=Path(tmp)/'release'
-        run('curl','-fsSL','--retry','3','-H','Accept: application/octet-stream',
-            'https://api.github.com/repos/sannforvnc/vnc/releases/assets/'+ASSET,'-o',str(archive),timeout=600)
-        need(hashlib.sha256(archive.read_bytes()).hexdigest()==SHA,'Checksum rilis tidak cocok')
+        download(archive)
         ROOT.mkdir(exist_ok=True)
         ROOT.chmod(0o755)
         with tempfile.TemporaryDirectory(dir=ROOT) as work:
@@ -498,8 +562,7 @@ def main():
             if not reverting: log('Upgrade sebelumnya terputus. Ulangi setelah memeriksa log.'); return 1
             return 0
         if prev['phase']=='active':
-            smoke(prev,True)
-            log('Rust sudah aktif. Backup: '+prev['backup'])
+            restore_google(prev)
             return 0
     else:
         need(not reverting,'Tidak ada upgrade untuk di-rollback')
