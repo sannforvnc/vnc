@@ -146,7 +146,7 @@ def exercise():
     token=r.getheader("Set-Cookie")
     assert all(s in token for s in ["SameSite=Lax","HttpOnly","Secure","Max-Age=2592000"])
     cookie=token.split(";")[0]
-    for page in ["/","/game","/main/","/sesi","/voucher","/bantuan","/akun","/deposit","/paket"]:
+    for page in ["/","/game","/main/","/sesi","/voucher","/bantuan","/akun","/deposit","/paket","/cloud","/vps"]:
         _,text=request(page,cookie=cookie)
         assert not re.search(r"\b(ram|disk|cpu|vcpu|load|ip|provider|2fa|otp)\b",text,re.I)
     assert "5.678" in request("/deposit",cookie=cookie)[1]
@@ -221,7 +221,8 @@ def exercise():
     assert "Demo" not in request("/game",cookie=cookie)[1]
     if os.getenv("ZETA_SCREENS"):
         from screens import capture
-        capture({"/landing":request("/")[1],"/deposit":request("/deposit",cookie=cookie)[1],
+        capture({"/landing":request("/")[1],"/beranda":request("/",cookie=cookie)[1],
+                 "/cloud":request("/cloud",cookie=cookie)[1],"/vps":request("/vps",cookie=cookie)[1],"/deposit":request("/deposit",cookie=cookie)[1],
                  "/paket":request("/paket",cookie=cookie)[1],"/admin":request("/admin",cookie=root,host=admin)[1]})
 
     def deposit(amount,method="qris",status=303):

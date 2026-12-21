@@ -30,6 +30,8 @@ pub(super) async fn home(State(app): State<App>, user: Option<Extension<User>>) 
  div.grid{article.card{small{"Saldo tersedia"}h2{(rupiah(balance))}a.btn href="/deposit"{"Deposit"}}
  article.card{small{"Paket aktif"}h2{(plan.unwrap_or("Belum ada".into()))}@if let Some(t)=end{p{"Hingga "(t)" WIB"}}a href="/paket"{"Pilih paket →"}}
  article.card{small{"Slot emulator"}h2{(used)" / "(slots)" terpakai"}a href="/sesi"{"Lihat sesi →"}}}
+ h2{"Akses cepat"}div.grid{
+ @for (path,title,desc) in [("/main/","Buka pemutar","Mulai game atau lanjutkan sesi."),("/vps","VPS saya","Lihat status aktivasi dan akses."),("/cloud","Akun cloud","Cek stok dan riwayat pembelian."),("/bantuan","Pusat bantuan","Kirim tiket atau baca balasan.")]{a.card.shortcut href=(path){strong{(title)" →"}span{(desc)}}}}
  h2{"Notifikasi"}@for n in notices{p.card{(n)}}}).into_response());
     }
     Ok(page("Sewa emulator Java",html!{
@@ -38,6 +40,8 @@ pub(super) async fn home(State(app): State<App>, user: Option<Extension<User>>) 
  div.art aria-hidden="true"{div.orbit{}div.pad{span{"✚"}b{"● ●"}}}}
  @if !announcement.is_empty(){p.card{(announcement)}}
  section.steps{@for (n,title,text) in [("01","Pilih paket","Tentukan masa aktif dan slot."),("02","Isi saldo","Gunakan QRIS atau transfer bank."),("03","Mulai bermain","Pilih game dari koleksimu.")]{div{small{(n)}strong{(title)}p{(text)}}}}
+ h2{"Layanan ZetaVNC"}div.grid{
+ @for (title,text) in [("Emulator","Pilih game, perangkat, dan region. Lanjutkan sesi dari browser."),("Sewa VPS","Pesan dengan saldo dan gunakan kunci publik SSH milikmu."),("Akun cloud","Beli dari stok tersedia dan buka akses dengan sandi akun.")]{a.card.shortcut href="/masuk"{strong{(title)" →"}span{(text)}}}}
  h2 #harga{"Paket sewa"}(prices(db,false).await?)
  h2{"Pertanyaan umum"}details{summary{"Apakah harus memasang aplikasi?"}p{"Tidak. Buka portal dari browser untuk mengakses emulator."}}
  details{summary{"Apa itu slot?"}p{"Setiap slot dapat menjalankan satu sesi dalam waktu bersamaan."}}
@@ -60,7 +64,7 @@ pub(super) async fn section(
     let db = &app.db;
     let content = match path.as_str() {
         "paket" => {
-            html! {h1{"Paket sewa"}p{"Pembelian berikutnya menambah durasi. Slot baru berlaku saat periode baru dimulai."}(prices(db,true).await?)}
+            html! {h1{"Pilih paket sewa"}a href="/deposit"{"Isi saldo →"}p{"Pembelian berikutnya menambah durasi. Slot baru berlaku saat periode baru dimulai."}(prices(db,true).await?)}
         }
         "voucher" => {
             html! {h1{"Tukar voucher"}form.card method="post"{label{"Kode voucher" input required name="text" minlength="16" maxlength="64";}button{"Tukarkan"}}}
@@ -74,7 +78,7 @@ pub(super) async fn section(
         }
         "akun" => {
             let devices=sqlx::query_as::<_,(String,String)>("select coalesce(device,'Perangkat'),to_char(expires at time zone 'Asia/Jakarta','DD Mon YYYY HH24:MI') from tokens where uid=$1 and expires>now() order by expires desc").bind(uid).fetch_all(db).await?;
-            html! {h1{"Akun"}
+            html! {h1{"Pengaturan akun"}
             form.card method="post" action="/akun/sandi"{
                 h2{"Ganti kata sandi"}
                 label{"Kata sandi lama" input type="password" autocomplete="current-password" name="current" required;}

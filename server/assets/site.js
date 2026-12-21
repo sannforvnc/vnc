@@ -68,3 +68,20 @@ if (upload) upload.onsubmit = async event => {
     upload.querySelector('output').textContent = 'Koneksi terputus. Periksa katalog sebelum mengulang.'
   } finally { button.disabled = false }
 }
+
+for (const menu of document.querySelectorAll('.menu')) {
+  for (const link of menu.querySelectorAll('a')) {
+    if (link.pathname === location.pathname) link.setAttribute('aria-current', 'page')
+  }
+  if (menu.childElementCount <= 4) continue
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.textContent = 'Semua menu'
+  button.setAttribute('aria-expanded', 'false')
+  button.onclick = () => {
+    const open = button.getAttribute('aria-expanded') !== 'true'
+    button.setAttribute('aria-expanded', String(open))
+    button.textContent = open ? 'Ringkas menu' : 'Semua menu'
+  }
+  menu.append(button)
+}
