@@ -55,11 +55,13 @@ if [[ $mode == --apply ]]; then
   docker network inspect zeta-game >/dev/null 2>&1 || "${network[@]}" >/dev/null
 fi
 [[ $(cat /proc/sys/net/bridge/bridge-nf-call-iptables) == 1 ]]
-docker network inspect zeta-game | node -e '
-const [n] = JSON.parse(require("fs").readFileSync(0));
-if(!n || n.Driver!=="bridge" || n.EnableIPv6!==false || n.Internal || n.IPAM.Config.length!==1 ||
- n.IPAM.Config[0].Subnet!==process.argv[1] || n.Options["com.docker.network.bridge.enable_icc"]!=="false" ||
- n.Options["com.docker.network.bridge.name"]!==process.argv[2]) process.exit(1)' "$subnet" "$bridge"
+docker network inspect zeta-game | python3 -c '
+import json,sys
+n, = json.load(sys.stdin)
+if (n["Driver"]!="bridge" or n["EnableIPv6"] is not False or n["Internal"] or
+    len(n["IPAM"]["Config"])!=1 or n["IPAM"]["Config"][0]["Subnet"]!=sys.argv[1] or
+    n["Options"]["com.docker.network.bridge.enable_icc"]!="false" or
+    n["Options"]["com.docker.network.bridge.name"]!=sys.argv[2]): sys.exit(1)' "$subnet" "$bridge"
 if [[ $mode == --apply ]]; then
   before=$(iptables -w 3 -S)
   if ! rules | iptables-restore -w 3 --test --noflush 2>/dev/null; then limiter=recent; fi

@@ -59,7 +59,8 @@ def bench(image):
         docker("rm","-f",cid)
 
 def network(probe):
-    return docker("run","--rm","--pull=never","--network=bridge","--cap-drop=ALL","--read-only","--user=12001",
+    require(run("/usr/local/libexec/zeta-egress","--check")=="OK")
+    return docker("run","--rm","--pull=never","--network=zeta-game","--dns=1.1.1.1","--cap-drop=ALL","--read-only","--user=12001",
                   "--entrypoint=bash","zetavnc","-ec",probe)
 
 class Direct(HTTPRedirectHandler):
@@ -114,6 +115,11 @@ check("NTP",lambda:require(run("timedatectl","show","-p","NTPSynchronized","--va
 check("FreeJ2ME Plus build",lambda:require(bool(run("bash","scripts/build-plus.sh",timeout=600))))
 for image in ["zetavnc","zetavnc-plus"]:
     check(image+" cgroup + Java + RFB + soak",lambda:bench(image))
+def worker(region):
+    require(str(uuid.UUID(region))==region)
+    require(run("runuser","-u","zrust","--","docker","--context","zeta-"+region,"run","--rm","--network=none","--pull=never","--entrypoint=id","zetavnc","-u")=="12001")
+for region in filter(None,os.getenv("ZETA_WORKERS","").split(",")):
+    check("Worker "+region,lambda:worker(region))
 check("bridge DNS",lambda:network("getent hosts example.com >/dev/null"))
 check("egress TCP socket",lambda:network("timeout 6 bash -c 'exec 3<>/dev/tcp/example.com/443'"))
 check("HTTP",lambda:network("exec 3<>/dev/tcp/example.com/80; printf 'HEAD / HTTP/1.0\\r\\nHost: example.com\\r\\n\\r\\n' >&3; read -rt 8 line <&3; [[ $line == HTTP/* ]]"))

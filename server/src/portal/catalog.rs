@@ -19,8 +19,8 @@ pub(super) async fn panel(
             a href="/admin"{"← Ringkasan"}h1{"Katalog dan sesi"}
             form.card #upload method="post" enctype="multipart/form-data"{
                 label{"Nama game" input required name="title" maxlength="80";}
-                label{"JAR offline · maksimal 10 MiB" input required type="file" name="jar" accept=".jar";}
-                button{"Terbitkan"} output role="status"{}
+                label{"JAR · maksimal 10 MiB" input required type="file" name="jar" accept=".jar";}
+                label{input type="checkbox" name="online";" Izinkan jaringan game terbatas"}button{"Terbitkan"} output role="status"{}
             }
             @for (id,name,active) in games{
                 form.card.row method="post"{strong{(name)}input type="hidden" name="id" value=(id);
@@ -36,6 +36,8 @@ pub(super) async fn panel(
 #[derive(Deserialize)]
 pub(super) struct Title {
     title: String,
+    #[serde(default)]
+    online: bool,
 }
 pub(super) async fn upload(
     State(app): State<App>,
@@ -55,10 +57,12 @@ pub(super) async fn upload(
         return Err(Error(400, "Periksa nama dan berkas JAR."));
     }
     let mut tx = app.db.begin().await?;
-    let id: i32 = sqlx::query_scalar("insert into games(name) values($1) returning id")
-        .bind(name)
-        .fetch_one(&mut *tx)
-        .await?;
+    let id: i32 =
+        sqlx::query_scalar("insert into games(name,needs_network) values($1,$2) returning id")
+            .bind(name)
+            .bind(data.online)
+            .fetch_one(&mut *tx)
+            .await?;
     let version: i32 = sqlx::query_scalar(
         "insert into game_versions(game,sha,bytes) values($1,$2,$3) returning id",
     )

@@ -26,7 +26,7 @@ cd "$(dirname "$(readlink -f "$0")")/.."
 [[ ${FINTAR_WEBHOOK_SECRET_TEST:-} =~ ^[a-zA-Z0-9_.=-]*$ ]]
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y postgresql docker.io nginx certbot python3-certbot-nginx curl openssl python3 unzip postfix ant openjdk-17-jdk-headless git
+apt-get install -y iptables postgresql docker.io nginx certbot python3-certbot-nginx curl openssl python3 unzip postfix ant openjdk-17-jdk-headless git
 systemctl enable --now postgresql docker nginx
 useradd -r -M -G docker -s /usr/sbin/nologin zrust
 install -d "$root/releases" "$conf"
@@ -47,6 +47,7 @@ cat > "$conf/site.env" <<ENV
 WEB_HOST=$web
 ADMIN_HOST=$admin
 PGDATABASE=$db
+GAME_NETWORK=restricted
 PLAYER_SECRET=$(openssl rand -hex 32)
 EMAIL_PEPPER=$(openssl rand -hex 32)
 ZETA_SENDMAIL=/usr/sbin/sendmail
@@ -103,5 +104,7 @@ nginx -t
 systemctl reload nginx
 certbot --nginx --redirect --non-interactive --agree-tos -m "$ADMIN_EMAIL" -d "$web" -d "$admin"
 bash deployment/scripts/emulator.sh
+bash deployment/scripts/setup-egress.sh
+/usr/local/libexec/zeta-egress --check
 bash scripts/update.sh "$@"
 echo "Sandi awal: $conf/initial-password"

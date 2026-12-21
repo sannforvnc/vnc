@@ -119,10 +119,12 @@ pub(super) async fn start(
     }
     let region = data.region;
     capacity(&mut tx, &region).await?;
-    let (id,w,h,jar)=sqlx::query_as::<_,(String,i32,i32,Vec<u8>)>("with booked as (insert into emulator_instances(id,uid,version,profile,width,height,state,region_id) select gen_random_uuid(),$1,g.current_id,p.name,p.width,p.height,'Starting',nullif($4,'')::uuid from games g join game_files f on f.version=g.current_id cross join emulator_profiles p where g.active and (g.owner is null or g.owner=$1) and g.id=$2 and not needs_network and p.name=$3 and p.width between 96 and 640 and p.height between 96 and 800 and length(f.jar) between 1 and 10485760 returning *) select id::text,width,height,jar from booked join game_files using(version)").bind(uid).bind(data.game).bind(data.profile).bind(&region).fetch_optional(&mut *tx).await?.ok_or(Error(422,"Game tidak tersedia atau membutuhkan jaringan."))?;
+    let (id,w,h,jar)=sqlx::query_as::<_,(String,i32,i32,Vec<u8>)>("with booked as (insert into emulator_instances(id,uid,version,profile,width,height,state,region_id) select gen_random_uuid(),$1,g.current_id,p.name,p.width,p.height,'Starting',nullif($4,'')::uuid from games g join game_files f on f.version=g.current_id cross join emulator_profiles p where g.active and (g.owner is null or g.owner=$1) and g.id=$2 and p.name=$3 and p.width between 96 and 640 and p.height between 96 and 800 and length(f.jar) between 1 and 10485760 returning *) select id::text,width,height,jar from booked join game_files using(version)").bind(uid).bind(data.game).bind(data.profile).bind(&region).fetch_optional(&mut *tx).await?.ok_or(Error(422,"Game tidak tersedia atau membutuhkan jaringan."))?;
+    let online=sqlx::query_scalar::<_,bool>("select g.needs_network and g.owner is null from games g join game_versions v on g.id=v.game join emulator_instances i on i.version=v.id where i.id::text=$1").bind(&id).fetch_one(&mut *tx).await?;
+    let net = network(&region, online).await?;
     let password = key(&id)?;
     tx.commit().await?;
-    launch(app, id, w, h, jar, password, region).await
+    launch(app, id, w, h, jar, password, (region, net)).await
 }
 
 pub(super) async fn restart(
@@ -142,7 +144,7 @@ pub(super) async fn restart(
             "Periksa masa aktif paket dan ketersediaan slot.",
         ));
     }
-    let (id,w,h,jar,region)=sqlx::query_as::<_,(String,i32,i32,Vec<u8>,String)>("select i.id::text,i.width,i.height,f.jar,coalesce(i.region_id::text,'') from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game join game_files f on f.version=v.id where i.id::text=$1 and i.uid=$2 and i.ended is not null and i.created_by_admin is null and g.active and (g.owner is null or g.owner=$2) and not g.needs_network and i.width between 96 and 640 and i.height between 96 and 800 and length(f.jar) between 1 and 10485760 for update of i").bind(&data.id).bind(uid).fetch_optional(&mut *tx).await?.ok_or(Error(409,"Sesi tidak tersedia untuk dimulai kembali."))?;
+    let (id,w,h,jar,region)=sqlx::query_as::<_,(String,i32,i32,Vec<u8>,String)>("select i.id::text,i.width,i.height,f.jar,coalesce(i.region_id::text,'') from emulator_instances i join game_versions v on v.id=i.version join games g on g.id=v.game join game_files f on f.version=v.id where i.id::text=$1 and i.uid=$2 and i.ended is not null and i.created_by_admin is null and g.active and (g.owner is null or g.owner=$2) and i.width between 96 and 640 and i.height between 96 and 800 and length(f.jar) between 1 and 10485760 for update of i").bind(&data.id).bind(uid).fetch_optional(&mut *tx).await?.ok_or(Error(409,"Sesi tidak tersedia untuk dimulai kembali."))?;
     capacity(&mut tx, &region).await?;
     let volume = format!("zeta-{id}");
     if !matches!(timeout(Duration::from_secs(5),docker(&region).args(["volume","inspect",&volume]).status()).await,Ok(Ok(status)) if status.success())
@@ -166,6 +168,8 @@ pub(super) async fn restart(
             "Kontainer sesi masih ada atau Docker tidak dapat diperiksa.",
         ));
     }
+    let online=sqlx::query_scalar::<_,bool>("select g.needs_network and g.owner is null from games g join game_versions v on g.id=v.game join emulator_instances i on i.version=v.id where i.id::text=$1").bind(&id).fetch_one(&mut *tx).await?;
+    let net = network(&region, online).await?;
     let password = key(&id)?;
     sqlx::query(
         "update emulator_instances set ended=null,started=now(),state='Starting' where id::text=$1",
@@ -174,7 +178,7 @@ pub(super) async fn restart(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    launch(app, id, w, h, jar, password, region).await
+    launch(app, id, w, h, jar, password, (region, net)).await
 }
 
 async fn launch(
@@ -184,7 +188,7 @@ async fn launch(
     h: i32,
     jar: Vec<u8>,
     password: String,
-    region: String,
+    (region, net): (String, Vec<&'static str>),
 ) -> Result {
     // Complete startup or cleanup even if the browser disconnects.
     tokio::spawn(async move{
@@ -192,7 +196,7 @@ async fn launch(
         let boot=async {
             // Separate creation from start: a slow image unpack must never launch
             // a game after the startup timeout has already released its slot.
-            let created = docker(&region).args(["create","--pull=never","--rm","--init","-i","--name",&name,"--network=none","--user=12001:12001","--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--memory=512m","--cpus=1","--pids-limit=128","--tmpfs","/tmp:size=64m,mode=1777","--log-opt","max-size=5m","--log-opt","max-file=2","-v",&format!("{name}:/save"),"zetavnc",&w.to_string(),&h.to_string()]).status().await.map_err(|_| FAILED)?;
+            let created = docker(&region).args(["create","--pull=never","--rm","--init","-i","--name",&name]).args(net).args(["--user=12001:12001","--read-only","--cap-drop=ALL","--security-opt=no-new-privileges","--memory=512m","--cpus=1","--pids-limit=128","--tmpfs","/tmp:size=64m,mode=1777","--log-opt","max-size=5m","--log-opt","max-file=2","-v",&format!("{name}:/save"),"zetavnc",&w.to_string(),&h.to_string()]).status().await.map_err(|_| FAILED)?;
             if !created.success() { return Err(FAILED); }
             let mut child=docker(&region).args(["start","-ai",&name]).stdin(Stdio::piped()).spawn().map_err(|_|FAILED)?;
             let mut input=child.stdin.take().ok_or(FAILED)?;
@@ -288,4 +292,29 @@ async fn capacity(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, region: &str) 
  return Err(Error(409,"Region penuh atau tidak tersedia."))
  }
     Ok(())
+}
+async fn network(region: &str, online: bool) -> Result<Vec<&'static str>> {
+    if !online {
+        return Ok(vec!["--network=none"]);
+    }
+    let unavailable = Error(422, "Jaringan game belum terverifikasi di region ini.");
+    if env::var("GAME_NETWORK").as_deref() != Ok("restricted") {
+        return Err(unavailable);
+    }
+    // Each worker exposes its own systemd verification socket through a trusted SSH tunnel.
+    let path = if region.is_empty() {
+        "/run/zeta-egress.sock".into()
+    } else {
+        format!("/run/zeta-egress-{region}.sock")
+    };
+    let check = async {
+        let mut sock = tokio::net::UnixStream::connect(path).await?;
+        let mut buf = Vec::new();
+        (&mut sock).take(4).read_to_end(&mut buf).await?;
+        Ok::<_, std::io::Error>(buf)
+    };
+    if !matches!(timeout(Duration::from_secs(4),check).await,Ok(Ok(b)) if b==b"OK\n") {
+        return Err(unavailable);
+    }
+    Ok(vec!["--network=zeta-game", "--dns=1.1.1.1"])
 }

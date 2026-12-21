@@ -8,7 +8,7 @@ exec > >(tee "$log") 2>&1
 if [[ -f /etc/zeta-rust/site.env ]]; then
   while IFS='=' read -r key value; do
     case "$key" in
-      WEB_HOST|FINTAR_API_KEY|FINTAR_WEBHOOK_SECRET_TEST) [[ -n ${!key:-} ]] || export "$key=$value" ;;
+      ZETA_WORKERS|WEB_HOST|FINTAR_API_KEY|FINTAR_WEBHOOK_SECRET_TEST) [[ -n ${!key:-} ]] || export "$key=$value" ;;
     esac
   done < /etc/zeta-rust/site.env
 fi

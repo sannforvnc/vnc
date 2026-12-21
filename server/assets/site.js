@@ -61,7 +61,7 @@ if (upload) upload.onsubmit = async event => {
   const button = upload.querySelector('button')
   button.disabled = true
   try {
-    const res = await fetch('/admin/jar?' + new URLSearchParams({title:data.get('title')}), {method:'POST',body:data.get('jar')})
+    const res = await fetch('/admin/jar?' + new URLSearchParams({title:data.get('title'),online:data.has('online')}), {method:'POST',body:data.get('jar')})
     if (res.status === 201) return location.reload()
     upload.querySelector('output').textContent = 'Gagal. Periksa berkas, ukuran dan sesi admin.'
   } catch {
