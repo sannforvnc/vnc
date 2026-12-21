@@ -20,6 +20,7 @@ mod catalog;
 mod civo;
 mod cloud;
 mod engine;
+mod google;
 mod members;
 mod pages;
 mod payment;
@@ -182,6 +183,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         .route("/cloud/akses", post(cloud::reveal))
         .route("/kebijakan", get(pages::policy))
         .route("/status", get(pages::status))
+        .route("/masuk/google", post(google::login))
         .route("/masuk", get(auth::login_form).post(auth::login))
         .route("/daftar", get(account::form).post(account::submit))
         .route("/lupa", get(account::form).post(account::submit))
@@ -258,6 +260,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
     Ok(())
 }
 async fn headers(req: Request, next: Next) -> Response {
+    let popup = matches!(req.uri().path(), "/masuk" | "/daftar") && google::enabled_for(&req);
     let mut res = next.run(req).await;
     for (k, v) in [
         ("cache-control", "no-store"),
@@ -270,6 +273,13 @@ async fn headers(req: Request, next: Next) -> Response {
     ] {
         res.headers_mut()
             .insert(k, axum::http::HeaderValue::from_static(v));
+    }
+    if popup {
+        res.headers_mut().insert(
+            "cross-origin-opener-policy",
+            axum::http::HeaderValue::from_static("same-origin-allow-popups"),
+        );
+        res.headers_mut().insert("content-security-policy",axum::http::HeaderValue::from_static("default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; img-src 'self' data:; script-src 'self' https://apis.google.com; frame-src https://accounts.google.com https://*.firebaseapp.com; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com https://*.firebaseapp.com"));
     }
     res
 }

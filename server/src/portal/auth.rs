@@ -78,7 +78,7 @@ pub(super) async fn guard(State(app): State<App>, mut req: Request, next: Next) 
     if !signed
         && !matches!(
             path,
-            "/masuk" | "/kebijakan" | "/status" | "/daftar" | "/lupa"
+            "/masuk" | "/masuk/google" | "/kebijakan" | "/status" | "/daftar" | "/lupa"
         )
         && (admin || path != "/")
     {
@@ -96,7 +96,7 @@ pub(super) async fn guard(State(app): State<App>, mut req: Request, next: Next) 
 pub(super) async fn login_form(Extension(Host(admin)): Extension<Host>) -> Markup {
     page(
         "Masuk",
-        html! {section.card.narrow{small{(if admin{"ADMIN"}else{"PELANGGAN"})}h1{"Selamat datang kembali"}form method="post"{
+        html! {section.card.narrow{small{(if admin{"ADMIN"}else{"PELANGGAN"})}h1{"Selamat datang kembali"}@if !admin{(google::button())}form method="post"{
         label{"Email" input type="email" name="email" autocomplete="username" required;}
         label{"Kata sandi" input type="password" name="password" autocomplete="current-password" required;}
         @if !admin{label{input type="checkbox" name="remember";" Ingat saya selama 30 hari"}}
@@ -141,16 +141,7 @@ pub(super) async fn login(
         .ok_or_else(bad)?;
     let mut tx = app.db.begin().await?;
     let saved = hash.clone();
-    if !tokio::task::spawn_blocking(move || {
-        PasswordHash::new(&hash).is_ok_and(|h| {
-            Argon2::default()
-                .verify_password(data.password.as_bytes(), &h)
-                .is_ok()
-        })
-    })
-    .await
-    .unwrap_or(false)
-    {
+    if !password_valid(hash, data.password).await {
         return Err(bad());
     }
     let check = if admin {
@@ -167,8 +158,36 @@ pub(super) async fn login(
     {
         return Err(bad());
     }
+    session(
+        tx,
+        &headers,
+        id,
+        admin,
+        !admin && data.remember.is_some(),
+        key,
+    )
+    .await
+}
+pub(super) async fn password_valid(hash: String, password: String) -> bool {
+    tokio::task::spawn_blocking(move || {
+        PasswordHash::new(&hash).is_ok_and(|h| {
+            Argon2::default()
+                .verify_password(password.as_bytes(), &h)
+                .is_ok()
+        })
+    })
+    .await
+    .unwrap_or(false)
+}
+pub(super) async fn session(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    headers: &HeaderMap,
+    id: i32,
+    admin: bool,
+    remember: bool,
+    key: String,
+) -> Result {
     let token = random()?;
-    let remember = !admin && data.remember.is_some();
     let device = headers
         .get(header::USER_AGENT)
         .and_then(|h| h.to_str().ok())

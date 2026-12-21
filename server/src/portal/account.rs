@@ -27,7 +27,7 @@ pub(super) async fn form(
     };
     Ok(page(
         title,
-        html! {section.card.narrow{h1{(title)}p{"Kirim kode ke email Anda. Kode berlaku 10 menit."}
+        html! {section.card.narrow{h1{(title)}@if signup{(google::button())}p{"Kirim kode ke email Anda. Kode berlaku 10 menit."}
         form method="post"{label{"Email" input required type="email" name="email";}button{"Kirim kode"}}
         a href="/masuk"{"Kembali ke login"}}},
     ))
@@ -227,7 +227,7 @@ pub(super) async fn change_password(
         .into_response())
 }
 
-// Only the verification/reset queue is owned by this worker. Never put the code in argv.
+// Only the Rust account verification queue is owned by this worker. Never put the code in argv.
 pub(super) async fn deliver(db: &PgPool, pepper: &str, mailer: &str) -> Result<()> {
     use std::process::Stdio;
     use tokio::io::AsyncWriteExt;
@@ -237,7 +237,7 @@ pub(super) async fn deliver(db: &PgPool, pepper: &str, mailer: &str) -> Result<(
             join users u on u.id=q.uid and u.email=q.email and not u.suspended
             where q.status='pending' and q.tries<5 and q.due<=now()
               and c.email=q.email and c.uid=q.uid and c.used_at is null and c.expires>now()
-              and q.kind in ('verify','reset') and not exists(select 1 from email_suppressions where email=q.email)
+              and (q.kind in ('verify','reset') or (q.kind='login' and c.scope='rust-google')) and not exists(select 1 from email_suppressions where email=q.email)
             order by q.id limit 1 for update of q skip locked)
          returning id,email,code_id::text").fetch_optional(db).await?;
     let Some((id, email, challenge)) = row else {
@@ -286,4 +286,41 @@ pub(super) async fn deliver(db: &PgPool, pepper: &str, mailer: &str) -> Result<(
         .execute(db)
         .await?;
     Ok(())
+}
+
+pub(super) async fn send_link(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    uid: i32,
+    email: &str,
+) -> Result<()> {
+    let Ok(pepper) = env::var("EMAIL_PEPPER") else {
+        return Ok(());
+    };
+    if pepper.len() < 32 || env::var_os("ZETA_SENDMAIL").is_none() {
+        return Ok(());
+    }
+    let id: String = sqlx::query_scalar("select gen_random_uuid()::text")
+        .fetch_one(&mut **tx)
+        .await?;
+    let n = u64::from_str_radix(&keyed(&pepper, &format!("otp:{id}"))?[..12], 16)
+        .map_err(|_| Error(500, "Kode gagal dibuat"))?
+        % 1000000;
+    let hash = keyed(&pepper, &format!("{id}:{n:06}"))?;
+    sqlx::query("with ins as(insert into email_codes(id,uid,email,purpose,scope,code_hash,expires,ip_hash) select $1::text::uuid,$2,$3,'login','rust-google',$4,now()+interval '10 minutes','google' where not exists(select from email_codes where uid=$2 and scope='rust-google' and created>now()-interval '60 seconds') returning *) insert into email_queue(uid,email,kind,code_id,priority) select uid,email,purpose,id,0 from ins").bind(id).bind(uid).bind(email).bind(hash).execute(&mut **tx).await?;
+    Ok(())
+}
+pub(super) async fn check_link(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    uid: i32,
+    email: &str,
+    code: &str,
+) -> Result<bool> {
+    let pepper = env::var("EMAIL_PEPPER").map_err(|_| Error(503, "Email belum terhubung."))?;
+    let row=sqlx::query_as::<_,(String,String)>("update email_codes set attempts=attempts+1 where id=(select id from email_codes where uid=$1 and email=$2 and scope='rust-google' and used_at is null and expires>now() and attempts<5 order by created desc limit 1 for update) returning id::text,code_hash").bind(uid).bind(email).fetch_optional(&mut **tx).await?;
+    let Some((id, hash)) = row else {
+        return Ok(false);
+    };
+    Ok(mac(&pepper, &format!("{id}:{code}"))?
+        .verify_slice(&hex::decode(hash).unwrap_or_default())
+        .is_ok())
 }

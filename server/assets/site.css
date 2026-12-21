@@ -63,3 +63,6 @@ input{accent-color:var(--brand)}
 @media(max-width:600px){.menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.menu a{font-size:14px;padding:0 .3rem}.menu a:nth-child(n+5){display:none}.menu:has(button[aria-expanded=true]) a{display:flex}.menu button{grid-column:1/-1}}
 @media(min-width:601px){.menu button{display:none}}
 .menu:not(:has(button)) a{display:flex}
+#google{width:100%;background:var(--panel);color:var(--link);border:1px solid currentColor;gap:10px}
+#google::before{content:"G";font:bold 21px Arial;color:#4285f4}
+#google-status:empty{display:none}

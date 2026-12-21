@@ -44,6 +44,7 @@ bash scripts/recovery.sh restore "$archive"
 "$bin" migrate database/migrations
 psql -Xq -v ON_ERROR_STOP=1 -f scripts/rust-only.sql
 psql -Xq -v ON_ERROR_STOP=1 -f scripts/rust-only.sql
+cargo test --manifest-path "$manifest" --locked google_customer -- --ignored
 case ${1:-full} in
   sandbox) bash tests/rollout.sh; ZETA_SCREENS=1 python3 tests/portal.py ;;
   --local) python3 tests/portal.py ;;

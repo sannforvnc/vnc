@@ -155,6 +155,14 @@ def event(key, kind, age=0, status=200):
 def exercise():
     global proc
     password = os.environ["ADMIN_PASSWORD"]
+    for path in ("/masuk", "/daftar"):
+        response,body=request(path)
+        assert "Masuk dengan Google" in body and "/assets/google.js" in body
+        assert "identitytoolkit.googleapis.com" in response.getheader("Content-Security-Policy")
+        assert response.getheader("Cross-Origin-Opener-Policy")=="same-origin-allow-popups"
+    response,body=request("/masuk",host=admin)
+    assert "google.js" not in body and "apis.google.com" not in response.getheader("Content-Security-Policy")
+    request("/masuk/google",{"token":"invalid"},host=admin,status=403)
     email = "signup@example.test"
     for path in ["/daftar", "/lupa"]:
         request(path)
@@ -578,7 +586,9 @@ if os.getenv("ZETA_SCREENS"):
         $$select pg_catalog.now()+hours*interval '1 hour' from fixture.clock$$;
         do $$begin execute format('alter database %I set search_path=fixture,pg_catalog,public',current_database()); end$$""")
 start=time.monotonic()
-portal_env=dict(os.environ,ZETA_CIVO_FIXTURE_PORT=str(compute.server_port),CIVO_REGION="Jakarta",CIVO_ORDER_CENTS="500",CIVO_PLAN="1",CIVO_NETWORK="test",CIVO_FIREWALL="test",CIVO_SIZE="test",CIVO_IMAGE="test",VPS_SECRET_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",ZETA_WORKERS="00000000-0000-4000-8000-000000000001",
+portal_env=dict(os.environ,FIREBASE_PROJECT_ID="sample",VITE_FIREBASE_PROJECT_ID="sample",
+    VITE_FIREBASE_APP_ID="1:1:web:demo",VITE_FIREBASE_AUTH_DOMAIN="sample.firebaseapp.com",
+    VITE_FIREBASE_API_KEY="demo",ZETA_CIVO_FIXTURE_PORT=str(compute.server_port),CIVO_REGION="Jakarta",CIVO_ORDER_CENTS="500",CIVO_PLAN="1",CIVO_NETWORK="test",CIVO_FIREWALL="test",CIVO_SIZE="test",CIVO_IMAGE="test",VPS_SECRET_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",ZETA_WORKERS="00000000-0000-4000-8000-000000000001",
     ZETA_SENDMAIL=str(mailer),PATH=str(sandbox)+os.pathsep+os.environ["PATH"],PLAYER_SECRET=secrets.token_hex(32),
     WEB_HOST=web,ADMIN_HOST=admin,SITE_FOUNDED_YEAR="2019",PORT=str(port),ZETA_FIXTURE_PORT=str(mock.server_port),
     EMAIL_PEPPER=pepper, FINTAR_WEBHOOK_SECRET_TEST=secret)
