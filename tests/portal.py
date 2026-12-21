@@ -178,6 +178,26 @@ def exercise():
     request("/admin/audit.csv",cookie=cookie,status=403)
     assert "answer #" + ticket in request("/admin/audit.csv",cookie=root,host=admin)[1]
     assert "Sejak 2019" in request("/")[1]
+    members="/admin/pelanggan"
+    request(members,cookie=cookie,status=403)
+    page=request(members+"?q=signup",cookie=root,host=admin)[1]
+    assert email in page and "user@example.test" not in page
+    uid=db("select id from users where email='signup@example.test'")
+    def change(action, status=303,amount=5000,reason="Koreksi uji",key=None):
+        return request(members,dict(id=uid,action=action,request=key or db("select gen_random_uuid()"),reason=reason,amount=amount),root,host=admin,status=status)
+    change("credit",400,reason=" ")
+    change("debit",409)
+    key=db("select gen_random_uuid()")
+    change("credit",key=key)
+    change("credit",409,key=key)
+    change("debit",amount=2000)
+    assert db(f"select balance from users where id={uid}")=="3000"
+    assert db(f"select count(*) from wallet_entries where uid={uid}")=="2"
+    change("suspend")
+    request("/akun",cookie=prior,status=303)
+    change("resume")
+    request("/akun",cookie=prior,status=303)
+    assert "Koreksi uji" in request("/admin/audit.csv",cookie=root,host=admin)[1]
     request("/admin",dict(action="site",year=9999),root,host=admin,status=400)
 
     request("/admin",dict(action="site",title="Judul uji",announcement="Pengumuman uji",year=2024,contact="halo@example.test"),root,host=admin,status=303)
