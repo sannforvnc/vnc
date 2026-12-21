@@ -11,6 +11,7 @@ import re
 import secrets
 import socket
 import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -247,6 +248,26 @@ def exercise():
     request("/voucher",dict(text=voucher),cookie,status=303)
     request("/voucher",dict(text=voucher),cookie,status=409)
     assert db("select count(*) from rental_periods")=="2"
+    db("insert into game_versions(game) values(1)")
+    db("insert into game_files(version,jar) values(1,decode('504b0304','hex'))")
+    db("update games set current_id=1,needs_network=true where id=1")
+    headers={"Origin":"https://"+web,"Content-Type":"application/json"}
+    def launch(status):
+        return request("/main/api/start",json.dumps({"game":1,"profile":"Nokia 240x320"}),cookie,status=status,headers=headers)[1]
+    launch(422)
+    db("update games set needs_network=false where id=1")
+    (sandbox/"fail").touch()
+    launch(503)
+    assert db("select count(*) from emulator_instances where ended is null")=="0"
+    (sandbox/"fail").unlink()
+    session=json.loads(launch(200))
+    launch(409)
+    assert session["id"] in request("/main/",cookie=cookie)[1]
+    request("/main/api/access",json.dumps(session),cookie,headers=headers)
+    request("/main/api/session",json.dumps(session),cookie,headers=headers)
+    request("/main/api/access",json.dumps(session),cookie,status=404,headers=headers)
+    assert db("select count(*) from emulator_instances where ended is null")=="0"
+    print("Sesi dengan Docker tiruan: jaringan, gagal mulai, kuota, akses dan berhenti lulus.")
     request("/keluar",{},cookie,status=303)
     request("/",cookie=cookie,status=200)
     request("/akun",cookie=cookie,status=303)
@@ -273,8 +294,36 @@ def measure(pid):
     print(f"50 GET /: {elapsed*1000:.0f} ms, CPU {usage()-base:.2f} detik proses")
 
 
+# This executable exists only inside the temporary child PATH, never for slot-recovery.sh.
+temp=tempfile.TemporaryDirectory()
+sandbox=Path(temp.name)
+fake=sandbox/"docker"
+fake.write_text("""#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+case $1 in
+  create)
+    for option in --network=none --read-only --cap-drop=ALL --user=12001:12001 --security-opt=no-new-privileges --memory=512m --pids-limit=128 --cpus=1; do
+      [[ " $* " == *" $option "* ]] || exit 1
+    done
+    [[ ! -e fail ]]
+    ;;
+  start)
+    read -r password
+    [[ ${#password} == 8 ]]
+    [[ $(wc -c) == 4 ]]
+    touch "$3"
+    for i in {1..100}; do [[ -e $3 ]] || exit 0; sleep .1; done
+    ;;
+  exec) [[ -e $2 ]] ;;
+  rm) rm -f -- "$3" ;;
+  *) exit 1 ;;
+esac
+""")
+fake.chmod(0o700)
 start=time.monotonic()
 proc=subprocess.Popen(["server/target/debug/zetavnc-port","portal"],env=dict(os.environ,
+    PATH=str(sandbox)+os.pathsep+os.environ["PATH"],PLAYER_SECRET=secrets.token_hex(32),
     WEB_HOST=web,ADMIN_HOST=admin,SITE_FOUNDED_YEAR="2019",PORT=str(port),ZETA_FIXTURE_PORT=str(mock.server_port),
     EMAIL_PEPPER=pepper, FINTAR_WEBHOOK_SECRET_TEST=secret))
 try:
@@ -287,3 +336,4 @@ finally:
     proc.terminate()
     proc.wait(timeout=5)
     mock.shutdown()
+    temp.cleanup()
