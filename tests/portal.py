@@ -82,6 +82,37 @@ threading.Thread(target=mock.serve_forever,daemon=True).start()
 with socket.socket() as sock:
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]
+class Compute(http.server.BaseHTTPRequestHandler):
+    tag=None
+    creates=0
+    deleted=[]
+    def log_message(self,*args): pass
+    def answer(self,data):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode())
+    def do_GET(self):
+        path=urllib.parse.urlsplit(self.path).path
+        vm=dict(id="vm1",public_ip="192.0.2.90",status="ACTIVE",tags=[Compute.tag])
+        if path=="/quota":
+            self.answer({k+"_"+field:v for k in ("ram_mb","cpu_core","instance_count","disk_gb") for field,v in [("limit",2048),("usage",0)]})
+        elif path=="/sshkeys": self.answer([])
+        elif path=="/instances": self.answer(dict(items=[vm]))
+        elif path=="/instances/vm1": self.answer(vm)
+        else: self.send_error(404)
+    def do_POST(self):
+        data=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path.startswith("/sshkeys?"): self.answer(dict(id="key1"))
+        elif self.path.startswith("/instances?"):
+            Compute.tag=data["tags"]
+            Compute.creates+=1
+            self.send_error(503) # simulate a lost creation response
+        else: self.send_error(404)
+    def do_DELETE(self):
+        Compute.deleted.append(urllib.parse.urlsplit(self.path).path)
+        self.answer({})
+compute=http.server.ThreadingHTTPServer(("127.0.0.1",0),Compute)
+threading.Thread(target=compute.serve_forever,daemon=True).start()
 web = "customer.example.test"
 admin = "admin.example.test"
 
@@ -316,6 +347,16 @@ def exercise():
     manage(dict(action="activate",id=order["id"],ip="192.0.2.12",username="test"))
     assert "test@192.0.2.12" in request("/vps",cookie=cookie)[1]
     manage(dict(action="close",id=order["id"]),409)
+    db("update vps_policy set hourly=6")
+    order["id"]=str(uuid.uuid4())
+    request("/vps",order,cookie,status=303)
+    manage(dict(action="managed",id=order["id"]))
+    manage(dict(action="managed",id=order["id"]),409)
+    wait(lambda: "zeta@192.0.2.90" in request("/vps",cookie=cookie)[1])
+    assert Compute.creates==1
+    db("update vps_instances set expires=now()-interval '1 hour' where remote_id='vm1'")
+    wait(lambda: db("select status from vps_instances where remote_id='vm1'")=="deleted")
+    assert Compute.deleted==["/instances/vm1","/sshkeys/key1"]
     stock=dict(product=1,login="tester",secret="test-secret",instructions="Uji",password=password)
     request("/admin/cloud",stock,root,host=admin,status=303)
     assert "test-secret" not in db("select secret::text from account_stock")
@@ -514,7 +555,7 @@ if os.getenv("ZETA_SCREENS"):
         $$select pg_catalog.now()+hours*interval '1 hour' from fixture.clock$$;
         do $$begin execute format('alter database %I set search_path=fixture,pg_catalog,public',current_database()); end$$""")
 start=time.monotonic()
-portal_env=dict(os.environ,VPS_SECRET_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",ZETA_WORKERS="00000000-0000-4000-8000-000000000001",
+portal_env=dict(os.environ,ZETA_CIVO_FIXTURE_PORT=str(compute.server_port),CIVO_REGION="Jakarta",CIVO_PLAN="1",CIVO_NETWORK="test",CIVO_FIREWALL="test",CIVO_SIZE="test",CIVO_IMAGE="test",VPS_SECRET_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",ZETA_WORKERS="00000000-0000-4000-8000-000000000001",
     ZETA_SENDMAIL=str(mailer),PATH=str(sandbox)+os.pathsep+os.environ["PATH"],PLAYER_SECRET=secrets.token_hex(32),
     WEB_HOST=web,ADMIN_HOST=admin,SITE_FOUNDED_YEAR="2019",PORT=str(port),ZETA_FIXTURE_PORT=str(mock.server_port),
     EMAIL_PEPPER=pepper, FINTAR_WEBHOOK_SECRET_TEST=secret)

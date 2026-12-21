@@ -17,6 +17,7 @@ mod account;
 mod admin;
 mod auth;
 mod catalog;
+mod civo;
 mod cloud;
 mod engine;
 mod members;
@@ -112,6 +113,14 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
     let minutes = env::var("FINTAR_VA_EXPIRES_MINUTES").map_or(Ok(1440), |v| v.parse::<i32>())?;
     if !matches!(bearer.as_str(), "customer" | "merchant") || !(1..=1440).contains(&minutes) {
         return Err(crate::invalid("Periksa konfigurasi pembayaran").into());
+    }
+    if !bridge
+        && (live && env::var_os("CIVO_TOKEN").is_some()
+            || !live && env::var_os("ZETA_CIVO_FIXTURE_PORT").is_some())
+    {
+        let provider = civo::Provider::configured(live)
+            .map_err(|_| crate::invalid("Periksa konfigurasi VPS"))?;
+        tokio::spawn(provider.run(db.clone()));
     }
     let app = Arc::new(Config {
         db: db.clone(),

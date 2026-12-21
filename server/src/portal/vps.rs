@@ -59,7 +59,7 @@ pub(super) async fn buy(
 }
 pub(super) async fn panel(State(app): State<App>, Extension(u): Extension<User>) -> Result<Markup> {
     admin::only(&u)?;
-    let rows=sqlx::query_as::<_,(String,i32,String,String,String,String)>("select o.id::text,o.uid,o.region,o.login_key,p.name,o.status from vps_orders o join vps_plans p on p.id=o.plan where o.source='manual' and o.slug='manual' and o.status in ('active','review') order by created").fetch_all(&app.db).await?;
+    let rows=sqlx::query_as::<_,(String,i32,String,String,String,String)>("select o.id::text,o.uid,o.region,o.login_key,p.name,o.status from vps_orders o join vps_plans p on p.id=o.plan where o.source='manual' and o.slug='manual' and o.status in ('active','review','provisioning') order by created").fetch_all(&app.db).await?;
     let plans = sqlx::query_as::<_, (i32, String)>(
         "select id,name from vps_plans where unit is not null order by id",
     )
@@ -67,13 +67,13 @@ pub(super) async fn panel(State(app): State<App>, Extension(u): Extension<User>)
     .await?;
     Ok(page(
         "Kelola VPS",
-        html! {a href="/admin"{"Admin"} h1{"VPS manual"}
+        html! {a href="/admin"{"Admin"} h1{"Pesanan VPS"}
         form.card method="post"{label{"ID pelanggan terverifikasi" input required type="number" name="uid";}button name="action" value="verify"{"Verifikasi VPS"}}
         form.card method="post"{label{"Region" input name="region" required maxlength="50";}label{"Kuota regional" input name="capacity" type="number" min="1" max="100" required;}label{"Paket" select name="plan"{@for (id,name) in plans{option value=(id){(name)}}}}button name="action" value="publish"{"Aktifkan penjualan dan paket"}}
         form method="post"{button name="action" value="pause"{"Jeda penjualan VPS"}}
         @for (id,uid,region,key,plan,state) in rows{article.card{p{"#"(uid)" · "(plan)" · "(region)" · "(state)}code{(id)}
-        @if state=="review"{code{(key)}form method="post"{input type="hidden" name="id" value=(id);label{"Alamat IP" input name="ip";}label{"Nama pengguna" input name="username";}button name="action" value="activate"{"Kunci terpasang, aktifkan"}button name="action" value="refund"{"Kembalikan saldo"}}}
-        @else{form method="post"{input type="hidden" name="id" value=(id);button name="action" value="close"{"Konfirmasi server kedaluwarsa sudah dihapus"}}}}}
+        @if state=="review"{code{(key)}form method="post"{input type="hidden" name="id" value=(id);label{"Alamat IP" input name="ip";}label{"Nama pengguna" input name="username";}button name="action" value="activate"{"Kunci terpasang, aktifkan"}@if env::var_os("CIVO_TOKEN").is_some()||env::var_os("ZETA_CIVO_FIXTURE_PORT").is_some(){button name="action" value="managed"{"Setujui biaya dan buat VPS terkelola"}}button name="action" value="refund"{"Kembalikan saldo"}}}
+        @else if state=="active"{form method="post"{input type="hidden" name="id" value=(id);button name="action" value="close"{"Konfirmasi server kedaluwarsa sudah dihapus"}}}}}
         },
     ))
 }
@@ -94,8 +94,14 @@ pub(super) async fn change(
     Form(f): Form<Change>,
 ) -> Result {
     admin::only(&u)?;
-    let mut tx = app.db.begin().await?;
     let id = f.id.unwrap_or_default();
+    if f.action == "managed" {
+        civo::Provider::configured(env::var("PGDATABASE").as_deref() == Ok("zeta_rust_site"))?
+            .approve(&app.db, &id, u.id)
+            .await?;
+        return Ok(Redirect::to("/admin/vps").into_response());
+    }
+    let mut tx = app.db.begin().await?;
     let bad = Error(400, "Periksa isian VPS.");
     let result=match f.action.as_str(){
  "verify"=>sqlx::query("update users set vps_verified=true where id=$1 and not suspended").bind(f.uid).execute(&mut *tx).await?,
