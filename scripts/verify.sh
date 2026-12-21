@@ -3,6 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 if [[ ${1:-} == sandbox ]]; then export CARGO_NET_OFFLINE=true; fi
+for f in scripts/{install,update,vps-selftest,package-rust}.sh; do bash -n "$f"; done
+python3 -m py_compile scripts/{ops,probe,vps_checks}.py
 python3 tests/rust-install-preflight.py
 python3 tests/live-emulator-probe.py
 manifest=server/Cargo.toml

@@ -1,10 +1,11 @@
 #!/bin/bash
-# Dedicated staging installation only. Releases are trusted, checksum-pinned tarballs.
+# Dedicated Rust installation only. Releases are trusted, checksum-pinned tarballs.
 set -euo pipefail
 root=/opt/zeta-rust
 conf=/etc/zeta-rust
 db=zeta_rust_test_site
 [[ $EUID == 0 && -f $conf/site.env ]]
+if grep -qx PGDATABASE=zeta_rust_site "$conf/site.env"; then db=zeta_rust_site; fi
 exec 9>"$root/lock"
 flock -n 9
 WEB_HOST=$(sed -n 's/^WEB_HOST=//p' "$conf/site.env")
@@ -48,6 +49,7 @@ rollback(){
   trap - ERR
   set +e
   cp "$tmp/previous" "$route"
+  cp "$tmp/previous" "$conf/hook.inc"
   nginx -t && systemctl reload nginx
   systemctl disable --now "$unit"
   if [[ -n ${prior:-} ]]; then
@@ -63,6 +65,13 @@ systemctl enable --now "$unit"
 curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/api/health" >/dev/null
 curl -fsS -H "Host: $WEB_HOST" "http://127.0.0.1:$port/" | grep 'ZetaVNC' >/dev/null
 echo "proxy_pass http://127.0.0.1:$port;" > "$route.new"
+cp "$route.new" "$conf/hook.inc"
+nginx -t
+systemctl reload nginx
+if [[ -z ${prior:-} ]]; then
+  systemctl enable --now zeta-ops.timer
+  bash scripts/vps-selftest.sh
+fi
 mv "$route.new" "$route"
 nginx -t
 systemctl reload nginx

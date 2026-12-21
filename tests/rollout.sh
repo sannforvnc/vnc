@@ -5,6 +5,7 @@ trap 'rm -rf "$work"' EXIT
 export work PATH="$work/bin:$PATH"
 mkdir -p "$work"/{bin,conf,root/releases,stage/server/assets,stage/database/migrations}
 mkdir "$work/stage/scripts"
+echo '[[ ! -f "$work/gatefail" ]]' > "$work/stage/scripts/vps-selftest.sh"
 cp scripts/rust-only.sql "$work/stage/scripts/"
 echo WEB_HOST=demo.example.test > "$work/conf/site.env"
 echo 'return 503;' > "$work/conf/proxy.inc"
@@ -31,6 +32,11 @@ chmod +x "$work/bin/mock"
 for cmd in curl runuser nginx systemctl; do ln -s mock "$work/bin/$cmd"; done
 if bash "$work/test" 1 "$(printf '%064d' 0)" >/dev/null 2>&1; then exit 1; fi
 [[ ! -e $work/root/current ]]
+touch "$work/gatefail"
+if bash "$work/test" 1 "$hash" >/dev/null 2>&1; then exit 1; fi
+grep -q 'return 503' "$work/conf/proxy.inc"
+[[ ! -e $work/root/current ]]
+rm "$work/gatefail"
 bash "$work/test" 1 "$hash"
 first=$(readlink "$work/root/current")
 touch "$work/fail"

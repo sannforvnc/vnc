@@ -4,15 +4,23 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
+from ops import backup,sql
+from probe import portal
+import hashlib,hmac
 results=[]
-def check(label, fn):
+warnings=[]
+def check(label, fn, fix='Periksa Docker, image dan batas cgroup', critical=True):
     try:
         info=fn()
         print("PASS",label,info or "",flush=True)
         results.append(True)
     except Exception as err:
-        print("FAIL",label,type(err).__name__,flush=True)
-        results.append(False)
+        if isinstance(err,HTTPError) and err.code==403 and b"verification_required" in err.read(8192):
+            sql("update portal_ops set verification=true")
+            fix="Akun Fintar belum terverifikasi"
+        print("FAIL" if critical else "WARN",label,type(err).__name__,fix,flush=True)
+        if critical: results.append(False)
+        else: warnings.append(label)
 
 def run(*cmd,timeout=30,**kw):
     return subprocess.check_output(cmd,text=True,stderr=subprocess.DEVNULL,timeout=timeout,**kw).strip()
@@ -83,15 +91,18 @@ def public():
         return
     raise ValueError()
 
-def payment():
+def payment(method):
     key=os.environ["FINTAR_API_KEY"]
-    require(key.startswith("ft_test_") and os.environ["FINTAR_WEBHOOK_SECRET_TEST"])
+    live=key.startswith("ft_live_")
+    require(live or key.startswith("ft_test_"))
     uid=str(uuid.uuid4())
-    data=json.loads(post("https://api.fintar.id/v1/transactions",dict(external_id=uid,payment_methods=["qris"],
+    data=json.loads(post("https://api.fintar.id/v1/transactions",dict(external_id=uid,payment_methods=[method],
         customer=dict(name="Zeta Test",email="test@example.com"),description="Uji Zeta",
-        order_items=[dict(name="Tes",price=10000,quantity=1)],expires_in_minutes=60,fee_bearer="customer"),key,uid))
+        order_items=[dict(name="Tes",price=20000,quantity=1)],expires_in_minutes=60,fee_bearer="customer"),key,uid))
     data=data.get("data",data)
-    require(data["livemode"] is False and data["external_id"]==uid)
+    require(data["livemode"] is live and data["external_id"]==uid)
+    require(data["payment_method"]==method and data["payment"].get("qr_string" if method=="qris" else "payment_code"))
+    if live: return
     token=urlsplit(data["checkout_url"]).path.split("/p/")[-1]
     require(re.fullmatch(r"[a-zA-Z0-9_-]+",token))
     ref=data["id"]
@@ -100,7 +111,7 @@ def payment():
         return run("runuser","-u","zrust","--","psql","-XAtq","-v","ON_ERROR_STOP=1","-d","zeta_rust_test_site","-c",statement)
     # No customer or wallet is linked to this diagnostic invoice.
     sql(f"""insert into invoices(id,provider,kind,method,gateway,livemode,fee_bearer,status,plan)
-        values('{uid}','{ref}','topup','qris_v2','fintar',false,'customer','PENDING','{{"price":10000}}')""")
+        values('{uid}','{ref}','topup','{"qris_v2" if method=="qris" else method}','fintar',false,'customer','PENDING','{{"price":20000}}')""")
     try:
         post("https://api.fintar.id/api/v1/checkout/"+token+"/simulate-payment",{"outcome":"succeeded"})
         for _ in range(45):
@@ -111,10 +122,25 @@ def payment():
     finally:
         sql(f"update invoices set status='FAILED',provider=null,webhook_due=null where id='{uid}' and uid is null")
 
-check("NTP",lambda:require(run("timedatectl","show","-p","NTPSynchronized","--value")=="yes"))
-check("FreeJ2ME Plus build",lambda:require(bool(run("bash","scripts/build-plus.sh",timeout=600))))
+def signed():
+    live=os.environ["FINTAR_API_KEY"].startswith("ft_live_")
+    secret=os.environ["FINTAR_WEBHOOK_SECRET" if live else "FINTAR_WEBHOOK_SECRET_TEST"]
+    require(bool(secret))
+    event="evt_"+secrets.token_hex(16)
+    body=json.dumps(dict(id=event,type="probe.ping",livemode=live,data={})).encode()
+    stamp=str(int(time.time()))
+    signature=hmac.new(secret.encode(),stamp.encode()+b"."+body,hashlib.sha256).hexdigest()
+    headers={"Content-Type":"application/json","Fintar-Event-Id":event,"Fintar-Signature-V1":f"t={stamp},v1={signature}"}
+    with build_opener(Direct).open(Request("https://"+os.environ["WEB_HOST"]+"/api/fintar/webhook",body,headers),timeout=15) as r:
+        require(r.status==200)
+    require(sql(f"select count(*) from payment_webhooks where event='{event}'")=="1")
+
+check("login + emulator start/stop + slot",portal,"Periksa PostgreSQL, Docker dan image zetavnc")
+check("backup + restore",lambda:backup(True),"Periksa ruang disk dan hak akses zrust")
+check("NTP",lambda:require(run("timedatectl","show","-p","NTPSynchronized","--value")=="yes"),"Aktifkan NTP")
+check("FreeJ2ME Plus build",lambda:require(bool(run("bash","scripts/build-plus.sh",timeout=600))),critical=False)
 for image in ["zetavnc","zetavnc-plus"]:
-    check(image+" cgroup + Java + RFB + soak",lambda:bench(image))
+    check(image+" cgroup + Java + RFB + soak",lambda:bench(image),critical=image=="zetavnc")
 def connector():
     import tempfile
     require(run("/usr/local/libexec/zeta-egress","--check")=="OK")
@@ -138,14 +164,19 @@ def worker(region):
     require(str(uuid.UUID(region))==region)
     require(run("runuser","-u","zrust","--","docker","--context","zeta-"+region,"run","--rm","--network=none","--pull=never","--entrypoint=id","zetavnc","-u")=="12001")
 if not os.getenv("ZETA_WORKERS"):
-    print("BELUM DIUJI Worker region: ZETA_WORKERS kosong")
+    warnings.append("Worker region belum dikonfigurasi")
 for region in filter(None,os.getenv("ZETA_WORKERS","").split(",")):
-    check("Worker "+region,lambda:worker(region))
+    check("Worker "+region,lambda:worker(region),critical=False)
 check("bridge DNS",lambda:network("getent hosts example.com >/dev/null"))
 check("egress TCP socket",lambda:network("timeout 6 bash -c 'exec 3<>/dev/tcp/example.com/443'"))
 check("HTTP",lambda:network("exec 3<>/dev/tcp/example.com/80; printf 'HEAD / HTTP/1.0\\r\\nHost: example.com\\r\\n\\r\\n' >&3; read -rt 8 line <&3; [[ $line == HTTP/* ]]"))
 check("SIGKILL + restart + slot",lambda:run("bash","scripts/vps_slots.sh",timeout=90) and None)
-check("Nginx public webhook",public)
-check("Fintar Sandbox + signed webhook",payment)
+check("Nginx public webhook",public,"Periksa TLS, DNS dan WAF")
+check("Webhook bertanda tangan",signed,"Periksa secret webhook, DNS dan WAF")
+for method in ("qris","va_bri"):
+    check("Fintar "+method,lambda:payment(method),"Periksa API key, metode aktif dan webhook")
+if all(results):
+    sql("update portal_ops set verification=false")
+sql("update portal_ops set warnings='"+", ".join(warnings).replace("'","''")+"'")
 print("PASS",sum(results),"FAIL",results.count(False))
 raise SystemExit(int(not all(results)))

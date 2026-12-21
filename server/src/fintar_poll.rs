@@ -48,6 +48,11 @@ pub async fn poll_once(pool: &PgPool, client: &Fintar, live: bool) -> Result<(),
             Err(e) => Err(PollError::Provider(e)),
         };
         if let Err(e) = result {
+            if matches!(&e,PollError::Provider(error) if error.code=="verification_required") {
+                sqlx::query("update portal_ops set verification=true")
+                    .execute(pool)
+                    .await?;
+            }
             // Match the audit contract: leave the invoice eligible for another check.
             if let Some(event) = due {
                 sqlx::query(

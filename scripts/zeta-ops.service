@@ -1,0 +1,8 @@
+[Unit]
+ConditionPathExists=/opt/zeta-rust/current/zetavnc-port
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/zeta-rust/current
+EnvironmentFile=/etc/zeta-rust/site.env
+ExecStart=/usr/bin/python3 scripts/ops.py
+UMask=0077

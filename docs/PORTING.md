@@ -80,6 +80,16 @@ Skrip rust-only.sql hanya untuk database Rust terpisah: tabel lama yang kosong d
 
 <!-- /coderabbit-ai-generated:v1 -->
 
-Publikasi dan cutover Rust menunggu paritas login, izin, transaksi, job provider, file, WebSocket, Viewer dan worker, serta uji rollback pada database dan jaringan uji. Jangan mengarahkan trafik produksi ke mode check.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0738b30a041c71e96f0780909be590e865cd341f61b7193132853c02c5a3e6e7 -->
+
+## VPS baru
+
+Keputusan pemilik: pemasangan baru boleh dibuka otomatis setelah gerbang kritis lulus. Jangan mengarahkan trafik ke mode check atau memindahkan instalasi /opt/zetavnc. Gunakan installer rilis Ubuntu 24.04 amd64 dengan /root/zeta.env (milik root, mode 600, format shell KEY=value). Atur FINTAR_API_KEY serta FINTAR_WEBHOOK_SECRET untuk live atau FINTAR_WEBHOOK_SECRET_TEST untuk pengujian. Mode ft_test_ memakai database simulasi terpisah dan tidak menjalankan Civo berbayar. Jangan menerima pelanggan berbayar di Sandbox. Konfigurasikan DNS kedua host, TLS dan webhook publik sebelum pengujian. Probe live membuat dua tagihan tanpa membayar; webhook live diuji dengan event sintetis bertanda tangan, bukan pembayaran nyata.
+
+CIVO_ORDER_CENTS adalah biaya konservatif untuk seluruh masa sewa satu VM (sen USD). Batas admin awal 0, per hari WIB saat disetujui, bukan pembatas biaya aktual dari provider. Tetapkan pula batas di provider. Aktifkan paket dan isi stok melalui panel admin. Simpan VPS_SECRET_KEY dan salinan backup terenkripsi di luar VPS; restore memerlukan ZETA_DUMP, ZETA_DUMP_SHA256 dan kunci yang sesuai. Tanpa kunci, installer memulai database baru. Setelah kegagalan gerbang, perbaiki /etc/zeta-rust/site.env tanpa mengganti mode database dan ulangi installer rilis. Lihat log di /var/tmp/zeta-selftest.*. Backup berada di /opt/zeta-rust/backups dan perlu rotasi manual.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- /coderabbit-ai-generated:v1 -->

@@ -13,7 +13,7 @@ pub(super) async fn deposit(
     let methods = if blocked {
         vec![]
     } else if let Some(api) = &app.api {
-        app.catalog.list(api).await
+        app.catalog.list(api, &app.db).await
     } else {
         vec![]
     };
@@ -69,7 +69,7 @@ pub(super) async fn deposit_post(
         .ok_or(Error(503, "Pembayaran belum tersedia"))?;
     let m = app
         .catalog
-        .list(api)
+        .list(api, &app.db)
         .await
         .into_iter()
         .find(|m| m.code == d.method)

@@ -33,14 +33,24 @@ impl Method {
 #[derive(Default)]
 pub struct Catalog(Mutex<Option<(Instant, Vec<Method>)>>);
 impl Catalog {
-    pub async fn list(&self, api: &Fintar) -> Vec<Method> {
+    pub async fn list(&self, api: &Fintar, db: &PgPool) -> Vec<Method> {
         let mut cache = self.0.lock().await;
         if let Some((t, v)) = &*cache
             && t.elapsed().as_secs() < 300
         {
             return v.clone();
         }
-        let data = api.methods().await.unwrap_or_default();
+        let data = match api.methods().await {
+            Ok(data) => data,
+            Err(e) => {
+                if e.code == "verification_required" {
+                    let _ = sqlx::query("update portal_ops set verification=true")
+                        .execute(db)
+                        .await;
+                }
+                return vec![];
+            }
+        };
         let mut list = vec![];
         for code in CODES {
             let qr = code == "qris";

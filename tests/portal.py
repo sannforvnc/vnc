@@ -535,7 +535,11 @@ fake.write_text("""#!/bin/bash
 set -eu
 cd "$(dirname "$0")"
 case $1 in
-  ps) if [[ -e occupied ]]; then cat occupied; fi ;;
+  ps)
+    if [[ ${2:-} == --format ]]; then
+      for active in zeta-*; do if [[ -f $active ]]; then echo "$active"; fi; done
+    fi
+    if [[ -e occupied ]]; then cat occupied; fi ;;
   volume) [[ $2 == inspect && -e volume-$3 ]] ;;
   create)
     env | sed -n "s/^DOCKER_CONTEXT=//p" > worker
