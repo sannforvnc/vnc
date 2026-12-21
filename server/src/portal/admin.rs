@@ -12,7 +12,7 @@ pub(super) async fn panel(State(app): State<App>, Extension(u): Extension<User>)
     let tickets = sqlx::query_as::<_,(i32,i32,String)>("select id,uid,question from support_tickets where answer is null order by created limit 50").fetch_all(db).await?;
     let hooks=sqlx::query_as::<_,(String,String,String,String)>("select event,event_type,coalesce(outcome,'–'),to_char(received at time zone 'Asia/Jakarta','DD Mon HH24:MI') from payment_webhooks where event_type is not null order by received desc limit 50").fetch_all(db).await?;
     let payments = sqlx::query_as::<_, (String, String, String)>(
-        "select id::text,method,status from invoices order by created desc limit 50",
+        "select id::text,method,status from invoices where gateway='fintar' order by created desc limit 50",
     )
     .fetch_all(db)
     .await?;
@@ -25,7 +25,7 @@ pub(super) async fn panel(State(app): State<App>, Extension(u): Extension<User>)
     let (active,used,revenue)=sqlx::query_as::<_,(i64,i64,String)>("select (select count(distinct uid) from tokens where expires>now()),(select count(*) from emulator_instances where ended is null),coalesce(sum(amount),0)::text from payments where (paid at time zone 'Asia/Jakarta')::date=(now() at time zone 'Asia/Jakarta')::date").fetch_optional(db).await?.unwrap_or_default();
     Ok(page(
         "Administrasi",
-        html! {h1{"Ringkasan"}a.btn href="/admin/cloud"{"Akun cloud"}a.btn href="/admin/vps"{"VPS"}a.btn href="/admin/katalog"{"Katalog dan sesi"}a.btn href="/admin/pelanggan"{"Kelola pelanggan"}a.btn href="/admin/paket"{"Paket dan voucher"}div.grid{article.card{"Pengguna aktif "strong{(active)}}article.card{"Sesi aktif "strong{(used)}}article.card{"Pembayaran hari ini "strong{(rupiah(revenue))}}}
+        html! {h1{"Ringkasan"}(operations())a.btn href="/admin/cloud"{"Akun cloud"}a.btn href="/admin/vps"{"VPS"}a.btn href="/admin/katalog"{"Katalog dan sesi"}a.btn href="/admin/pelanggan"{"Kelola pelanggan"}a.btn href="/admin/paket"{"Paket dan voucher"}div.grid{article.card{"Pengguna aktif "strong{(active)}}article.card{"Sesi aktif "strong{(used)}}article.card{"Pembayaran hari ini "strong{(rupiah(revenue))}}}
         form method="post"{button name="action" value="slots"{"Rekonsiliasi slot"}}
         h2{"Status webhook"}@if hooks.is_empty(){p.card{"Belum ada event terverifikasi."}}
         @for (id,kind,state,date) in hooks{form.card.row method="post"{(date)" WIB · "(kind)" · "(state)code{(id)}input type="hidden" name="event" value=(id);button name="action" value="retry"{"Proses ulang"}}}
@@ -137,4 +137,53 @@ pub(super) async fn export(State(app): State<App>, Extension(u): Extension<User>
         csv,
     )
         .into_response())
+}
+
+fn operations() -> Markup {
+    html! {div.menu{@for (path,title) in [("/admin","Ringkasan"),("/admin/pembayaran","Pembayaran"),("/admin/webhook","Status webhook"),("/admin/sesi","Sesi live"),("/admin/kesehatan","Kesehatan sistem")]{a href=(path){(title)}}}}
+}
+pub(super) async fn monitor(
+    State(app): State<App>,
+    Extension(u): Extension<User>,
+    Path(view): Path<String>,
+) -> Result<Markup> {
+    only(&u)?;
+    let db = &app.db;
+    let content = match view.as_str() {
+        "pembayaran" => {
+            let rows=sqlx::query_as::<_,(String,String,String,String,String,String,String)>("select id::text,coalesce(uid::text,'Tes'),method,status,coalesce(plan->>'price','0'),coalesce(c.last_error,''),to_char(created at time zone 'Asia/Jakarta','DD Mon HH24:MI') from invoices i left join fintar_creates c on c.invoice=i.id where gateway='fintar' order by created desc limit 100").fetch_all(db).await?;
+            html! {h1{"Pembayaran"} @for (id,uid,method,status,amount,error,time) in rows{article.card{small{(time)" WIB · #"(uid)}h2{(rupiah(amount))" · "(status)}p{(method)" "(error)}code{(id)}}}}
+        }
+        "webhook" => {
+            let rows=sqlx::query_as::<_,(String,String,String,String,String)>("select event,event_type,coalesce(invoice::text,'–'),coalesce(outcome,'–'),to_char(received at time zone 'Asia/Jakarta','DD Mon HH24:MI') from payment_webhooks where event_type is not null order by received desc limit 100").fetch_all(db).await?;
+            html! {h1{"Status webhook"}p{"Event terverifikasi · "code{(format!("https://{}/api/fintar/webhook",app.customer))}}
+            @for (event,kind,id,result,time) in rows{article.card{small{(time)" WIB"}h2{(kind)" · "(result)}p{"Invoice "code{(id)}}code{(event)}
+            @if result=="retry"{form method="post" action="/admin"{input type="hidden" name="event" value=(event);button name="action" value="retry"{"Coba ulang"}}}}}}
+        }
+        "sesi" => {
+            let rows=sqlx::query_as::<_,(String,String,String,String,String)>("select i.id::text,coalesce(uid::text,'Admin'),coalesce(r.name,'Utama'),i.state,coalesce(to_char(coalesce(i.started,i.created) at time zone 'Asia/Jakarta','DD Mon HH24:MI'),'–') from emulator_instances i left join emulator_regions r on i.region_id=r.id where ended is null order by i.created desc").fetch_all(db).await?;
+            html! {h1{"Sesi live"}p{(rows.len())" sesi aktif"}@for (id,uid,region,state,time) in rows{article.card{strong{"#"(uid)" · "(state)}p{(region)" · "(time)" WIB"}code{(id)}}}}
+        }
+        "kesehatan" => {
+            let (mail,pending,failed)=sqlx::query_as::<_,(i64,i64,i64)>("select (select count(*) from email_queue where status<>'sent'),(select count(*) from invoices where gateway='fintar' and status in ('CREATING','UNKNOWN','PENDING')),(select count(*) from payment_webhooks where outcome='retry')").fetch_one(db).await?;
+            let mut regions = sqlx::query_as::<_, (String, String)>(
+                "select id::text,name from emulator_regions order by name",
+            )
+            .fetch_all(db)
+            .await?;
+            regions.insert(0, (String::new(), "Utama".into()));
+            let mut checks = Vec::new();
+            for (id, name) in regions {
+                let ok = matches!(tokio::time::timeout(Duration::from_secs(3),slots::worker(&id).kill_on_drop(true).args(["image","inspect","zetavnc"]).output()).await,Ok(Ok(v)) if v.status.success());
+                checks.push((name, ok));
+            }
+            html! {h1{"Kesehatan sistem"}div.grid{article.card{h2{"PostgreSQL"}p.good{"Terhubung"}p{"Antrean email: "(mail)}}article.card{h2{"Fintar"}p{(app.api.as_ref().map_or("Belum diatur",|api|if api.live(){"Live"}else{"Sandbox"}))}p{(pending)" tagihan terbuka · "(failed)" webhook perlu dicoba ulang"}}
+            @for (name,ok) in checks{article.card{h2{(name)}p{(if ok{"Image emulator tersedia"}else{"Periksa Docker dan image"})}}}}}
+        }
+        _ => return Err(Error(404, "Halaman tidak ada.")),
+    };
+    Ok(page(
+        "Operasional",
+        html! {(operations())section #monitor hx-get=(format!("/admin/{view}")) hx-trigger="every 20s" hx-select="#monitor" hx-swap="outerHTML"{(content)}},
+    ))
 }

@@ -185,6 +185,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
             post(catalog::upload).layer(axum::extract::DefaultBodyLimit::max(10485760)),
         )
         .route("/admin/audit.csv", get(admin::export))
+        .route("/admin/{view}", get(admin::monitor))
         .route("/admin", get(admin::panel).post(admin::change))
         .route("/{section}", get(pages::section).post(pages::change))
         .route_layer(middleware::from_fn_with_state(app.clone(), auth::guard))

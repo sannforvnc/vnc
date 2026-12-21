@@ -255,6 +255,12 @@ def exercise():
         event(k,"payment.paid")
     wait(lambda: db("select balance from users where id=1")=="1201000")
     assert db("select count(*) from payments")=="2"
+    for view in ["pembayaran","sesi","webhook","kesehatan"]:
+        request("/admin/"+view,cookie=cookie,status=403)
+        monitor=request("/admin/"+view,cookie=root,host=admin)[1]
+        assert 'hx-trigger="every 20s"' in monitor
+        if view=="pembayaran": assert key in monitor
+        if view=="webhook": assert "payment.paid" in monitor
     assert len(calls[failed])==1
     order=dict(request=secrets.token_hex(32),id=1,price=3000)
     with futures.ThreadPoolExecutor(2) as workers:
