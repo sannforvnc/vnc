@@ -16,6 +16,7 @@ use tower_http::{compression::CompressionLayer, services::ServeDir};
 mod account;
 mod admin;
 mod auth;
+mod catalog;
 mod engine;
 mod members;
 mod pages;
@@ -84,7 +85,17 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
     let api = match env::var("ZETA_FIXTURE_PORT") {
         Ok(p) => Some(Fintar::fixture(p.parse()?)?),
         Err(_) if env::var("FINTAR_SANDBOX").as_deref() == Ok("1") => {
-            Some(Fintar::sandbox(env::var("FINTAR_API_KEY")?)?)
+            let key = env::var("FINTAR_API_KEY").unwrap_or_default();
+            if key.trim().is_empty()
+                || env::var("FINTAR_WEBHOOK_SECRET_TEST")
+                    .unwrap_or_default()
+                    .trim()
+                    .is_empty()
+            {
+                None
+            } else {
+                Some(Fintar::sandbox(key)?)
+            }
         }
         Err(_) => None,
     };
@@ -139,6 +150,11 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         .route("/deposit/{id}", get(payment::invoice))
         .route("/admin/pelanggan", get(members::list).post(members::change))
         .route("/admin/paket", get(plans::list).post(plans::change))
+        .route("/admin/katalog", get(catalog::panel).post(catalog::toggle))
+        .route(
+            "/admin/jar",
+            post(catalog::upload).layer(axum::extract::DefaultBodyLimit::max(10485760)),
+        )
         .route("/admin/audit.csv", get(admin::export))
         .route("/admin", get(admin::panel).post(admin::change))
         .route("/{section}", get(pages::section).post(pages::change))

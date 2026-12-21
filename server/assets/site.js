@@ -53,3 +53,18 @@ setInterval(() => {
   if (t<=0) {location.reload();return;}
   el.textContent = Math.floor(t/60)+":"+String(t%60).padStart(2,"0");
 },1000);
+
+const upload = document.querySelector('#upload')
+if (upload) upload.onsubmit = async event => {
+  event.preventDefault()
+  const data = new FormData(upload)
+  const button = upload.querySelector('button')
+  button.disabled = true
+  try {
+    const res = await fetch('/admin/jar?' + new URLSearchParams({title:data.get('title')}), {method:'POST',body:data.get('jar')})
+    if (res.status === 201) return location.reload()
+    upload.querySelector('output').textContent = 'Gagal. Periksa berkas, ukuran dan sesi admin.'
+  } catch {
+    upload.querySelector('output').textContent = 'Koneksi terputus. Periksa katalog sebelum mengulang.'
+  } finally { button.disabled = false }
+}

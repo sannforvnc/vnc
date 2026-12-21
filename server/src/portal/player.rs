@@ -31,7 +31,7 @@ pub(super) async fn index(State(app): State<App>, Extension(user): Extension<Use
             @else{form #launch{h2{"Sesi baru"}
                 label{"Game" select name="game" required{@for (id,name,online) in games{option value=(id) disabled[online && !app.bridge]{(name)@if online && !app.bridge{" · perlu jaringan"}}}}}
                 label{"Perangkat" select name="profile" required{@for name in profiles{option{(name)}}}}
-                label{"Region" select name="region"{option value=""{"Utama"}}}
+                @if app.bridge{label{"Region" select name="region"{option value=""{"Utama"}}}}@else{fieldset{legend{"Region"}label{input type="radio" name="region" value="" checked;"Utama · lokal"}}}
                 button{"Mulai bermain"}
             }}
         },

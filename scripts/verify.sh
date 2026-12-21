@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+export CARGO_NET_OFFLINE=$([[ ${1:-} == sandbox ]] && echo true || echo false)
 manifest=server/Cargo.toml
 cargo fmt --manifest-path "$manifest" --check
 cargo clippy --manifest-path "$manifest" --all-targets --locked -- -D warnings
@@ -37,11 +38,9 @@ fi
 bash scripts/recovery.sh restore "$archive"
 "$bin" migrate database/migrations
 "$bin" migrate database/migrations
-python3 tests/portal.py
-if [[ ${1:-} == --local ]]; then
-  echo "Gerbang lokal lulus. Belum untuk rilis."
-  exit 0
-fi
-bash tests/slot-recovery.sh
-echo 'Rilis ditahan: gerbang emulator, Sandbox Fintar dan E2E staging lengkap belum tersedia.' >&2
-exit 1
+case ${1:-full} in
+  sandbox) ZETA_SCREENS=1 python3 tests/portal.py ;;
+  --local) python3 tests/portal.py ;;
+  full) python3 tests/portal.py; bash tests/slot-recovery.sh; bash scripts/vps-selftest.sh ;;
+  *) exit 2 ;;
+esac

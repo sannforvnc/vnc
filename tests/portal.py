@@ -207,6 +207,20 @@ def exercise():
     assert "Pengumuman uji" in request("/",cookie=cookie)[1]
     assert db("select count(*) from audit_logs where action='site'")=="1"
 
+    catalog="/admin/katalog"
+    request(catalog,cookie=cookie,status=403)
+    request(catalog,cookie=root,host=admin)
+    jar_headers={"Origin":"https://"+admin}
+    request("/admin/jar?title=Demo",b"bad",root,host=admin,status=400,headers=jar_headers)
+    request("/admin/jar?title=Demo",b"PK\x03\x04META-INF/MANIFEST.MF",root,host=admin,status=201,headers=jar_headers)
+    assert "Demo" in request("/game",cookie=cookie)[1]
+    request(catalog,dict(id=2,active="false"),root,host=admin,status=303)
+    assert "Demo" not in request("/game",cookie=cookie)[1]
+    if os.getenv("ZETA_SCREENS"):
+        from screens import capture
+        capture({"/landing":request("/")[1],"/deposit":request("/deposit",cookie=cookie)[1],
+                 "/paket":request("/paket",cookie=cookie)[1],"/admin":request("/admin",cookie=root,host=admin)[1]})
+
     def deposit(amount,method="qris",status=303):
         r,_=request("/deposit",dict(amount=amount,method=method,date=today),cookie,status=status)
         return (r.getheader("Location") or "").split("/")[-1]
@@ -266,9 +280,12 @@ def exercise():
     request("/voucher",dict(text=voucher),cookie,status=303)
     request("/voucher",dict(text=voucher),cookie,status=409)
     assert db("select count(*) from rental_periods")=="2"
-    db("insert into game_versions(game) values(1)")
-    db("insert into game_files(version,jar) values(1,decode('504b0304','hex'))")
-    db("update games set current_id=1,needs_network=true where id=1")
+    before=db("select expires from subscriptions where uid=1")
+    request("/paket",dict(request=secrets.token_hex(32),id=4,price=60000),cookie,status=303)
+    assert db(f"select expires='{before}'::timestamptz+interval '720 hours' from subscriptions where uid=1")=="t"
+    db("insert into game_versions(id,game) values(99,1)")
+    db("insert into game_files(version,jar) values(99,decode('504b0304','hex'))")
+    db("update games set current_id=99,needs_network=true where id=1")
     headers={"Origin":"https://"+web,"Content-Type":"application/json"}
     def launch(status):
         return request("/main/api/start",json.dumps({"game":1,"profile":"Nokia 240x320"}),cookie,status=status,headers=headers)[1]
@@ -279,6 +296,10 @@ def exercise():
     assert db("select count(*) from emulator_instances where ended is null")=="0"
     (sandbox/"fail").unlink()
     session=json.loads(launch(200))
+    # Advance the fixture clock by moving all rental boundaries relative to PostgreSQL now().
+    for hour in range(24):
+        db("begin; update rental_periods set starts=starts-interval '1 hour',ends=ends-interval '1 hour' where uid=1; update subscriptions set expires=expires-interval '1 hour' where uid=1; commit")
+        request("/main/api/access",json.dumps(session),cookie,headers=headers)
     launch(409)
     assert session["id"] in request("/main/",cookie=cookie)[1]
     request("/main/api/access",json.dumps(session),cookie,headers=headers)
@@ -327,6 +348,7 @@ fake.write_text("""#!/bin/bash
 set -eu
 cd "$(dirname "$0")"
 case $1 in
+  ps) exit 0 ;;
   create)
     for option in --network=none --read-only --cap-drop=ALL --user=12001:12001 --security-opt=no-new-privileges --memory=512m --pids-limit=128 --cpus=1; do
       [[ " $* " == *" $option "* ]] || exit 1
@@ -338,7 +360,7 @@ case $1 in
     [[ ${#password} == 8 ]]
     [[ $(wc -c) == 4 ]]
     touch "$3"
-    for i in {1..100}; do [[ -e $3 ]] || exit 0; sleep .1; done
+    for i in {1..600}; do [[ -e $3 ]] || exit 0; sleep .1; done
     ;;
   exec) [[ -e $2 ]] ;;
   rm) rm -f -- "$3" ;;
@@ -347,16 +369,27 @@ esac
 """)
 fake.chmod(0o700)
 start=time.monotonic()
-proc=subprocess.Popen(["server/target/debug/zetavnc-port","portal"],env=dict(os.environ,
+portal_env=dict(os.environ,
     PATH=str(sandbox)+os.pathsep+os.environ["PATH"],PLAYER_SECRET=secrets.token_hex(32),
     WEB_HOST=web,ADMIN_HOST=admin,SITE_FOUNDED_YEAR="2019",PORT=str(port),ZETA_FIXTURE_PORT=str(mock.server_port),
-    EMAIL_PEPPER=pepper, FINTAR_WEBHOOK_SECRET_TEST=secret))
+    EMAIL_PEPPER=pepper, FINTAR_WEBHOOK_SECRET_TEST=secret)
+proc=subprocess.Popen(["server/target/debug/zetavnc-port","portal"],env=portal_env)
 try:
     wait(ready)
     rss=re.search(r"VmRSS:.*",Path(f"/proc/{proc.pid}/status").read_text())[0]
     print(f"Siap dalam {(time.monotonic()-start)*1000:.0f} ms, {rss}")
     measure(proc.pid)
     exercise()
+    if os.getenv("ZETA_SCREENS"):
+        proc.terminate()
+        proc.wait(timeout=5)
+        db("insert into emulator_instances(id,uid,state,started) values(gen_random_uuid(),1,'Online',now()-interval '1 day')")
+        with subprocess.Popen(proc.args,env=portal_env) as restarted:
+            try:
+                wait(ready)
+                wait(lambda: db("select count(*) from emulator_instances where ended is null")=="0")
+            finally:
+                restarted.terminate()
 finally:
     proc.terminate()
     proc.wait(timeout=5)

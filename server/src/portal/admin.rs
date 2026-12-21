@@ -25,7 +25,7 @@ pub(super) async fn panel(State(app): State<App>, Extension(u): Extension<User>)
     let (active,used,revenue)=sqlx::query_as::<_,(i64,i64,String)>("select (select count(distinct uid) from tokens where expires>now()),(select count(*) from emulator_instances where ended is null),coalesce(sum(amount),0)::text from payments where (paid at time zone 'Asia/Jakarta')::date=(now() at time zone 'Asia/Jakarta')::date").fetch_optional(db).await?.unwrap_or_default();
     Ok(page(
         "Administrasi",
-        html! {h1{"Ringkasan"}a.btn href="/admin/pelanggan"{"Kelola pelanggan"}a.btn href="/admin/paket"{"Paket dan voucher"}div.grid{article.card{"Pengguna aktif "strong{(active)}}article.card{"Sesi aktif "strong{(used)}}article.card{"Pembayaran hari ini "strong{(rupiah(revenue))}}}
+        html! {h1{"Ringkasan"}a.btn href="/admin/katalog"{"Katalog dan sesi"}a.btn href="/admin/pelanggan"{"Kelola pelanggan"}a.btn href="/admin/paket"{"Paket dan voucher"}div.grid{article.card{"Pengguna aktif "strong{(active)}}article.card{"Sesi aktif "strong{(used)}}article.card{"Pembayaran hari ini "strong{(rupiah(revenue))}}}
         form method="post"{button name="action" value="slots"{"Rekonsiliasi slot"}}
         h2{"Status webhook"}@if hooks.is_empty(){p.card{"Belum ada event terverifikasi."}}
         @for (id,kind,state,date) in hooks{form.card.row method="post"{(date)" WIB · "(kind)" · "(state)code{(id)}input type="hidden" name="event" value=(id);button name="action" value="retry"{"Proses ulang"}}}

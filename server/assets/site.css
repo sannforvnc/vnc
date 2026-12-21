@@ -43,3 +43,10 @@ output{display:block}
 footer{margin-top:48px}
 .menu{margin-bottom:24px}
 @media(max-width:720px){.hero,.steps{grid-template-columns:1fr}.hero p{font-size:16px;margin-bottom:18px}.art{width:76%;margin:auto}.pad{font-size:34px}main{padding-top:16px}.card{padding:18px}nav{min-height:68px}.logo{font-size:18px}.btn{padding:10px 14px}.menu{gap:10px;font-size:14px}.steps p{margin:4px 0}.row{gap:8px}}
+
+:root:not([data-theme=dark]){--bg:#fff9ed;--brand:#5835c4;--edge:#e9dfd4}
+.card:has(input[type=radio]:checked),.choice:has(:checked),.prices article:focus-within{outline:3px solid var(--brand)}
+.prices article{border-top:4px solid #fa825f}
+main>a.btn{margin:.25rem}
+input,select,textarea,fieldset,.grid>*{min-width:0;max-width:100%}
+@media(max-width:540px){.row{flex-wrap:wrap}.grid{grid-template-columns:minmax(0,1fr)}}
