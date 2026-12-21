@@ -48,6 +48,7 @@ WEB_HOST=$web
 ADMIN_HOST=$admin
 PGDATABASE=$db
 GAME_NETWORK=restricted
+VPS_SECRET_KEY=$(openssl rand -base64 32)
 PLAYER_SECRET=$(openssl rand -hex 32)
 EMAIL_PEPPER=$(openssl rand -hex 32)
 ZETA_SENDMAIL=/usr/sbin/sendmail

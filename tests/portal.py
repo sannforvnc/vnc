@@ -307,6 +307,17 @@ def exercise():
     manage(dict(action="activate",id=order["id"],ip="192.0.2.12",username="test"))
     assert "test@192.0.2.12" in request("/vps",cookie=cookie)[1]
     manage(dict(action="close",id=order["id"]),409)
+    stock=dict(product=1,login="tester",secret="test-secret",instructions="Uji",password=password)
+    request("/admin/cloud",stock,root,host=admin,status=303)
+    assert "test-secret" not in db("select secret::text from account_stock")
+    assert "DigitalOcean" in request("/cloud",cookie=cookie)[1]
+    cloud=dict(id=str(uuid.uuid4()),product=1,price=25000,terms="on")
+    request("/cloud",cloud,cookie,status=303)
+    request("/cloud",cloud,cookie,status=409)
+    request("/cloud",dict(cloud,id=str(uuid.uuid4())),cookie,status=409)
+    access=dict(id=cloud["id"],password=password)
+    request("/cloud/akses",dict(access,password="wrong"),cookie,status=403)
+    assert "test-secret" in request("/cloud/akses",access,cookie)[1]
     db("insert into game_versions(id,game) values(99,1)")
     db("insert into game_files(version,jar) values(99,decode('504b0304','hex'))")
     db("update games set current_id=99,needs_network=true where id=1")
@@ -494,7 +505,7 @@ if os.getenv("ZETA_SCREENS"):
         $$select pg_catalog.now()+hours*interval '1 hour' from fixture.clock$$;
         do $$begin execute format('alter database %I set search_path=fixture,pg_catalog,public',current_database()); end$$""")
 start=time.monotonic()
-portal_env=dict(os.environ,ZETA_WORKERS="00000000-0000-4000-8000-000000000001",
+portal_env=dict(os.environ,VPS_SECRET_KEY="AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",ZETA_WORKERS="00000000-0000-4000-8000-000000000001",
     ZETA_SENDMAIL=str(mailer),PATH=str(sandbox)+os.pathsep+os.environ["PATH"],PLAYER_SECRET=secrets.token_hex(32),
     WEB_HOST=web,ADMIN_HOST=admin,SITE_FOUNDED_YEAR="2019",PORT=str(port),ZETA_FIXTURE_PORT=str(mock.server_port),
     EMAIL_PEPPER=pepper, FINTAR_WEBHOOK_SECRET_TEST=secret)

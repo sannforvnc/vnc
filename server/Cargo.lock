@@ -2754,6 +2754,7 @@ dependencies = [
  "maud",
  "qrcode",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "sha2",

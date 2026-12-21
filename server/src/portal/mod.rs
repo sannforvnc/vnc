@@ -17,6 +17,7 @@ mod account;
 mod admin;
 mod auth;
 mod catalog;
+mod cloud;
 mod engine;
 mod members;
 mod pages;
@@ -155,6 +156,9 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         .route("/", get(pages::home))
         .route("/vps", get(vps::list).post(vps::buy))
         .route("/admin/vps", get(vps::panel).post(vps::change))
+        .route("/cloud", get(cloud::list).post(cloud::buy))
+        .route("/admin/cloud", get(cloud::panel).post(cloud::change))
+        .route("/cloud/akses", post(cloud::reveal))
         .route("/status", get(pages::status))
         .route("/masuk", get(auth::login_form).post(auth::login))
         .route("/daftar", get(account::form).post(account::submit))
@@ -259,7 +263,7 @@ fn page(title: &str, content: Markup) -> Markup {
     }}}
 }
 fn menu() -> Markup {
-    html! {div.menu{@for (link,label) in [("/","Beranda"),("/sesi","Emulator"),("/game","Katalog"),("/paket","Paket"),("/deposit","Deposit"),("/vps","VPS"),("/voucher","Voucher"),("/bantuan","Bantuan"),("/akun","Akun")]{a href=(link){(label)}}}}
+    html! {div.menu{@for (link,label) in [("/","Beranda"),("/sesi","Emulator"),("/game","Katalog"),("/paket","Paket"),("/deposit","Deposit"),("/cloud","Akun cloud"),("/vps","VPS"),("/voucher","Voucher"),("/bantuan","Bantuan"),("/akun","Akun")]{a href=(link){(label)}}}}
 }
 fn customer(user: &User) -> Result<i32> {
     if user.admin {
