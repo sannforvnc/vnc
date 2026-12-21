@@ -1,0 +1,109 @@
+"""Exercise standalone bootstrap with synthetic Node files and mocked host operations."""
+from pathlib import Path
+from unittest.mock import patch
+import tempfile, subprocess, types, json
+
+source=Path('scripts/upgrade-in-place.sh').read_text().split("<<'PY'\n",1)[1].rsplit('\nPY',1)[0]
+u=types.ModuleType('upgrade')
+exec(compile(source,'upgrade-in-place.sh','exec'),vars(u))
+nginx=Path('deployment/nginx/zetavnc.conf').read_text().replace('__WEB__',u.WEB).replace('__ADMIN__',u.ADMIN)
+nginx=nginx.replace('listen 80;', 'listen 443 ssl; ssl_certificate /example;')
+env='ADMIN_HOST='+u.ADMIN+'\nPORT=3000\nVPS_SECRET_KEY='+'A'*43+'=\nGATEWAY_API_KEY=old\nCALLBACK_SECRET=old\nFINTAR_API_KEY=ft_test_example\nFINTAR_WEBHOOK_SECRET_TEST=example\n'
+
+def scenario(root,fail):
+    u.CONF=root
+    u.STATUS=root/'status.json'
+    u.BACKUPS=root/'backups'
+    site=root/'nginx'/'site'
+    site.parent.mkdir()
+    site.write_text(nginx)
+    app=root/'app'
+    (app/'backend/src').mkdir(parents=True)
+    (app/'backend/src/server.js').touch()
+    (app/'backend/src/db.js').write_text(Path('backend/src/db.js').read_text())
+    (app/'storage').mkdir()
+    (app/'storage/save').write_text('save')
+    (app/'.env').write_text(env)
+    unit=root/'custom.service'
+    unit.touch()
+    attrs=dict(User='custom',WorkingDirectory=str(app),EnvironmentFiles=str(app/'.env')+' (ignore_errors=no)',
+               ReadWritePaths=str(app/'storage/backups'),ExecStart='node backend/src/server.js',
+               FragmentPath=str(unit),DropInPaths='')
+    calls=[]
+    real=u.run
+    def run(*args,**kw):
+        calls.append(args)
+        if args[0]=='cp': return real(*args,**kw)
+        if args[:2]==('systemctl','list-units'): return 'custom.service loaded active running Custom'
+        if args[:2]==('nginx','-T'): return '# configuration file '+str(site)+':'
+        if args[0]=='wg': return ''
+        return ''
+    u.run=run
+    u.sql=lambda s,q:'zetavnc' if 'current_database' in q else '030_fintar_delivery.sql' if 'migrations' in q else '0'
+    u.show=lambda unit,k:attrs[k]
+    with patch.object(u.shutil,'which',return_value=True):
+        s,cfg=u.detect()
+    assert s['unit']==unit.name and s['db']=='zetavnc'
+    with patch.object(subprocess,'run',return_value=types.SimpleNamespace(returncode=1)):
+        try: u.backup(s)
+        except RuntimeError: pass
+        else: raise AssertionError('accepted failed dump')
+    assert site.read_text()==nginx and not u.STATUS.exists()
+    # Copy fixture paths only; no host /etc in this test.
+    s['wg']=[]
+    u.SYSTEM=root/'unused'
+    def fake_dump(*a,**kw):
+        kw['stdout'].write(b'dump')
+        return types.SimpleNamespace(returncode=0)
+    real_run=subprocess.run
+    def dispatch(args,*a,**kw):
+        if args[0]=='cp': return real_run(args,*a,**kw)
+        return fake_dump(args,*a,**kw)
+    with patch.object(subprocess,'run',dispatch): u.backup(s)
+    assert (Path(s['backup'])/s['storage'][1:]/'save').read_text()=='save'
+    u.prepare=u.configure
+    u.stop_idle=lambda s,unit:calls.append(('stop',unit))
+    def smoke(s,public=False):
+        if public and s['phase']=='probe':
+            assert '$zeta_upgrade_port' in site.read_text() and 'api/fintar/webhook' in site.read_text()
+        if fail=='public' and s['phase']=='public': raise RuntimeError('smoke failed')
+    u.smoke=smoke
+    u.save(s,'prepare')
+    with patch.object(subprocess,'run',return_value=types.SimpleNamespace(returncode=int(fail=='gate'))):
+        try: u.upgrade(s,cfg)
+        except RuntimeError:
+            assert fail
+        else:
+            assert not fail and json.loads(u.STATUS.read_text())['phase']=='active'
+            assert 'CALLBACK_SECRET' not in (app/'.env').read_text()
+            assert u.parse((app/'.env').read_text())['VPS_SECRET_KEY']==cfg['VPS_SECRET_KEY']
+            assert str(s['port']) in site.read_text()
+    u.rollback(s)
+    u.rollback(s)
+    assert (app/'.env').read_text()==env and site.read_text()==nginx
+    assert (('stop',unit.name) in calls)==(fail!='gate')
+    assert not any('dropdb' in call for call in calls)
+
+for fail in ('gate','public',None):
+    with tempfile.TemporaryDirectory() as d: scenario(Path(d),fail)
+print('PASS detection, backup failure, staged switch, failed selftest, failed public smoke, manual rollback twice')
+
+net=dict(Id='managed',Driver='bridge',EnableIPv6=False,Internal=False,IPAM=dict(Config=[]),
+         Options={'com.docker.network.bridge.name':'zeta-game'},Containers={'active':{}})
+commands=[]
+def docker(*args):
+    commands.append(args)
+    return json.dumps([net])
+u.run=docker
+try: u.repair_bridge()
+except RuntimeError: pass
+else: raise AssertionError('active network replaced')
+assert not any('rm' in c for c in commands)
+net['Containers']={}
+u.repair_bridge()
+assert commands[-1]==('docker','network','rm','managed')
+net['IPAM']['Config']=[{'Subnet':'172.30.240.0/24'}]
+net['Options']['com.docker.network.bridge.enable_icc']='false'
+u.repair_bridge()
+assert sum('rm' in c for c in commands)==1
+print('PASS bridge reuse and protection for active endpoints')

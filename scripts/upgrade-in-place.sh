@@ -1,0 +1,430 @@
+#!/bin/bash
+set -euo pipefail
+[[ $EUID == 0 ]] || { echo "Gunakan sudo"; exit 1; }
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+umask 077
+exec python3 -I - "$@" <<'PY'
+import datetime, fcntl, hashlib, json, os, re, secrets, shutil, signal, socket, subprocess, sys, tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ASSET='914053365'
+SHA='b4c4717366ef618e7419f7c0a8486055804ae82a2eed6ba9bc1ce7be6e01a807'
+WEB='zetavnc.zeetasi.cloud'
+ADMIN='admin.zeetasi.cloud'
+ROOT=Path('/opt/zeta-rust')
+CONF=Path('/etc/zeta-rust')
+STATE=Path('/var/lib/zeta-upgrade')
+UNIT='zeta-inplace.service'
+def log(msg):
+    print(msg,flush=True)
+def need(ok,msg):
+    if not ok: raise RuntimeError(msg)
+def run(*cmd, timeout=120, **kw):
+    try:
+        return subprocess.check_output(cmd,stderr=subprocess.DEVNULL,timeout=timeout,**kw).decode().strip()
+    except (OSError,subprocess.SubprocessError):
+        raise RuntimeError('Gagal: '+str(cmd[0])+' '+(cmd[1] if cmd[0]=='systemctl' else '')) from None
+def good(*cmd):
+    try:
+        run(*cmd)
+        return True
+    except RuntimeError:
+        return False
+def one(values,msg):
+    items=list(values)
+    need(len(items)==1,msg)
+    return items[0]
+def parse(text):
+    env={}
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith('#'): continue
+        m=re.fullmatch(r'\s*(?:export\s+)?([A-Za-z_]\w*)\s*=(.*)',line)
+        need(m and m[1] not in env,'Format .env ambigu atau duplikat')
+        val=m[2].strip()
+        env[m[1]]=val[1:-1] if val and val[0] in "\"'" and val[-1]==val[0] else val
+    return env
+def show(unit,key):
+    return run('systemctl','show',unit,'-p',key,'--value')
+def sql(s,stmt):
+    return run('runuser','-u',s['user'],'--','psql','-XAtq','-v','ON_ERROR_STOP=1','-h','/var/run/postgresql','-d',s['db'],'-c',stmt)
+def route(text,old,new):
+    text=re.sub(r'(?ms)^ *# zeta-player 331[78]\n.*?^ *# end zeta-player\n','',text)
+    need(len(re.findall(r'location\s+/\s*\{',text))==1,'Location utama ambigu')
+    need(not re.search(r'location\s+[^\n{]*/main',text),'Lokasi player khusus tidak dikenal')
+    pattern=r'proxy_pass\s+http://127\.0\.0\.1:'+str(old)+r'\s*;'
+    need(len(re.findall(pattern,text))==1,'Upstream Node tidak unik')
+    return re.sub(pattern,f'proxy_pass http://127.0.0.1:{new};\n        proxy_set_header X-Real-IP $remote_addr;',text)
+def detect():
+    log('1. Deteksi layanan dan data (hanya baca)')
+    for program in ['pg_dump','pg_restore','psql','docker','nginx','curl','systemctl','runuser','tar','iptables','iptables-restore']:
+        need(shutil.which(program),'Program belum tersedia: '+program)
+    need(os.uname().machine=='x86_64','Arsitektur bukan x86_64')
+    units=[x.split()[0] for x in run('systemctl','list-units','--type=service','--state=running','--no-legend','--plain').splitlines() if x.strip()]
+    unit=one((u for u in units if 'backend/src/server.js' in show(u,'ExecStart')),'Unit Node tidak ditemukan atau lebih dari satu')
+    user=show(unit,'User')
+    need(re.fullmatch('[a-z_][a-z0-9_-]*',user) and user!='root','User layanan tidak valid')
+    app=Path(show(unit,'WorkingDirectory'))
+    need(app.is_absolute() and (app/'backend/src/server.js').is_file(),'WorkingDirectory Node tidak valid')
+    env=Path(one(re.findall(r'(?:^|\s)(/[^\s]+)',show(unit,'EnvironmentFiles')),'EnvironmentFile tidak unik'))
+    need(env.is_file() and not env.is_symlink(),'File env tidak ditemukan')
+    cfg=parse(env.read_text())
+    need(cfg.get('ADMIN_HOST')==ADMIN and cfg.get('PORT','').isdigit(),'ADMIN_HOST atau PORT tidak cocok')
+    need(re.fullmatch(r'[A-Za-z0-9+/]{43}=',cfg.get('VPS_SECRET_KEY','')),'VPS_SECRET_KEY lama tidak tersedia')
+    storage=Path(cfg.get('STORAGE_DIR') or one([str(Path(x).parent) for x in show(unit,'ReadWritePaths').split() if x.endswith('/backups')],'Storage tidak terdeteksi'))
+    need(storage.is_absolute() and storage.is_dir() and storage!=Path('/'),'Storage tidak ditemukan')
+    url=urlsplit(cfg.get('DATABASE_URL',''))
+    need(url.hostname in (None,'localhost','127.0.0.1') and url.port in (None,5432) and url.username in (None,user) and not url.query,'Perlu PostgreSQL lokal dengan peer auth')
+    db=url.path.lstrip('/') or cfg.get('PGDATABASE')
+    if not db:
+        db=one(re.findall(r"""database:\s*["']([a-z0-9_]+)["']""",(app/'backend/src/db.js').read_text()),'Database Node tidak terdeteksi')
+    need(re.fullmatch('[a-z][a-z0-9_]{0,62}',db) and not db.startswith('zeta_rust_test_'),'Nama DB tidak didukung')
+    s=dict(unit=unit,user=user,db=db,app=str(app),env=str(env),storage=str(storage),enabled=good('systemctl','is-enabled','--quiet',unit))
+    run('curl','-fsS','--max-time','5','-H','Host: '+WEB,'http://127.0.0.1:'+cfg['PORT']+'/api/health')
+    need(sql(s,"select current_database() where exists(select from pg_stat_activity where datname=current_database() and usename=current_user and pid<>pg_backend_pid())")==db,'Database tidak dapat dikonfirmasi dari koneksi Node')
+    s['migrations']=sql(s,'select name from migrations').splitlines()
+    need('030_fintar_delivery.sql' in s['migrations'],'Skema Node sebelum 030 memerlukan migrasi terpisah')
+    need(sql(s,"select count(*) from vps_orders where source<>'manual' and status not in ('deleted','cancelled','refunded')")=='0','Masih ada VPS yang dikelola worker Node')
+    dump=run('nginx','-T')
+    files=re.findall(r'(?m)^# configuration file (/[^\n]+):$',dump)
+    sites=[]
+    for name in files:
+        p=Path(name)
+        text=p.read_text()
+        if WEB in text and ADMIN in text and 'proxy_pass' in text and 'ssl_certificate ' in text:
+            sites.append(p.resolve())
+    site=one(set(sites),'Vhost TLS kedua domain tidak unik atau tidak ada')
+    s.update(site=str(site),nginx=files)
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0))
+        s['port']=sock.getsockname()[1]
+    route(site.read_text(),cfg['PORT'],s['port'])
+    s['old']=cfg['PORT']
+    s['volumes']=run('docker','volume','ls','-q').splitlines()
+    run('docker','image','inspect','zetavnc')
+    s['unitfiles']=[show(unit,'FragmentPath')]+show(unit,'DropInPaths').split()
+    need(all(Path(p).is_file() for p in s['unitfiles']),'File systemd lama tidak ditemukan')
+    iface=cfg.get('VNC_VPN_INTERFACE')
+    wg=[line.split()[0][9:-8] for line in run('systemctl','list-units','--state=active','--no-legend','--plain','wg-quick@*.service').splitlines() if line.startswith('wg-quick@')]
+    if iface: need(iface in wg,'WireGuard konfigurasi tidak aktif')
+    s['wg']=[]
+    for name in wg:
+        path=Path('/etc/wireguard')/(name+'.conf')
+        need(path.is_file(),'Konfigurasi WireGuard tidak ditemukan')
+        s['wg'].append(str(path.parent))
+    if not wg and Path('/etc/wireguard').exists():
+        s['wg']=['/etc/wireguard']
+    if not wg:
+        need(not shutil.which('wg') or not run('wg','show','interfaces'),'WireGuard non-systemd tidak dikenali')
+        log('WireGuard tidak aktif pada host ini')
+    for k in ('FINTAR_API_KEY','FINTAR_WEBHOOK_SECRET','FINTAR_WEBHOOK_SECRET_TEST','TELEGRAM_BOT_TOKEN','TELEGRAM_CHAT_ID'):
+        if not cfg.get(k) and os.getenv(k): cfg[k]=os.environ[k]
+    key=cfg.get('FINTAR_API_KEY','')
+    need(re.fullmatch('ft_(live|test)_[A-Za-z0-9_-]+',key) and cfg.get('FINTAR_WEBHOOK_SECRET' if key.startswith('ft_live_') else 'FINTAR_WEBHOOK_SECRET_TEST'),'Lengkapi FINTAR_API_KEY dan secret webhook sesuai mode di .env')
+    return s,cfg
+
+SYSTEM=Path('/etc/systemd/system')
+CURRENT=ROOT/'current'
+STATUS=STATE/'status.json'
+BACKUPS=Path('/var/backups/zeta-upgrade')
+def atomic(path,text,mode=0o600):
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
+        tmp=Path(f.name)
+        try:
+            f.write(text.encode())
+            f.flush()
+            if path.exists():
+                st=path.stat()
+                os.fchown(f.fileno(),st.st_uid,st.st_gid)
+                mode=st.st_mode & 0o777
+            os.fchmod(f.fileno(),mode)
+            os.fsync(f.fileno())
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+def save(s,phase):
+    s['phase']=phase
+    atomic(STATUS,json.dumps(s))
+
+def backup(s):
+    log('2. Backup PostgreSQL, storage dan konfigurasi')
+    BACKUPS.mkdir(exist_ok=True,parents=True)
+    b=Path(tempfile.mkdtemp(prefix=datetime.datetime.utcnow().strftime('%Y%m%dT%H%M%SZ-'),dir=BACKUPS))
+    s['backup']=str(b)
+    log('Backup: '+str(b))
+    with (b/'db.dump').open('wb') as f:
+        result=subprocess.run(['runuser','-u',s['user'],'--','pg_dump','-Fc',s['db']],stdout=f,timeout=3600)
+        need(result.returncode==0,'pg_dump gagal')
+    run('pg_restore','--list',str(b/'db.dump'),timeout=300)
+    paths={s['env'],s['storage'],s['site'],str(Path(s['nginx'][0]).parent),*s['unitfiles'],*s['wg']}
+    paths.update(str(Path(p).resolve()) for p in s['nginx'])
+    paths.update(str(p) for p in SYSTEM.glob('zeta*'))
+    for p in ['/usr/local/libexec/zeta-egress','/etc/wireguard']:
+        if Path(p).exists(): paths.add(p)
+    top=[p for p in paths if not any(str(parent) in paths for parent in Path(p).parents)]
+    run('cp','-a','--parents','--',*top,str(b),timeout=3600)
+    for name in ('env','site'):
+        need((b/s[name][1:]).read_bytes()==Path(s[name]).read_bytes(),'Salinan konfigurasi berbeda')
+    (b/'inventory.json').write_text(json.dumps(s,indent=2))
+    log('Backup dan daftar isi dump terverifikasi')
+
+def original(s,name):
+    return (Path(s['backup'])/s[name][1:]).read_bytes().decode()
+
+def configure(s,cfg):
+    extra={k:v for k,v in cfg.items() if v and k in (
+        'FINTAR_API_KEY','FINTAR_WEBHOOK_SECRET','FINTAR_WEBHOOK_SECRET_TEST',
+        'FINTAR_FEE_BEARER','FINTAR_VA_EXPIRES_MINUTES','TELEGRAM_BOT_TOKEN',
+        'TELEGRAM_CHAT_ID','ZETA_WORKERS','VPS_SECRET_KEY','CIVO_TOKEN','CIVO_REGION',
+        'CIVO_NETWORK','CIVO_FIREWALL','CIVO_IMAGE','CIVO_SIZE','CIVO_PLAN',
+        'CIVO_ORDER_CENTS','ADMIN_ALLOWED_IPS','SITE_FOUNDED_YEAR','EMAIL_PEPPER','PLAYER_SECRET')}
+    extra.setdefault('PLAYER_SECRET',secrets.token_hex(32))
+    extra.setdefault('EMAIL_PEPPER',secrets.token_hex(32))
+    if Path('/usr/sbin/sendmail').is_file(): extra['ZETA_SENDMAIL']='/usr/sbin/sendmail'
+    extra.update(WEB_HOST=WEB,ADMIN_HOST=ADMIN,PORT=str(s['port']),GAME_NETWORK='restricted',
+        PGDATABASE=s['db'],ZETA_EXISTING_DB=s['db'],ZETA_DB_ROLE=s['user'],
+        FINTAR_SANDBOX='0' if cfg['FINTAR_API_KEY'].startswith('ft_live_') else '1')
+    for k,v in extra.items():
+        need(re.fullmatch(r'[-A-Za-z0-9_@.,:/+=]+',v),'Format env tidak didukung: '+k)
+    atomic(CONF/'site.env',''.join(k+'='+v+'\n' for k,v in extra.items()))
+    atomic(CONF/'probe.env','ZETA_PROBE=1\n')
+    old=original(s,'env')
+    updated=re.sub(r'(?m)^[ \t]*(?:export[ \t]+)?(?:GATEWAY_API_KEY|CALLBACK_SECRET)[ \t]*=.*\n?','',old)
+    for k,v in extra.items():
+        if not k.startswith(('FINTAR_','TELEGRAM_')): continue
+        if not parse(old).get(k):
+            updated=re.sub(r'(?m)^[ \t]*(?:export[ \t]+)?'+k+r'[ \t]*=.*\n?','',updated)
+            updated=updated.rstrip('\n')+'\n'+k+'='+v+'\n'
+    return updated
+
+
+def repair_bridge():
+    if not good('docker','network','inspect','zeta-game'): return
+    net,=json.loads(run('docker','network','inspect','zeta-game'))
+    options=net.get('Options') or {}
+    ipam=net['IPAM'].get('Config') or []
+    bridge=options.get('com.docker.network.bridge.name')
+    if (net['Driver']=='bridge' and not net['EnableIPv6'] and not net['Internal']
+            and len(ipam)==1 and ipam[0].get('Subnet')=='172.30.240.0/24'
+            and options.get('com.docker.network.bridge.enable_icc')=='false' and bridge=='zeta-game'):
+        return
+    need(net['Driver']=='bridge' and bridge=='zeta-game' and not net.get('Containers')
+         and not net.get('Labels'),'Bridge konflik atau masih dipakai, tidak aman untuk diganti')
+    # Docker refuses removal if an endpoint joined since inspect. Never disconnect a client.
+    run('docker','network','rm',net['Id'])
+
+def prepare(s,cfg):
+    log('3. Verifikasi rilis Rust dan kapasitas VPS')
+    with tempfile.TemporaryDirectory() as tmp:
+        archive=Path(tmp)/'release'
+        run('curl','-fsSL','--retry','3','-H','Accept: application/octet-stream',
+            'https://api.github.com/repos/sannforvnc/vnc/releases/assets/'+ASSET,'-o',str(archive),timeout=600)
+        need(hashlib.sha256(archive.read_bytes()).hexdigest()==SHA,'Checksum rilis tidak cocok')
+        ROOT.mkdir(exist_ok=True)
+        ROOT.chmod(0o755)
+        with tempfile.TemporaryDirectory(dir=ROOT) as work:
+            run('tar','--no-same-owner','-xzpf',str(archive),'-C',work)
+            owner=Path(work)
+            owner.chmod(0o755)
+            if CURRENT.exists(): CURRENT.rename(ROOT/('prior-'+secrets.token_hex(8)))
+            owner.rename(CURRENT)
+    CONF.mkdir(exist_ok=True)
+    run('install','-d','-m700','-o',s['user'],str(ROOT/'backups'))
+    mem={k:int(v.split()[0]) for k,v in (line.split(':') for line in Path('/proc/meminfo').read_text().splitlines())}
+    if mem['MemAvailable']<1024*1024 and not mem['SwapTotal']:
+        swap=STATE/'swap'
+        if not swap.exists():
+            need(shutil.disk_usage(STATE).free>2*1024**3,'Ruang untuk swap tidak cukup')
+            with tempfile.NamedTemporaryFile(dir=STATE) as f:
+                run('fallocate','-l','512M',f.name)
+                run('mkswap',f.name)
+                os.link(f.name,swap)
+        run('swapon',str(swap))
+    updated=configure(s,cfg)
+    log('4. Periksa bridge dan egress game')
+    repair_bridge()
+    policy=CURRENT/'deployment/scripts/game-egress.sh'
+    installed=Path('/usr/local/libexec/zeta-egress')
+    if not installed.is_file() or installed.read_bytes()!=policy.read_bytes() or not good('/usr/local/libexec/zeta-egress','--check') or not good('systemctl','is-active','--quiet','zeta-egress.socket'):
+        run('bash','deployment/scripts/setup-egress.sh',cwd=CURRENT)
+    need(run('/usr/local/libexec/zeta-egress','--check')=='OK','Egress tidak valid')
+    log('5. Migrasi tambahan 031, 033, 034 dalam satu transaksi')
+    migrations=CURRENT/'additive'
+    migrations.mkdir()
+    migrations.chmod(0o755)
+    for name in ['031_portal.sql','033_plan_requests.sql','034_operations.sql']:
+        shutil.copy(CURRENT/'database/migrations'/name,migrations)
+    run('runuser','-u',s['user'],'--','env','PGDATABASE='+s['db'],'./zetavnc-port','migrate','additive',cwd=CURRENT,timeout=45)
+    for item in ['zeta-ops.service','zeta-ops.timer']:
+        atomic(SYSTEM/item,(CURRENT/'scripts'/item).read_text(),0o644)
+    atomic(SYSTEM/UNIT,f"""[Unit]
+Description=ZetaVNC Rust
+After=postgresql.service docker.service
+Requires=postgresql.service docker.service
+[Service]
+User={s['user']}
+SupplementaryGroups=docker
+WorkingDirectory={CURRENT}
+EnvironmentFile={CONF}/site.env
+EnvironmentFile=-{CONF}/probe.env
+ExecStart={CURRENT}/zetavnc-port upgrade
+MemoryHigh=192M
+MemoryMax=288M
+Restart=on-failure
+RestartSec=5
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+[Install]
+WantedBy=multi-user.target
+""",0o644)
+    run('systemctl','daemon-reload')
+    return updated
+
+def smoke(s,public=False):
+    import time
+    for path in ['/api/health','/masuk','/']:
+        for _ in range(15):
+            try:
+                args=['--resolve',WEB+':443:127.0.0.1','https://'+WEB+path] if public else ['-H','Host: '+WEB,'http://127.0.0.1:'+str(s['port'])+path]
+                body=run('curl','-fsS','--max-time','4',*args)
+                if body and (path!='/api/health' or '"porting"' in body): break
+            except RuntimeError: pass
+            time.sleep(.4)
+        else: raise RuntimeError('Smoke test gagal: '+path)
+
+def proxy(s,text):
+    atomic(Path(s['site']),text)
+    run('nginx','-t')
+    run('systemctl','reload','nginx')
+
+def idle(s):
+    need(sql(s,'select count(*) from emulator_instances where ended is null')=='0',
+         'Ada sesi VNC aktif. Ulangi setelah sesi pelanggan selesai.')
+
+def stop_idle(s,unit):
+    # Block new slot inserts between the last check and the service stop.
+    with subprocess.Popen(['runuser','-u',s['user'],'--','psql','-XAtq','-v','ON_ERROR_STOP=1','-d',s['db']],
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as p:
+        try:
+            p.stdin.write("begin; set local lock_timeout='5s'; lock table emulator_instances in share mode; select count(*) from emulator_instances where ended is null;\n")
+            p.stdin.flush()
+            need(p.stdout.readline().strip()=='0','Sesi aktif atau tabel sesi sibuk')
+            run('systemctl','stop',unit)
+        finally:
+            p.stdin.close()
+
+
+def rollback(s):
+    log('Rollback ke Node: '+s['unit'])
+    phase=s['phase']
+    if phase=='node':
+        log('Rollback sudah selesai')
+        return
+    if phase in ('public','active') and good('systemctl','is-active','--quiet',UNIT):
+        stop_idle(s,UNIT)
+    if phase in ('switch','public','active'):
+        if phase=='switch': run('systemctl','stop',UNIT)
+        atomic(Path(s['env']),original(s,'env'))
+        if s['enabled']: run('systemctl','enable',s['unit'])
+        run('systemctl','start',s['unit'])
+        run('curl','-fsS','--max-time','5','--retry','6','--retry-connrefused','-H','Host: '+WEB,'http://127.0.0.1:'+s['old']+'/api/health')
+    if phase!='prepare':
+        if phase!='probe' or Path(s['site']).read_text()==canary(s):
+            proxy(s,original(s,'site'))
+        run('systemctl','disable','--now',UNIT,'zeta-ops.timer')
+        good('systemctl','stop','zeta-ops.service')
+    save(s,'node')
+    log('Node aktif. Database tetap memakai data terbaru.')
+
+def canary(s):
+    before=original(s,'site')
+    old='http://127.0.0.1:'+s['old']
+    rules='''map "$remote_addr:$uri" $zeta_upgrade_port {
+    default %s;
+    ~^127[.]0[.]0[.]1:/(api/health|masuk)?$ %d;
+    ~:/api/fintar/webhook$ %d;
+}
+'''%(s['old'],s['port'],s['port'])
+    return rules+re.sub(re.escape(old)+r'\s*;', 'http://127.0.0.1:$zeta_upgrade_port;',before)
+
+def upgrade(s,cfg):
+    updated=prepare(s,cfg)
+    log('6. Smoke test pada port terpisah')
+    save(s,'probe')
+    run('systemctl','start',UNIT)
+    smoke(s)
+    for key in ('site','env'):
+        need(Path(s[key]).read_bytes()==original(s,key).encode(),'Konfigurasi berubah selama upgrade')
+    log('7. Alihkan webhook dan probe lokal, jalankan selftest kritis')
+    proxy(s,canary(s))
+    smoke(s,True)
+    test=subprocess.run(['bash','scripts/vps-selftest.sh'],cwd=CURRENT,timeout=1800)
+    need(test.returncode==0,'Selftest kritis gagal, lihat FAIL di log')
+    need(Path(s['site']).read_text()==canary(s) and Path(s['env']).read_bytes()==original(s,'env').encode(),'Konfigurasi berubah saat selftest')
+    idle(s)
+    log('8. Pindahkan layanan pelanggan')
+    save(s,'switch')
+    stop_idle(s,s['unit'])
+    (CONF/'probe.env').unlink()
+    run('systemctl','restart',UNIT)
+    smoke(s)
+    atomic(Path(s['env']),updated)
+    run('systemctl','enable',UNIT)
+    if s['enabled']: run('systemctl','disable',s['unit'])
+    run('systemctl','enable','--now','zeta-ops.timer')
+    run('systemctl','is-active','--quiet','zeta-ops.timer')
+    save(s,'public')
+    proxy(s,route(original(s,'site'),s['old'],s['port']))
+    smoke(s,True)
+    save(s,'active')
+    log('Rust aktif. Unit Node dan backup dipertahankan: '+s['backup'])
+
+def main():
+    os.chdir('/')
+    for key in list(os.environ):
+        if key.startswith(('PG','DOCKER_')) or key in ('BASH_ENV','ENV','PYTHONPATH','PYTHONHOME'):
+            del os.environ[key]
+    need(sys.argv[1:] in ([],['--rollback']),'Pilihan: --rollback')
+    lock=os.open('/var/backups' if Path('/var/backups').is_dir() else '/var',os.O_RDONLY)
+    fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    if STATUS.is_file():
+        prev=json.loads(STATUS.read_text())
+        if sys.argv[1:] or prev['phase'] not in ('node','active'):
+            rollback(prev)
+            if not sys.argv[1:]: log('Upgrade sebelumnya terputus. Ulangi setelah memeriksa log.'); return 1
+            return 0
+        if prev['phase']=='active':
+            smoke(prev,True)
+            log('Rust sudah aktif. Backup: '+prev['backup'])
+            return 0
+    else:
+        need(not sys.argv[1:],'Tidak ada upgrade untuk di-rollback')
+        for p in [ROOT,CONF,STATE,SYSTEM/UNIT,SYSTEM/'zeta-ops.service',SYSTEM/'zeta-ops.timer']:
+            need(not p.exists() and not p.is_symlink(),'Lokasi sudah digunakan: '+str(p))
+    s,cfg=detect()
+    idle(s)
+    for key in ('app','storage'):
+        need(not BACKUPS.resolve().is_relative_to(Path(s[key]).resolve()),'Backup harus di luar aplikasi')
+    backup(s)
+    STATE.mkdir(exist_ok=True)
+    save(s,'prepare')
+    try:
+        upgrade(s,cfg)
+    except BaseException:
+        for sig in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP): signal.signal(sig,signal.SIG_IGN)
+        rollback(s)
+        raise
+    return 0
+
+if __name__=='__main__':
+    def interrupted(*_):
+        raise RuntimeError('Upgrade terinterupsi')
+    for sig in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP): signal.signal(sig,interrupted)
+    try:
+        sys.exit(main())
+    except Exception as error:
+        log('GAGAL: '+(str(error) if isinstance(error,RuntimeError) else type(error).__name__))
+        sys.exit(1)
+PY
