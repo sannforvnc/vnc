@@ -10,6 +10,25 @@ nginx=Path('deployment/nginx/zetavnc.conf').read_text().replace('__WEB__',u.WEB)
 nginx=nginx.replace('listen 80;', 'listen 443 ssl; ssl_certificate /example;')
 env='ADMIN_HOST='+u.ADMIN+'\nPORT=3000\nVPS_SECRET_KEY='+'A'*43+'=\nGATEWAY_API_KEY=old\nCALLBACK_SECRET=old\nFINTAR_API_KEY=ft_test_example\nFINTAR_WEBHOOK_SECRET_TEST=example\n'
 
+# A valid systemd environment can contain repeated keys, semicolon comments,
+# ignored headings, and quoted or continued values.
+legacy_note="LEGACY_NOTE='first line\nCALLBACK_SECRET=part of note\nPORT=also note'\n"
+env=("; konfigurasi lama\nKonfigurasi VPS\nPORT=3999\n"
+     "FINTAR_API_KEY=ft_test_obsolete\n"+env+legacy_note
+     +"GATEWAY_API_KEY='obsolete\nsecond line'\nTELEGRAM_CHAT_ID=\n")
+assert u.parse(env)['PORT']=='3000'
+assert u.parse(env)['FINTAR_API_KEY']=='ft_test_example'
+assert u.parse(env)['LEGACY_NOTE']=='first line\nCALLBACK_SECRET=part of note\nPORT=also note'
+assert u.parse('PORT=3000\r\nSECRET="test\r\nvalue"\r\n')=={'PORT':'3000','SECRET':'test\nvalue'}
+assert u.parse("NAME=one\\\ntwo\nPASS=abc#def\nQ='a''b'\n") == {
+    'NAME':'onetwo','PASS':'abc#def','Q':'ab'}
+try:
+    u.parse("PORT=3000\nSECRET='private-fixture")
+except RuntimeError as err:
+    assert 'SECRET (baris 2)' in str(err) and 'private-fixture' not in str(err)
+else:
+    raise AssertionError('unterminated quote accepted')
+
 def scenario(root,fail):
     u.CONF=root
     u.STATUS=root/'status.json'
@@ -43,6 +62,7 @@ def scenario(root,fail):
     u.show=lambda unit,k:attrs[k]
     with patch.object(u.shutil,'which',return_value=True):
         s,cfg=u.detect()
+    cfg['TELEGRAM_CHAT_ID']='101'
     assert s['unit']==unit.name and s['db']=='zetavnc'
     with patch.object(subprocess,'run',return_value=types.SimpleNamespace(returncode=1)):
         try: u.backup(s)
@@ -75,7 +95,10 @@ def scenario(root,fail):
             assert fail
         else:
             assert not fail and json.loads(u.STATUS.read_text())['phase']=='active'
-            assert 'CALLBACK_SECRET' not in (app/'.env').read_text()
+            expected=env.replace('GATEWAY_API_KEY=old\n','').replace('CALLBACK_SECRET=old\n','')
+            expected=expected.replace("GATEWAY_API_KEY='obsolete\nsecond line'\n",'')
+            expected=expected.replace('TELEGRAM_CHAT_ID=\n','')+'TELEGRAM_CHAT_ID=101\nFINTAR_SANDBOX=1\n'
+            assert (app/'.env').read_text()==expected
             assert u.parse((app/'.env').read_text())['VPS_SECRET_KEY']==cfg['VPS_SECRET_KEY']
             assert str(s['port']) in site.read_text()
     u.rollback(s)

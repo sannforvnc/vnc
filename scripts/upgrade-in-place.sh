@@ -35,15 +35,72 @@ def one(values,msg):
     items=list(values)
     need(len(items)==1,msg)
     return items[0]
+def env_entries(text):
+    # EnvironmentFile is data, never shell code. Keep spans for exact edits and rollback.
+    assignment=re.compile(r'[ \t]*(export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*')
+    pos=1 if text.startswith('\ufeff') else 0
+    while pos<len(text):
+        start=pos
+        match=assignment.match(text,pos)
+        if not match:
+            end=text.find('\n',pos)
+            pos=len(text) if end<0 else end+1
+            continue
+        pos=match.end()
+        quote=''
+        plain=False
+        value=[]
+        trim=0
+        while pos<len(text):
+            c=text[pos]
+            pos+=1
+            if c=='\r' and text[pos:pos+1]=='\n':
+                c='\n'
+                pos+=1
+            if c=='\n' and not quote:
+                break
+            if c==quote:
+                quote=''
+            elif not plain and not quote and c in "\"'":
+                quote=c
+            elif c=='\\' and quote!="'":
+                if not quote: plain=True
+                nxt=text[pos:pos+1]
+                if nxt=='\n':
+                    pos+=1
+                elif text[pos:pos+2]=='\r\n':
+                    pos+=2
+                elif nxt and (not quote or nxt in '\\\x22$\x60'):
+                    value.append(nxt)
+                    pos+=1
+                else:
+                    value.append(c)
+                trim=len(value)
+            elif quote or plain or c not in ' \t':
+                value.append(c)
+                if not quote: plain=True
+                if quote or c not in ' \t\r': trim=len(value)
+        key=match[2]
+        need(not quote,f'Kutip .env belum ditutup: {key} (baris {text.count(chr(10),0,start)+1})')
+        yield key,''.join(value[:trim]),start,pos,bool(match[1])
+
 def parse(text):
     env={}
-    for line in text.splitlines():
-        if not line.strip() or line.lstrip().startswith('#'): continue
-        m=re.fullmatch(r'\s*(?:export\s+)?([A-Za-z_]\w*)\s*=(.*)',line)
-        need(m and m[1] not in env,'Format .env ambigu atau duplikat')
-        val=m[2].strip()
-        env[m[1]]=val[1:-1] if val and val[0] in "\"'" and val[-1]==val[0] else val
-    return env
+    exported={}
+    for key,value,_,_,has_export in env_entries(text):
+        (exported if has_export else env)[key]=value
+    # Later systemd assignments win. Preserve support for export-only legacy keys.
+    return exported | env
+
+def remove_env(text,keys):
+    parts=[]
+    cursor=0
+    for key,_,start,end,_ in env_entries(text):
+        if key in keys:
+            parts.append(text[cursor:start])
+            cursor=end
+    return ''.join(parts)+text[cursor:]
+
 def show(unit,key):
     return run('systemctl','show',unit,'-p',key,'--value')
 def sql(s,stmt):
@@ -68,7 +125,7 @@ def detect():
     need(app.is_absolute() and (app/'backend/src/server.js').is_file(),'WorkingDirectory Node tidak valid')
     env=Path(one(re.findall(r'(?:^|\s)(/[^\s]+)',show(unit,'EnvironmentFiles')),'EnvironmentFile tidak unik'))
     need(env.is_file() and not env.is_symlink(),'File env tidak ditemukan')
-    cfg=parse(env.read_text())
+    cfg=parse(env.read_bytes().decode())
     need(cfg.get('ADMIN_HOST')==ADMIN and cfg.get('PORT','').isdigit(),'ADMIN_HOST atau PORT tidak cocok')
     need(re.fullmatch(r'[A-Za-z0-9+/]{43}=',cfg.get('VPS_SECRET_KEY','')),'VPS_SECRET_KEY lama tidak tersedia')
     storage=Path(cfg.get('STORAGE_DIR') or one([str(Path(x).parent) for x in show(unit,'ReadWritePaths').split() if x.endswith('/backups')],'Storage tidak terdeteksi'))
@@ -190,12 +247,14 @@ def configure(s,cfg):
     atomic(CONF/'site.env',''.join(k+'='+v+'\n' for k,v in extra.items()))
     atomic(CONF/'probe.env','ZETA_PROBE=1\n')
     old=original(s,'env')
-    updated=re.sub(r'(?m)^[ \t]*(?:export[ \t]+)?(?:GATEWAY_API_KEY|CALLBACK_SECRET)[ \t]*=.*\n?','',old)
-    for k,v in extra.items():
-        if not k.startswith(('FINTAR_','TELEGRAM_')): continue
-        if not parse(old).get(k):
-            updated=re.sub(r'(?m)^[ \t]*(?:export[ \t]+)?'+k+r'[ \t]*=.*\n?','',updated)
-            updated=updated.rstrip('\n')+'\n'+k+'='+v+'\n'
+    old_cfg=parse(old)
+    appended={k:v for k,v in extra.items()
+              if k.startswith(('FINTAR_','TELEGRAM_')) and not old_cfg.get(k)}
+    updated=remove_env(old,{'GATEWAY_API_KEY','CALLBACK_SECRET',*appended})
+    if appended:
+        newline='\r\n' if '\r\n' in old else '\n'
+        if updated and not updated.endswith('\n'): updated+=newline
+        updated+=''.join(k+'='+v+newline for k,v in appended.items())
     return updated
 
 
