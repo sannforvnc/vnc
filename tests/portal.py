@@ -286,6 +286,27 @@ def exercise():
     before=db("select expires from subscriptions where uid=1")
     request("/paket",dict(request=secrets.token_hex(32),id=4,price=60000),cookie,status=303)
     assert db(f"select expires='{before}'::timestamptz+interval '720 hours' from subscriptions where uid=1")=="t"
+    import base64,uuid
+    old_balance=db("select balance from users where id=1")
+    def manage(fields,status=303):
+        request("/admin/vps",fields,root,host=admin,status=status)
+    manage(dict(action="publish",region="Jakarta",capacity=2,plan=1))
+    page=request("/vps",cookie=cookie)[1]
+    assert "Jakarta" in page and "vCPU" not in page
+    order=dict(id=str(uuid.uuid4()),plan=1,price=5000,region="Jakarta",terms="on",key="ssh-ed25519 "+base64.b64encode(bytes.fromhex("0000000b7373682d6564323535313900000020")+secrets.token_bytes(32)).decode())
+    request("/vps",order,cookie,status=409)
+    manage(dict(action="verify",uid=1))
+    request("/vps",order,cookie,status=303)
+    request("/vps",order,cookie,status=409)
+    assert order["id"] in request("/admin/vps",cookie=root,host=admin)[1]
+    manage(dict(action="refund",id=order["id"]))
+    manage(dict(action="refund",id=order["id"]),409)
+    assert db("select balance from users where id=1")==old_balance
+    order["id"]=str(uuid.uuid4())
+    request("/vps",order,cookie,status=303)
+    manage(dict(action="activate",id=order["id"],ip="192.0.2.12",username="test"))
+    assert "test@192.0.2.12" in request("/vps",cookie=cookie)[1]
+    manage(dict(action="close",id=order["id"]),409)
     db("insert into game_versions(id,game) values(99,1)")
     db("insert into game_files(version,jar) values(99,decode('504b0304','hex'))")
     db("update games set current_id=99,needs_network=true where id=1")
