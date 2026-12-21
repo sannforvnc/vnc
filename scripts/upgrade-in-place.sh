@@ -362,6 +362,43 @@ def idle(s):
     need(sql(s,'select count(*) from emulator_instances where ended is null')=='0',
          'Ada sesi VNC aktif. Ulangi setelah sesi pelanggan selesai.')
 
+def local_sessions(s):
+    rows=sql(s,"select id::text,region_id is null from emulator_instances where ended is null").splitlines()
+    need(all(row.endswith('|t') for row in rows),'Ada sesi worker region. Hentikan dari panel worker dahulu.')
+    ids=[row[:-2] for row in rows]
+    need(all(re.fullmatch('[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}',i) for i in ids),'ID sesi tidak valid')
+    return ids
+
+def stop_sessions(s):
+    # The legacy server has stopped accepting starts. Preserve the named /save volumes.
+    ids=local_sessions(s)
+    log(f'Menghentikan {len(ids)} sesi lokal; volume simpanan dipertahankan.')
+    targets=[]
+    for ident in ids:
+        name='zeta-'+ident
+        cid=run('docker','ps','-aq','--no-trunc','--filter','name=^/'+name+'$')
+        if not cid: continue
+        info=json.loads(run('docker','inspect','--type=container',cid))[0]
+        need(info['Name']=='/'+name and info['Config']['Image'] in ('zetavnc','zetavnc:latest')
+             and any(m.get('Name')==name and m['Destination']=='/save' for m in info['Mounts']),
+             'Container tidak cocok dengan sesi ZetaVNC')
+        targets.append(cid)
+    for cid in targets:
+        # AutoRemove containers may disappear as soon as they stop.
+        if good('docker','stop','-t','10',cid):
+            good('docker','rm',cid)
+        need(not run('docker','ps','-aq','--filter','id='+cid),'Container sesi belum berhenti')
+    if ids:
+        sql(s,"with closed as (update emulator_instances set ended=now(),state='Stopped' "
+              "where ended is null and region_id is null and id in ("+
+              ','.join("'"+i+"'" for i in ids)+") returning id) "
+              "delete from session_vnc_ips where instance in (select id from closed)")
+    idle(s)
+
+def check_sessions(s,restart):
+    if restart: local_sessions(s)
+    else: idle(s)
+
 def stop_idle(s,unit):
     # Block new slot inserts between the last check and the service stop.
     with subprocess.Popen(['runuser','-u',s['user'],'--','psql','-XAtq','-v','ON_ERROR_STOP=1','-d',s['db']],
@@ -408,7 +445,7 @@ def canary(s):
 '''%(s['old'],s['port'],s['port'])
     return rules+re.sub(re.escape(old)+r'\s*;', 'http://127.0.0.1:$zeta_upgrade_port;',before)
 
-def upgrade(s,cfg):
+def upgrade(s,cfg,restart=False):
     updated=prepare(s,cfg)
     log('6. Smoke test pada port terpisah')
     save(s,'probe')
@@ -422,10 +459,14 @@ def upgrade(s,cfg):
     test=subprocess.run(['bash','scripts/vps-selftest.sh'],cwd=CURRENT,timeout=1800)
     need(test.returncode==0,'Selftest kritis gagal, lihat FAIL di log')
     need(Path(s['site']).read_text()==canary(s) and Path(s['env']).read_bytes()==original(s,'env').encode(),'Konfigurasi berubah saat selftest')
-    idle(s)
+    check_sessions(s,restart)
     log('8. Pindahkan layanan pelanggan')
     save(s,'switch')
-    stop_idle(s,s['unit'])
+    if restart:
+        run('systemctl','stop',s['unit'])
+        stop_sessions(s)
+    else:
+        stop_idle(s,s['unit'])
     (CONF/'probe.env').unlink()
     run('systemctl','restart',UNIT)
     smoke(s)
@@ -445,32 +486,34 @@ def main():
     for key in list(os.environ):
         if key.startswith(('PG','DOCKER_')) or key in ('BASH_ENV','ENV','PYTHONPATH','PYTHONHOME'):
             del os.environ[key]
-    need(sys.argv[1:] in ([],['--rollback']),'Pilihan: --rollback')
+    need(sys.argv[1:] in ([],['--rollback'],['--restart-sessions']),'Pilihan: --rollback atau --restart-sessions')
+    restart=sys.argv[1:]==['--restart-sessions']
+    reverting=sys.argv[1:]==['--rollback']
     lock=os.open('/var/backups' if Path('/var/backups').is_dir() else '/var',os.O_RDONLY)
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     if STATUS.is_file():
         prev=json.loads(STATUS.read_text())
-        if sys.argv[1:] or prev['phase'] not in ('node','active'):
+        if reverting or prev['phase'] not in ('node','active'):
             rollback(prev)
-            if not sys.argv[1:]: log('Upgrade sebelumnya terputus. Ulangi setelah memeriksa log.'); return 1
+            if not reverting: log('Upgrade sebelumnya terputus. Ulangi setelah memeriksa log.'); return 1
             return 0
         if prev['phase']=='active':
             smoke(prev,True)
             log('Rust sudah aktif. Backup: '+prev['backup'])
             return 0
     else:
-        need(not sys.argv[1:],'Tidak ada upgrade untuk di-rollback')
+        need(not reverting,'Tidak ada upgrade untuk di-rollback')
         for p in [ROOT,CONF,STATE,SYSTEM/UNIT,SYSTEM/'zeta-ops.service',SYSTEM/'zeta-ops.timer']:
             need(not p.exists() and not p.is_symlink(),'Lokasi sudah digunakan: '+str(p))
     s,cfg=detect()
-    idle(s)
+    check_sessions(s,restart)
     for key in ('app','storage'):
         need(not BACKUPS.resolve().is_relative_to(Path(s[key]).resolve()),'Backup harus di luar aplikasi')
     backup(s)
     STATE.mkdir(exist_ok=True)
     save(s,'prepare')
     try:
-        upgrade(s,cfg)
+        upgrade(s,cfg,restart)
     except BaseException:
         for sig in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP): signal.signal(sig,signal.SIG_IGN)
         rollback(s)

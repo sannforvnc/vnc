@@ -29,7 +29,7 @@ except RuntimeError as err:
 else:
     raise AssertionError('unterminated quote accepted')
 
-def scenario(root,fail):
+def scenario(root,fail,restart=False):
     u.CONF=root
     u.STATUS=root/'status.json'
     u.BACKUPS=root/'backups'
@@ -49,9 +49,16 @@ def scenario(root,fail):
                ReadWritePaths=str(app/'storage/backups'),ExecStart='node backend/src/server.js',
                FragmentPath=str(unit),DropInPaths='')
     calls=[]
+    ident='12345678-1234-1234-1234-123456789012'
+    name='zeta-'+ident
+    active=restart
     real=u.run
     def run(*args,**kw):
         calls.append(args)
+        if args[:3]==('docker','ps','-aq') and args[-1].startswith('name='): return 'cid'
+        if args[:2]==('docker','inspect'):
+            return json.dumps([dict(Name='/'+name,Config=dict(Image='zetavnc'),
+                                    Mounts=[dict(Name=name,Destination='/save')])])
         if args[0]=='cp': return real(*args,**kw)
         if args[:2]==('systemctl','list-units'): return 'custom.service loaded active running Custom'
         if args[:2]==('nginx','-T'): return '# configuration file '+str(site)+':'
@@ -59,6 +66,20 @@ def scenario(root,fail):
         return ''
     u.run=run
     u.sql=lambda s,q:'zetavnc' if 'current_database' in q else '030_fintar_delivery.sql' if 'migrations' in q else '0'
+    oldsql=u.sql
+    def session_sql(s,q):
+        nonlocal active
+        if 'select id::text,region_id' in q: return ident+'|t' if active else ''
+        if 'with closed' in q:
+            assert ident in q and ('docker','rm','cid') in calls
+            active=False
+        if 'from emulator_instances' in q: return str(int(active))
+        return oldsql(s,q)
+    u.sql=session_sql
+    if restart:
+        try: u.check_sessions({},False)
+        except RuntimeError: pass
+        else: raise AssertionError('default accepted active session')
     u.show=lambda unit,k:attrs[k]
     with patch.object(u.shutil,'which',return_value=True):
         s,cfg=u.detect()
@@ -77,6 +98,10 @@ def scenario(root,fail):
         return types.SimpleNamespace(returncode=0)
     real_run=subprocess.run
     def dispatch(args,*a,**kw):
+        if args[:3]==('docker','ps','-aq') and args[-1].startswith('name='): return 'cid'
+        if args[:2]==('docker','inspect'):
+            return json.dumps([dict(Name='/'+name,Config=dict(Image='zetavnc'),
+                                    Mounts=[dict(Name=name,Destination='/save')])])
         if args[0]=='cp': return real_run(args,*a,**kw)
         return fake_dump(args,*a,**kw)
     with patch.object(subprocess,'run',dispatch): u.backup(s)
@@ -90,7 +115,7 @@ def scenario(root,fail):
     u.smoke=smoke
     u.save(s,'prepare')
     with patch.object(subprocess,'run',return_value=types.SimpleNamespace(returncode=int(fail=='gate'))):
-        try: u.upgrade(s,cfg)
+        try: u.upgrade(s,cfg,restart)
         except RuntimeError:
             assert fail
         else:
@@ -104,11 +129,20 @@ def scenario(root,fail):
     u.rollback(s)
     u.rollback(s)
     assert (app/'.env').read_text()==env and site.read_text()==nginx
-    assert (('stop',unit.name) in calls)==(fail!='gate')
+    if restart:
+        assert active==(fail=='gate')
+        assert not any(c[:3]==('docker','volume','rm') for c in calls)
+        if fail=='gate':
+            assert ('systemctl','stop',unit.name) not in calls
+        else:
+            assert calls.index(('systemctl','stop',unit.name))<calls.index(('docker','stop','-t','10','cid'))
+    else:
+        assert (('stop',unit.name) in calls)==(fail!='gate')
     assert not any('dropdb' in call for call in calls)
 
 for fail in ('gate','public',None):
     with tempfile.TemporaryDirectory() as d: scenario(Path(d),fail)
+    with tempfile.TemporaryDirectory() as d: scenario(Path(d),fail,True)
 print('PASS detection, backup failure, staged switch, failed selftest, failed public smoke, manual rollback twice')
 
 net=dict(Id='managed',Driver='bridge',EnableIPv6=False,Internal=False,IPAM=dict(Config=[]),
