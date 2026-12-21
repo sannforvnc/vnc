@@ -20,6 +20,7 @@ mod engine;
 mod members;
 mod pages;
 mod payment;
+mod plans;
 mod player;
 
 struct Config {
@@ -136,6 +137,7 @@ pub async fn serve(db: PgPool, bridge: bool) -> crate::Result<()> {
         )
         .route("/deposit/{id}", get(payment::invoice))
         .route("/admin/pelanggan", get(members::list).post(members::change))
+        .route("/admin/paket", get(plans::list).post(plans::change))
         .route("/admin/audit.csv", get(admin::export))
         .route("/admin", get(admin::panel).post(admin::change))
         .route("/{section}", get(pages::section).post(pages::change))

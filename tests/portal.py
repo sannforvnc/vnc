@@ -242,9 +242,27 @@ def exercise():
         list(workers.map(lambda _:request("/paket",order,cookie,status=303),range(2)))
     assert db("select balance from users where id=1")=="1198000"
     assert db("select count(*) from rental_periods")=="1"
-    voucher=secrets.token_hex(16)
-    digest=hashlib.sha256(voucher.encode()).hexdigest()
-    db(f"insert into rental_vouchers(digest,plan,aid) select '{digest}',to_jsonb(p),1 from packages p where id=1")
+    plans="/admin/paket"
+    request(plans,cookie=cookie,status=403)
+    assert "Harian" in request(plans,cookie=root,host=admin)[1]
+    def edit(action,status=303,**data):
+        return request(plans,dict(action=action,nonce=secrets.token_hex(32),**data),root,host=admin,status=status)
+    edit("add",name="Paket uji",days=2,slots=2,price=4000)
+    pid=db("select id from packages where name='Paket uji'")
+    edit("price",id=pid,price=5000)
+    assert "Rp5.000" in request("/paket",cookie=cookie)[1]
+    edit("hide",id=pid)
+    assert "Paket uji" not in request("/paket",cookie=cookie)[1]
+    edit("issue",400,id=pid,count=2)
+    edit("show",id=pid)
+    edit("issue",400,id=pid,count=51)
+    batch=dict(action="issue",nonce=secrets.token_hex(32),id=1,count=2)
+    _,result=request(plans,batch,root,host=admin)
+    request(plans,batch,root,host=admin,status=409)
+    codes=re.findall(r"<code>([0-9a-f]{32})</code>",result)
+    assert len(set(codes))==2 and db("select count(*) from rental_vouchers")=="2"
+    voucher=codes[0]
+    assert voucher not in request("/admin/audit.csv",cookie=root,host=admin)[1]
     request("/voucher",dict(text=voucher),cookie,status=303)
     request("/voucher",dict(text=voucher),cookie,status=409)
     assert db("select count(*) from rental_periods")=="2"
