@@ -298,10 +298,15 @@ def exercise():
     assert db("select count(*) from emulator_instances where ended is null")=="0"
     (sandbox/"fail").unlink()
     session=json.loads(launch(200))
-    # Advance the fixture clock by moving all rental boundaries relative to PostgreSQL now().
-    for hour in range(24):
-        db("begin; update rental_periods set starts=starts-interval '1 hour',ends=ends-interval '1 hour' where uid=1; update subscriptions set expires=expires-interval '1 hour' where uid=1; commit")
-        request("/main/api/access",json.dumps(session),cookie,headers=headers)
+    if os.getenv("ZETA_SCREENS"):
+        # Only this disposable database shadows now(). The actual lease stays unchanged.
+        for hour in range(1,25):
+            db(f"update fixture.clock set hours={hour}")
+            request("/main/api/access",json.dumps(session),cookie,headers=headers)
+        assert db("select extract(epoch from now()-pg_catalog.now())::int")=="86400"
+        db("update fixture.clock set hours=24*34")
+        request("/main/api/access",json.dumps(session),cookie,status=303,headers=headers)
+        db("update fixture.clock set hours=0")
     launch(409)
     assert session["id"] in request("/main/",cookie=cookie)[1]
     request("/main/api/access",json.dumps(session),cookie,headers=headers)
@@ -373,6 +378,12 @@ fake.chmod(0o700)
 mailer=sandbox/"sendmail"
 mailer.write_text('#!/bin/bash\ncat > "$(dirname "$0")/message"\n')
 mailer.chmod(0o700)
+if os.getenv("ZETA_SCREENS"):
+    db("""create schema fixture;
+        create table fixture.clock as select 0 as hours;
+        create function fixture.now() returns timestamptz language sql stable as
+        $$select pg_catalog.now()+hours*interval '1 hour' from fixture.clock$$;
+        do $$begin execute format('alter database %I set search_path=fixture,pg_catalog,public',current_database()); end$$""")
 start=time.monotonic()
 portal_env=dict(os.environ,
     ZETA_SENDMAIL=str(mailer),PATH=str(sandbox)+os.pathsep+os.environ["PATH"],PLAYER_SECRET=secrets.token_hex(32),
